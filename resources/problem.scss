@@ -732,7 +732,7 @@ ul.problem-list {
         padding-top: 0.5em;
     }
 
-    &.dragover {
+    #editor.dragover {
         outline: 2px dashed $theme_color;
         outline-offset: 2px;
     }

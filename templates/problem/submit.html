@@ -28,10 +28,10 @@
         window.ace_source.env.editor.setReadOnly(true);
         $('#editor').hide();
         if (isOutputLanguage()) {
-          $('#file-upload-hint').text("{{ _('Upload a .zip file or select multiple output files below.') }}");
+          $('#file-upload-hint').text("{{ _('Drag and drop or select a .zip file or multiple output files.') }}");
           $('#id_source_file').attr('multiple', true).removeAttr('accept');
         } else {
-          $('#file-upload-hint').text("{{ _('Upload your .sb3 file below.') }}");
+          $('#file-upload-hint').text("{{ _('Drag and drop or select your .sb3 file.') }}");
           $('#id_source_file').removeAttr('multiple').attr('accept', '.sb3');
         }
         $('#output-only-upload').show();
