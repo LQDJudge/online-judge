@@ -28,10 +28,10 @@
         window.ace_source.env.editor.setReadOnly(true);
         $('#editor').hide();
         if (isOutputLanguage()) {
-          $('#file-upload-hint').text("{{ _('Upload a .zip file or select multiple output files below.') }}");
+          $('#file-upload-hint').text("{{ _('Drag and drop or select a .zip file or multiple output files.') }}");
           $('#id_source_file').attr('multiple', true).removeAttr('accept');
         } else {
-          $('#file-upload-hint').text("{{ _('Upload your .sb3 file below.') }}");
+          $('#file-upload-hint').text("{{ _('Drag and drop or select your .sb3 file.') }}");
           $('#id_source_file').removeAttr('multiple').attr('accept', '.sb3');
         }
         $('#output-only-upload').show();
@@ -278,7 +278,59 @@
             alert("Fail to upload file");
           }
         }
+        // Drag and drop
+        var fileInput = $('#id_source_file')[0];
+        var $dropZones = $('#editor, #output-only-upload');
 
+        function isFileDrag(e) {
+          var dt = e.originalEvent.dataTransfer;
+          return dt && Array.from(dt.types).includes('Files');
+        }
+
+        if (fileInput) {
+          $(document).on('dragover drop', function (e) {
+            if (isFileDrag(e)) {
+              e.preventDefault();
+            }
+          });
+
+          $dropZones.on('dragenter dragover', function (e) {
+            if (!isFileDrag(e)) return;
+
+            e.preventDefault();
+            e.stopPropagation();
+            e.originalEvent.dataTransfer.dropEffect = 'copy';
+            $(this).addClass('dragover');
+          }).on('dragleave', function (e) {
+            if (this.contains(e.relatedTarget)) return;
+            $(this).removeClass('dragover');
+          }).on('drop', function (e) {
+            $dropZones.removeClass('dragover');
+            if (!isFileDrag(e)) return;
+
+            e.preventDefault();
+            e.stopPropagation();
+
+            var files = e.originalEvent.dataTransfer.files;
+            if (!files.length) return;
+
+            if (!isOutputLanguage() && files.length > 1) {
+              alert("{{ _('Please select only one file.') }}");
+              return;
+            }
+
+            var language = $('#id_language').find('option:selected').attr('data-name');
+
+            if (language === 'Scratch' &&
+                !files[0].name.toLowerCase().endsWith('.sb3')) {
+              alert("{{ _('Please select a .sb3 file.') }}");
+              return;
+            }
+
+            fileInput.files = files;
+            fileInput.dispatchEvent(new Event('change', {bubbles: true}));
+          });
+        }
         $('#id_source_file').on('click change', function(e) {
           var files = $(this)[0].files;
           if (files.length > 0) {
