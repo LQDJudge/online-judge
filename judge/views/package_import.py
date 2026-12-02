@@ -7,21 +7,32 @@ import json
 import logging
 import os
 import re
-import tempfile
+import uuid
 import zipfile
 
 from django.conf import settings
-from django.core.cache import cache
+from django.contrib.auth.decorators import login_required
+from django.utils.decorators import method_decorator
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db.models import Max, Q
 from django.http import Http404, HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404
+from django.urls import reverse
 from django.utils.html import escape
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext as _
 from django.views import View
 from django.views.generic.base import TemplateResponseMixin
 from django.views.generic.detail import SingleObjectMixin
+
+from agent.importing import create_import_run
+from agent.import_cache import latest_import_run_id
+from agent.models import AgentRun
+from judge.package_import.storage import (
+    create_result_directory,
+    validate_result_directory,
+)
 
 from judge.models import (
     CHECKERS,
@@ -34,16 +45,17 @@ from judge.models import (
     ProblemTestCase,
 )
 from judge.package_import.kaggle_bootstrap import bootstrap as kaggle_bootstrap
-from judge.package_import.test_structure import materialize_test_structure
+from judge.package_import.test_structure import (
+    materialize_test_structure,
+)
 from judge.tasks.package_import import package_import_task
 from judge.utils.problem_data import ProblemDataCompiler, ProblemDataError
-from judge.utils.permissions import can_use_ai_features
 from judge.views.problem import ProblemMixin, TitleMixin
 
 logger = logging.getLogger(__name__)
 
-# Max upload size: 50MB (Poe CDN limit)
-MAX_UPLOAD_SIZE = 50 * 1024 * 1024
+# Shared agent upload limit: 100 MiB
+MAX_UPLOAD_SIZE = 100 * 1024 * 1024
 
 # Allowed image extensions for upload
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
@@ -63,24 +75,16 @@ def _validate_path_in_dir(base_dir, filename):
     return real_path
 
 
-def _validate_save_dir(save_dir):
-    """Validate save_dir is a real temp directory (resolves symlinks)."""
+def _validate_save_dir(save_dir, user_id, problem_code):
     if not save_dir:
         raise ValueError("Missing save_dir")
-    real_dir = os.path.realpath(save_dir)
-    if not real_dir.startswith("/tmp/") or not os.path.isdir(real_dir):
-        raise ValueError("Invalid save_dir")
-    return real_dir
+    return validate_result_directory(save_dir, user_id, problem_code)
 
 
 def _get_importable_problem_or_404(user, code):
-    if not can_use_ai_features(user):
-        raise Http404()
-
-    queryset = Problem.objects.filter(code=code)
     if not user.is_superuser:
-        queryset = queryset.filter(Q(authors=user.profile) | Q(curators=user.profile))
-    return queryset.distinct().get()
+        raise Http404()
+    return Problem.objects.get(code=code)
 
 
 class PackageImportView(
@@ -93,6 +97,10 @@ class PackageImportView(
     """Main Import tab page — shows upload area or import results."""
 
     template_name = "problem/import.html"
+
+    @method_decorator(login_required)
+    def dispatch(self, *args, **kwargs):
+        return super().dispatch(*args, **kwargs)
 
     def get_title(self):
         return _("Import Package - {0}").format(self.object.name)
@@ -112,8 +120,7 @@ class PackageImportView(
 
         # Check for a previous import task result in cache
 
-        cache_key = f"import_task_{self.object.code}_{request.user.id}"
-        last_task_id = cache.get(cache_key)
+        last_task_id = latest_import_run_id(request.user.id, self.object.code)
 
         return self.render_to_response(
             {
@@ -131,6 +138,8 @@ class PackageImportView(
                 ),
                 "max_upload_size": MAX_UPLOAD_SIZE,
                 "last_task_id": last_task_id or "",
+                "can_run_import_agent": request.user.is_superuser
+                and settings.AGENT_ENABLED,
             }
         )
 
@@ -143,7 +152,7 @@ class PackageImportUploadView(View):
     """
 
     def post(self, request, problem):
-        if not can_use_ai_features(request.user):
+        if not request.user.is_superuser:
             return JsonResponse({"error": "Permission denied"}, status=403)
         try:
             problem_obj = _get_importable_problem_or_404(request.user, problem)
@@ -186,39 +195,35 @@ class PackageImportUploadView(View):
         except zipfile.BadZipFile:
             return JsonResponse({"error": "Invalid zip file"}, status=400)
 
-        # Save to temp file
-        tmp = tempfile.NamedTemporaryFile(
-            delete=False, suffix=".zip", prefix=f"import_{problem}__"
-        )
-        for chunk in upload.chunks():
-            tmp.write(chunk)
-        tmp.close()
-
-        logger.info(
-            "Package upload for %s: %s (%d bytes) -> %s",
-            problem,
-            upload.name,
-            upload.size,
-            tmp.name,
-        )
-
-        # Optional author hint passed through to the AI prompt.
+        if not request.user.is_superuser:
+            return JsonResponse(
+                {"error": _("Only active administrators can run the agent")}, status=403
+            )
+        if not settings.AGENT_ENABLED:
+            return JsonResponse(
+                {
+                    "error": _(
+                        "Agent is disabled; configure its dedicated Docker worker first"
+                    )
+                },
+                status=503,
+            )
         hint = (request.POST.get("hint") or "").strip()[:1000]
-
-        # Dispatch Celery task (fix #6: clean up temp file on dispatch failure)
         try:
-
-            task = package_import_task.delay(problem_obj.code, tmp.name, hint)
-        except Exception:
-            os.unlink(tmp.name)
-            raise
-
-        # Cache the task ID so the Import page can recover after refresh
-
-        cache_key = f"import_task_{problem}_{request.user.id}"
-        cache.set(cache_key, task.id, 3600)  # 1 hour TTL
-
-        return JsonResponse({"success": True, "task_id": task.id})
+            run = create_import_run(request.user, problem_obj, upload, hint)
+            try:
+                package_import_task.apply_async(
+                    args=[str(run.id)], task_id=str(run.id), queue=settings.AGENT_QUEUE
+                )
+            except Exception:
+                logger.exception(
+                    "Import dispatch failed; durable queue will retry %s", run.id
+                )
+        except ValueError as error:
+            return JsonResponse({"error": str(error)}, status=400)
+        return JsonResponse(
+            {"success": True, "task_id": str(run.id), "goal_id": run.goal_id}
+        )
 
     def _kaggle_bootstrap(self, request, upload):
 
@@ -245,6 +250,9 @@ class PackageImportUploadView(View):
                 label_column=label_column,
                 has_header=has_header,
                 notes=notes,
+                save_dir=str(
+                    create_result_directory(request.user.id, self.kwargs["problem"])
+                ),
             )
         except ValueError as e:
             return JsonResponse({"error": str(e)}, status=400)
@@ -279,7 +287,7 @@ class PackageImportFileView(View):
     """API endpoint: read a file from the import temp dir for preview."""
 
     def get(self, request, problem):
-        if not can_use_ai_features(request.user):
+        if not request.user.is_superuser:
             return JsonResponse({"error": "Permission denied"}, status=403)
         try:
             _get_importable_problem_or_404(request.user, problem)
@@ -287,13 +295,13 @@ class PackageImportFileView(View):
             raise Http404()
 
         file_path = request.GET.get("path", "")
-        if not file_path or not file_path.startswith("/tmp/"):
-            return JsonResponse({"error": "Invalid path"}, status=400)
-
-        # Security: resolve symlinks and verify still in /tmp/
-        real_path = os.path.realpath(file_path)
-        if not real_path.startswith("/tmp/"):
-            return JsonResponse({"error": "Invalid path"}, status=400)
+        try:
+            directory = _validate_save_dir(
+                os.path.dirname(file_path), request.user.id, problem
+            )
+            real_path = _validate_path_in_dir(directory, os.path.basename(file_path))
+        except (ValueError, TypeError):
+            return JsonResponse({"error": _("Invalid import file path")}, status=400)
 
         if not os.path.exists(real_path):
             return JsonResponse({"error": "File not found"}, status=404)
@@ -310,7 +318,7 @@ class PackageImportApplyView(View):
     """API endpoint: applies a single imported field to the problem."""
 
     def post(self, request, problem):
-        if not can_use_ai_features(request.user):
+        if not request.user.is_superuser:
             return JsonResponse({"error": "Permission denied"}, status=403)
         try:
             problem_obj = _get_importable_problem_or_404(request.user, problem)
@@ -322,7 +330,7 @@ class PackageImportApplyView(View):
 
         # Fix #3: validate save_dir with realpath to prevent symlink bypass
         try:
-            save_dir = _validate_save_dir(save_dir)
+            save_dir = _validate_save_dir(save_dir, request.user.id, problem)
         except ValueError as e:
             return JsonResponse({"error": str(e)}, status=400)
 
@@ -331,6 +339,8 @@ class PackageImportApplyView(View):
                 problem_obj, field, save_dir, request.POST, request.user
             )
             return JsonResponse({"success": True, "message": result})
+        except ValueError as error:
+            return JsonResponse({"error": str(error)}, status=400)
         except Exception as e:
             logger.error("Apply error for %s/%s: %s", problem, field, e, exc_info=True)
             return JsonResponse({"error": str(e)}, status=500)
@@ -416,12 +426,12 @@ class PackageImportApplyView(View):
             # Sanitize filename: keep only alphanumeric, dash, underscore, dot
             safe_name = re.sub(r"[^\w.\-]", "_", img_name)
             upload_dir = f"user_uploads/{username}"
-            dest_path = f"{upload_dir}/{safe_name}"
+            dest_path = f"{upload_dir}/import/{uuid.uuid4().hex}/{safe_name}"
 
             with open(img_path, "rb") as img_f:
                 saved_path = default_storage.save(dest_path, ContentFile(img_f.read()))
 
-            img_url = f"/media/{saved_path}"
+            img_url = default_storage.url(saved_path)
             image_count += 1
             return f"![{alt_text}]({img_url})"
 
@@ -613,9 +623,10 @@ class PackageImportApplyView(View):
         data, _created = ProblemData.objects.get_or_create(problem=problem)
         with open(path, "rb") as f:
             data.interactive_judge.save("interactive.cpp", ContentFile(f.read()))
-        data.checker = "interact"
+        key = (self._read_summary(save_dir).get("checker") or {}).get("key", "interact")
+        data.checker = key if key in ("interact", "interacttl") else "interact"
         data.save()
-        return "Interactive judge uploaded (type: interact)"
+        return _("Interactive judge uploaded (type: %(type)s)") % {"type": data.checker}
 
     def _apply_output_only(self, problem, post_data, save_dir=None):
         flag = (post_data.get("value", "true") or "true").lower() not in (
@@ -711,19 +722,32 @@ class PackageImportApplyView(View):
 
         # Determine language from extension
         ext = os.path.splitext(filename)[1].lower()
-        lang_map = {
-            ".cpp": "CPP17",
-            ".cc": "CPP17",
-            ".c": "C",
-            ".java": "JAVA17",
-            ".py": "PY3",
-            ".rb": "RUBY",
-            ".rs": "RUST",
-            ".go": "GO",
-            ".kt": "KOTLIN",
-        }
-        lang_key = lang_map.get(ext, "CPP17")
-        language = Language.objects.filter(key=lang_key).first()
+        preferred = {
+            ".cpp": ("CPP17", "CPP20", "CPP14", "CPP11"),
+            ".cc": ("CPP17", "CPP20", "CPP14", "CPP11"),
+            ".c": ("C", "C11", "C99"),
+            ".java": ("JAVA17", "JAVA21", "JAVA11", "JAVA8", "JAVA"),
+            ".py": ("PY3", "PYPY3"),
+            ".py3": ("PY3", "PYPY3"),
+            ".py2": ("PY2", "PYPY"),
+            ".rb": ("RUBY",),
+            ".rs": ("RUST",),
+            ".go": ("GO",),
+            ".kt": ("KOTLIN",),
+        }.get(ext, ())
+        extension = "cpp" if ext == ".cc" else ext.lstrip(".")
+        candidates = list(
+            Language.objects.filter(Q(key__in=preferred) | Q(extension=extension))
+        )
+        by_key = {language.key: language for language in candidates}
+        language = next((by_key[key] for key in preferred if key in by_key), None)
+        if language is None and candidates:
+            language = candidates[0]
+        if language is None:
+            raise ValueError(
+                _("No configured language supports %(filename)s")
+                % {"filename": filename}
+            )
 
         # Determine expected result from filename (sol_ac_name.cpp → AC).
         # Note: there is no PARTIAL verdict on the site — a partially-correct
@@ -759,3 +783,38 @@ class PackageImportApplyView(View):
             expected_result=expected_result,
         )
         return f"Solution '{filename}' added ({expected_result})"
+
+
+class PackageImportStatusView(View):
+    def get(self, request, problem):
+        if not request.user.is_authenticated or not request.user.is_superuser:
+            return JsonResponse({"error": _("Permission denied")}, status=403)
+        try:
+            run_id = uuid.UUID(request.GET.get("id", ""))
+        except (ValueError, TypeError):
+            raise Http404()
+        run = get_object_or_404(
+            AgentRun.objects.select_related("goal").filter(
+                goal__owner=request.user, purpose="package_import"
+            ),
+            id=run_id,
+        )
+        if (
+            run.result.get("package_import_target") != problem
+            or run.goal.state == "deleted"
+        ):
+            raise Http404()
+        result = run.result.get("package_import")
+        if result is not None:
+            return JsonResponse({"code": "SUCCESS", **result})
+        if run.status in ("failed", "cancelled", "timed_out"):
+            return JsonResponse(
+                {
+                    "code": "SUCCESS",
+                    "success": False,
+                    "error": run.error or _("Package import did not finish"),
+                }
+            )
+        return JsonResponse(
+            {"code": "STARTED" if run.status in ("running", "succeeded") else "PENDING"}
+        )

@@ -1,0 +1,145 @@
+{% set layout = 'no_wrapper' %}
+{% set content_class = 'agent-workspace' %}
+{% extends "base.html" %}
+{% block title_row %}{% endblock %}
+{% block title_ruler %}{% endblock %}
+{% block js_media %}
+  <script src="{{ static('libs/socket.io/socket.io.min.js') }}" defer></script>
+  <script src="{{ static('agent-stream.js') }}" defer></script>
+  <script src="{{ static('agent.js') }}" defer></script>
+{% endblock %}
+{% block body %}
+<div class="agent-page {{ 'agent-dark' if use_darkmode else '' }}" id="agent-chat-page"
+     data-owner="{{ request.user.id }}" data-title="{{ goal.title if goal else '' }}"
+     data-expired-file-label="{{ _('Expired file') }}" data-files-url="{{ url('agent:my_files') }}" data-files-error="{{ _('Could not load My Files. Try reopening the attachment panel.') }}"
+     data-grant-url="{{ url('agent:grant', goal.id) if goal and realtime_enabled else '' }}"
+     data-live="{{ _('Live') }}" data-fallback="{{ _('Polling fallback') }}" data-streaming="{{ _('Streaming reply') }}" data-interrupted="{{ _('Interrupted reply') }}"
+     data-tokens="{{ _('Tokens') }}" data-incomplete="{{ _('Incomplete usage data') }}"
+     data-you="{{ _('You') }}" data-agent="{{ _('Agent') }}" data-activity="{{ _('Tool activity') }}" data-interrupted-action="{{ _('Interrupted') }}"
+     data-reconnecting="{{ _('Connection interrupted. Reconnecting…') }}" data-request-error="{{ _('Could not send the message. Please try again.') }}"
+     data-settings-saving="{{ _('Saving settings…') }}" data-settings-saved="{{ _('Settings saved') }}" data-settings-error="{{ _('Could not save settings. Please try again.') }}"
+     data-working="{{ _('The agent is working…') }}" data-stopping="{{ _('Stopping…') }}">
+  <div class="agent-chat-layout">
+    <aside class="agent-sidebar" aria-label="{{ _('Conversations') }}">
+      <div class="agent-sidebar-brand"><i class="fa fa-magic" aria-hidden="true"></i><span>{{ _('Agent') }}</span></div>
+      <a class="action-btn agent-new-thread" href="{{ url('agent:index') }}"><i class="fa fa-plus" aria-hidden="true"></i> {{ _('New conversation') }}</a>
+      <label class="agent-search-label" for="agent-thread-search">{{ _('Search conversations') }}</label>
+      <input id="agent-thread-search" type="search" placeholder="{{ _('Search conversations') }}" autocomplete="off">
+      <div class="agent-thread-list">
+        {% for thread in threads %}
+          <a href="{{ url('agent:chat', thread.id) }}" class="agent-thread {{ 'selected' if goal and thread.id == goal.id else '' }}" data-title="{{ thread.title }}" {% if goal and thread.id == goal.id %}aria-current="page"{% endif %}>
+            <span class="agent-thread-title">{{ thread.title }}</span>
+            <span class="agent-thread-meta">{% if not thread.is_chat %}<i class="fa fa-calendar" aria-hidden="true"></i> {{ _('Scheduled goal') }}{% else %}{{ _('Conversation') }}{% endif %}{% if thread.latest_status in ('queued', 'running') %}<span class="agent-live-dot" aria-label="{{ _('Running') }}"></span>{% endif %}</span>
+          </a>
+        {% else %}
+          <p class="agent-empty-sidebar">{{ _('Your conversations will appear here.') }}</p>
+        {% endfor %}
+      </div>
+      <p id="agent-no-matches" hidden>{{ _('No matching conversations.') }}</p>
+      <div class="agent-sidebar-nav">{% with active_page='chat', sidebar_nav=true %}{% include 'agent/nav.html' %}{% endwith %}</div>
+    </aside>
+    <section class="agent-conversation" aria-label="{{ _('Conversation') }}">
+      {% if not enabled %}<p class="agent-notice red">{{ _('Agent execution is disabled. Configure the Docker worker before running goals.') }}</p>{% endif %}
+      {% if goal %}
+        {% if goal.state != 'active' %}
+          <div class="agent-notice"><span>{{ goal.get_state_display() }}</span>
+            <form method="post" action="{{ url('agent:action', goal.id) }}">{% csrf_token %}<input type="hidden" name="return_to" value="chat"><button class="action-btn" name="action" value="active">{{ _('Resume goal') }}</button></form>
+          </div>
+        {% endif %}
+        <div class="agent-transcript" id="agent-transcript" role="log" aria-label="{{ _('Messages') }}" aria-live="polite" aria-relevant="additions">
+          {% if older_turns %}<p class="agent-history-note">{{ _('Showing the latest 30 turns. The agent keeps its saved session context.') }}</p>{% endif %}
+          {% for turn in turns %}
+            <div class="agent-turn" data-run-id="{{ turn.run.id }}" data-url="{{ url('agent:events', turn.run.id) }}" data-status="{{ turn.run.status }}" data-cursor="{{ turn.events[-1].id if turn.events else 0 }}">
+              <article class="agent-message agent-message-user"><div class="agent-message-label">{{ _('You') }} <time>{{ turn.run.created_at|date('H:i') }}</time></div><div class="agent-message-text">{{ turn.run.prompt }}</div>{% for attachment in turn.attachments %}{% if attachment.expired_at %}<span class="agent-attachment-link">{{ attachment.name }} · {{ _('Expired file') }}</span>{% else %}<a class="agent-attachment-link" href="{{ url('agent:attachment', attachment.id) }}" target="_blank" rel="noopener">{% if attachment.kind == 'image' %}<img src="{{ url('agent:attachment', attachment.id) }}" alt="{{ attachment.name }}" loading="lazy">{% endif %}<span><i class="fa fa-paperclip" aria-hidden="true"></i> {{ attachment.name }}</span></a>{% endif %}{% endfor %}</article>
+              <div class="agent-run-events">
+                {% for event in turn.timeline %}
+                  {% if event.kind == 'assistant' %}
+                    <article class="agent-message agent-message-assistant" data-message-key="{{ event.message_key }}" data-event-id="{{ event.id }}"><div class="agent-message-label">{{ _('Agent') }}</div><div class="agent-message-body content-description">{{ event.content_html|safe }}</div></article>
+                  {% else %}
+                    {% if loop.first or loop.previtem.kind == 'assistant' %}<div class="agent-action-group" role="group" aria-label="{{ _('Tool activity') }}">{% endif %}
+                    <details class="agent-tool-event agent-action" data-action-key="{{ event.activity.key }}" data-tool="{{ event.activity.name }}" data-state="{{ event.activity.state }}" data-phase="{{ event.activity.phase }}">
+                      <summary><i class="fa fa-{{ event.activity.icon }} agent-action-icon" aria-hidden="true"></i><span class="agent-action-text"><strong class="agent-action-label">{{ event.activity.label }}</strong><span class="agent-action-context">{{ event.activity.context }}</span><span class="agent-action-summary">{{ event.activity.summary }}</span><span class="agent-action-links">{% for link in event.activity.links %}<a href="{{ link.url }}">{{ link.label }}</a>{% endfor %}</span></span><span class="agent-action-state">{{ event.activity.state_label }}</span><i class="fa fa-angle-down agent-action-chevron" aria-hidden="true"></i></summary>
+                      <div class="agent-action-details">{% for detail in event.details %}<pre data-event-id="{{ detail.id }}">{{ detail.content }}</pre>{% endfor %}</div>
+                    </details>
+                    {% if loop.last or loop.nextitem.kind == 'assistant' %}</div>{% endif %}
+                  {% endif %}
+                {% endfor %}
+                {% if turn.run.stream %}
+                  <article class="agent-message agent-message-assistant{% if turn.run.status in ('queued', 'running') %} agent-message-streaming{% endif %}" data-message-key="{{ turn.run.stream.message_key }}" data-revision="{{ turn.run.stream.revision }}"><div class="agent-message-label">{{ _('Agent') }} · {{ _('Streaming reply') if turn.run.status in ('queued', 'running') else _('Interrupted reply') }}</div><div class="agent-message-body content-description">{{ turn.run.stream.content|markdown|safe }}</div></article>
+                {% endif %}
+              </div>
+              <div class="agent-run-footer"><span class="agent-run-status">{{ turn.run.get_status_display() }}</span><span class="agent-run-usage">{{ _('Tokens') }}: {{ turn.run.input_tokens }} / {{ turn.run.output_tokens }}{% if not turn.run.usage_complete %} ({{ _('Incomplete usage data') }}){% endif %}</span></div>
+              <p class="agent-run-error red" {% if not turn.run.error %}hidden{% endif %}>{{ turn.run.error }}</p>
+            </div>
+          {% else %}<div class="agent-chat-empty"><h3>{{ _('Start the conversation') }}</h3><p>{{ _('Send instructions, ask questions, or work together on private drafts.') }}</p></div>{% endfor %}
+        </div>
+        <div class="agent-composer-area">
+          <div class="agent-composer-status">
+            <button class="agent-text-button" id="agent-jump" type="button" hidden>↓ {{ _('Jump to latest') }}</button>
+            <span id="agent-working" {% if not active_run %}hidden{% endif %}>{{ _('The agent is working…') }}</span>
+            <div class="agent-composer-actions">
+              {% if not goal.is_chat %}<a class="agent-settings-link" href="{{ url('agent:goal', goal.id) }}">{{ _('Schedule settings') }}</a>{% endif %}
+              <div class="agent-draft-panel" id="agent-draft-panel"><a href="{{ url('agent:drafts') }}?goal={{ goal.id }}" title="{{ _('View drafts from this conversation') }}" aria-label="{{ _('View drafts from this conversation') }}"><i class="fa fa-copy" aria-hidden="true"></i> <span class="agent-count">{{ drafts|length }}</span></a></div>
+              <details class="agent-settings agent-chat-settings" {% if settings_form.errors %}open{% endif %}>
+                <summary aria-label="{{ _('Conversation settings') }}" title="{{ _('Conversation settings') }}"><i class="fa fa-cog" aria-hidden="true"></i></summary>
+                <div class="agent-settings-panel">
+                  <form method="post" action="{{ url('agent:thread_settings', goal.id) }}" class="agent-form-grid">
+                    {% csrf_token %}
+                    {{ settings_form.as_p() }}
+                    <p class="agent-form-actions"><button class="action-btn" type="submit">{{ _('Save settings') }}</button><span class="agent-settings-save-status gray" role="status" aria-live="polite">{{ _('Changes save automatically.') }}</span><span>{{ _('Changes apply to the next run.') }}</span></p>
+                  </form>
+                  {% if goal.is_chat %}
+                    <form method="post" action="{{ url('agent:delete_thread', goal.id) }}" class="agent-delete-thread" data-confirm="{{ _('Delete this conversation? Its created drafts will be kept.') }}">
+                      {% csrf_token %}
+                      <button class="agent-text-button" type="submit"><i class="fa fa-trash" aria-hidden="true"></i> {{ _('Delete conversation') }}</button>
+                    </form>
+                  {% endif %}
+                </div>
+              </details>
+            </div>
+            <div class="agent-stream-controls"><span id="agent-connection" class="agent-connection"></span><button class="agent-text-button" type="button" id="agent-stop" data-url="{{ url('agent:cancel', active_run.id) if active_run else '' }}" {% if not active_run %}hidden{% endif %}>{{ _('Stop run') }}</button></div>
+          </div>
+          <p id="agent-chat-error" class="red" role="alert" hidden></p>
+          <form method="post" enctype="multipart/form-data" action="{{ url('agent:send', goal.id) }}" id="agent-chat-form" class="agent-composer agent-composer-with-files" data-thread="{{ goal.id }}">
+            {% csrf_token %}
+            <label class="agent-search-label" for="agent-message">{{ _('Message the agent') }}</label>
+            <textarea id="agent-message" name="message" rows="1" maxlength="20000" placeholder="{{ _('Message the agent…') }}" {% if not enabled or goal.state != 'active' %}disabled{% endif %}></textarea>
+            <button class="action-btn" id="agent-send" type="submit" aria-label="{{ _('Send') }}" title="{{ _('Send') }}" {% if active_run or not enabled or goal.state != 'active' %}disabled{% endif %}><i class="fa fa-arrow-up" aria-hidden="true"></i></button>
+            {% include 'agent/attachments.html' %}
+          </form>
+          <p class="agent-composer-hint">{{ _('Enter to send · Shift+Enter for a new line. Drafts stay private until you publish them.') }}</p>
+        </div>
+      {% else %}
+        <div class="agent-welcome">
+          <div class="agent-welcome-content">
+            <div class="agent-welcome-icon"><i class="fa fa-comments" aria-hidden="true"></i></div>
+            <h2>{{ _('What would you like to create?') }}</h2>
+            <p>{{ _('Work with the agent on problems, contests, and organization posts. Each conversation has its own context and private drafts.') }}</p>
+            <div class="agent-suggestions">
+              <button type="button" data-prompt="{{ _('Create an original graph problem with a solution, generator, validator, and thorough tests.') }}"><i class="fa fa-code" aria-hidden="true"></i><strong>{{ _('Build a problem') }}</strong><span>{{ _('From idea to a verified package') }}</span></button>
+              <button type="button" data-prompt="{{ _('Help me plan a contest. Discuss the audience, difficulty, and topics before creating problems.') }}"><i class="fa fa-trophy" aria-hidden="true"></i><strong>{{ _('Plan a contest') }}</strong><span>{{ _('Choose topics and difficulty together') }}</span></button>
+              <button type="button" data-prompt="{{ _('Draft a helpful Vietnamese tutorial for my organization. Research the topic and save it as a private post.') }}"><i class="fa fa-pencil" aria-hidden="true"></i><strong>{{ _('Draft a post') }}</strong><span>{{ _('Research and write for your organization') }}</span></button>
+            </div>
+          </div>
+          <p id="agent-chat-error" class="red" role="alert" hidden></p>
+          <form method="post" enctype="multipart/form-data" action="{{ url('agent:new_thread') }}" class="agent-new-chat-form" id="agent-new-chat-form">
+            {% csrf_token %}
+            {{ settings_form.non_field_errors() }}
+            <details class="agent-settings" {% if settings_form.errors %}open{% endif %}>
+              <summary>{{ _('Model settings') }}</summary>
+              <div class="agent-form-grid">{% for field in settings_form %}{% if field.name != 'message' %}<p>{{ field.label_tag() }}{{ field }}{{ field.errors }}{% if field.help_text %}<span class="helptext">{{ field.help_text }}</span>{% endif %}</p>{% endif %}{% endfor %}</div>
+            </details>
+            <div class="agent-composer">
+              <label class="agent-search-label" for="id_message">{{ _('Message the agent') }}</label>{{ settings_form.message }}
+              <button class="action-btn agent-start-chat" type="submit" aria-label="{{ _('Start conversation') }}" title="{{ _('Start conversation') }}" {% if not enabled %}disabled{% endif %}><i class="fa fa-arrow-up" aria-hidden="true"></i></button>
+              {% include 'agent/attachments.html' %}
+            </div>
+            {{ settings_form.message.errors }}
+          </form>
+          <p class="agent-composer-hint">{{ _('For recurring work, create a daily goal on the schedules page.') }}</p>
+        </div>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,6 @@
+<nav class="agent-nav" aria-label="{{ _('Agent navigation') }}">
+  {% if not sidebar_nav|default(false) %}<a data-agent-chat-link href="{{ url('agent:index') }}" class="{{ 'selected' if active_page == 'chat' else '' }}" {% if active_page == 'chat' %}aria-current="page"{% endif %}><i class="fa fa-comments" aria-hidden="true"></i> {{ _('Chat') }}</a>{% endif %}
+  <a href="{{ url('agent:schedules') }}" class="{{ 'selected' if active_page == 'schedules' else '' }}" {% if active_page == 'schedules' %}aria-current="page"{% endif %}><i class="fa fa-calendar" aria-hidden="true"></i> {{ _('Schedules') }}</a>
+  <a href="{{ url('agent:drafts') }}" class="{{ 'selected' if active_page == 'drafts' else '' }}" {% if active_page == 'drafts' %}aria-current="page"{% endif %}><i class="fa fa-copy" aria-hidden="true"></i> {{ _('Drafts') }}</a>
+  {% if not sidebar_nav|default(false) %}<span class="agent-private-note"><i class="fa fa-lock" aria-hidden="true"></i> {{ _('Your workspace') }}</span>{% endif %}
+</nav>

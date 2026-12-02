@@ -5,6 +5,7 @@ const {
   chatGrantAllowsChannel,
   isAllowedOrigin,
   isChatChannel,
+  isAgentChannel,
   parseStartMessage,
   validateChannelFilter,
   verifyChatGrant
@@ -78,3 +79,12 @@ assert.strictEqual(
 );
 
 console.log('Chat grant tests passed.');
+
+const agentChannel = '0123456789abcdefagent_goal_42';
+const agentClaims = {...claims, channels: [agentChannel], room_ids: []};
+assert.strictEqual(isAgentChannel(agentChannel), true);
+assert.strictEqual(chatGrantAllowsChannel(null, agentChannel, now), false);
+assert.strictEqual(chatGrantAllowsChannel(claims, agentChannel, now), false);
+assert.strictEqual(chatGrantAllowsChannel(agentClaims, agentChannel, now), true);
+assert.strictEqual(chatGrantAllowsChannel(agentClaims, agentChannel, now + 61), false);
+assert.strictEqual(chatGrantAllowsChannel(agentClaims, '0123456789abcdefagent_goal_43', now), false);

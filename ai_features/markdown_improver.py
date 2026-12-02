@@ -27,7 +27,8 @@ class MarkdownImprover:
         )
         self.sleep_time = sleep_time
 
-    def get_format_template(self) -> str:
+    @staticmethod
+    def get_format_template() -> str:
         """Return the target format template for problem descriptions"""
         return """Cho bốn số tự nhiên $a_1, b_1, a_2, b_2$ với $(a_1, b_1)$ là độ dài các cạnh của hình chữ nhật thứ nhất và $(a_2, b_2)$ là độ dài các cạnh của hình chữ nhật thứ hai. Hãy đưa ra diện tích hình vuông nhỏ nhất chứa được cả hai hình chữ nhật này mà các hình chữ nhật không xếp đè lên nhau hoặc thừa ra bên ngoài hình vuông.
 
@@ -89,29 +90,12 @@ class MarkdownImprover:
 
         return markdown
 
-    def improve_markdown(
-        self,
-        problem_statement: str,
-        problem_name: str = None,
-        problem_code: str = None,
-        max_retries: int = 1,
-    ) -> Dict[str, Any]:
-        """
-        Improve the markdown formatting of a problem statement.
-
-        Args:
-            problem_statement: The original problem statement (may include PDF reference)
-            problem_name: Optional problem name for context
-            problem_code: Optional problem code for context
-            max_retries: Maximum number of attempts
-
-        Returns:
-            Dict with 'success', 'improved_markdown', and optional 'error' fields
-        """
-        template = self.get_format_template()
+    @staticmethod
+    def get_system_prompt():
+        template = MarkdownImprover.get_format_template()
         markdown_rules = get_markdown_rules_for_prompt(start_number=9)
 
-        system_prompt = f"""You are an expert at formatting competitive programming problem statements.
+        return f"""You are an expert at formatting competitive programming problem statements.
 Your task is to convert problem statements to a specific LQDOJ markdown format.
 
 IMPORTANT FORMATTING RULES:
@@ -143,6 +127,27 @@ CRITICAL INSTRUCTIONS:
 - If there are multiple test cases, create separate !!! question blocks for each — carefully count ALL test cases regardless of layout (stacked, side-by-side columns, grids, etc.)
 - Do NOT add or remove any information, only reformat
 - Output ONLY the improved markdown, no explanations or commentary"""
+
+    def improve_markdown(
+        self,
+        problem_statement: str,
+        problem_name: str = None,
+        problem_code: str = None,
+        max_retries: int = 1,
+    ) -> Dict[str, Any]:
+        """
+        Improve the markdown formatting of a problem statement.
+
+        Args:
+            problem_statement: The original problem statement (may include PDF reference)
+            problem_name: Optional problem name for context
+            problem_code: Optional problem code for context
+            max_retries: Maximum number of attempts
+
+        Returns:
+            Dict with 'success', 'improved_markdown', and optional 'error' fields
+        """
+        system_prompt = self.get_system_prompt()
 
         problem_info = ""
         if problem_name or problem_code:

@@ -136,6 +136,7 @@ def bootstrap(
     label_column: str,
     has_header: bool,
     notes: str = "",
+    save_dir: str = "",
 ) -> Tuple[str, List[dict], dict]:
     """
     Split the input CSV and write artifacts to a fresh save_dir.
@@ -212,7 +213,7 @@ def bootstrap(
         else:
             sample_rows = [[placeholder] for _ in sample_test]
 
-    save_dir = tempfile.mkdtemp(prefix="kaggle_bootstrap_")
+    save_dir = save_dir or tempfile.mkdtemp(prefix="kaggle_bootstrap_")
 
     # Public attachments
     train_path = os.path.join(save_dir, "train.csv")

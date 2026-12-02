@@ -1,0 +1,18 @@
+  <h3>{{ _('Private drafts') }}</h3>
+  <p>{{ _('Review drafts in the existing editors. Accepting a draft here does not publish it.') }}</p>
+  <ul>
+    {% for draft in drafts %}
+      <li>{{ draft.kind }}: {% if draft.kind == 'problem' %}<a href="{{ url('problem_detail', draft.key) }}">{{ draft.key }}</a>{% elif draft.kind == 'contest' %}<a href="{{ url('contest_view', draft.key) }}">{{ draft.key }}</a>{% else %}<a href="{{ url('admin:judge_blogpost_change', draft.object_id) }}">{{ draft.key }}</a>{% endif %}
+        {% if draft.ready_revision and draft.ready_revision == draft.revision %} — {{ _('Verified') }}{% endif %}
+        {% if draft.accepted_at %} — {{ _('Accepted') }}{% else %}
+          <form method="post" action="{{ url('agent:action', goal.id) }}">
+            {% csrf_token %}
+            <input type="hidden" name="return_to" value="{{ return_to|default('goal') }}">
+            <input type="hidden" name="action" value="accept">
+            <input type="hidden" name="draft_id" value="{{ draft.id }}">
+            <button class="action-btn" type="submit">{{ _('Accept draft') }}</button>
+          </form>
+        {% endif %}
+      </li>
+    {% else %}<li>{{ _('No drafts yet.') }}</li>{% endfor %}
+  </ul>

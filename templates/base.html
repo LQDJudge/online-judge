@@ -234,6 +234,9 @@
                 </a>
               {% endif %}
               {% if request.user.is_superuser %}
+                <a href="{{ url('agent:index') }}">
+                  <div class="dropdown-item"><i class="fa fa-comments"></i> {{ _('Agent') }}</div>
+                </a>
                 <a href="{{ url('internal_problem_queue') }}">
                   <div class="dropdown-item"><i class="fa fa-circle-info"></i> {{ _('Internal') }}</div>
                 </a>

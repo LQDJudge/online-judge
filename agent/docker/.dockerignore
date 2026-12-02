@@ -1,0 +1,14 @@
+*
+!Dockerfile
+!package.json
+!package-lock.json
+!proxy.mjs
+!tools.ts
+!entrypoint.mjs
+!package-files.mjs
+!attachment-files.mjs
+!command-limits.mjs
+!resource-limits.mjs
+!manager.mjs
+!control-client.mjs
+!snapshot.py

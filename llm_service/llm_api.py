@@ -56,6 +56,29 @@ class LLMService:
         if not self.api_key:
             raise ValueError("API_KEY is required")
 
+    def open_chat_completion(self, payload):
+        """Open Poe's compatible streaming transport for externally managed agents.
+
+        The caller owns the response context, tool loop, and usage recording.
+        Do not retry a partially consumed stream: it can double-bill requests.
+        """
+        return requests.post(
+            "https://api.poe.com/v1/chat/completions",
+            headers={"Authorization": "Bearer " + self.api_key},
+            json=payload,
+            stream=True,
+            timeout=(15, self.timeout),
+        )
+
+    def open_response(self, payload):
+        """Poe Responses transport; the caller records usage and owns the response."""
+        return requests.post(
+            "https://api.poe.com/v1/responses",
+            headers={"Authorization": "Bearer " + self.api_key},
+            json=payload,
+            timeout=(15, self.timeout),
+        )
+
     def _resolve_usage_user(self):
         if self.user is not None:
             return self.user

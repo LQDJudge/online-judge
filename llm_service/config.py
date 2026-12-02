@@ -18,34 +18,75 @@ DEFAULT_MAX_RETRIES = 1
 # context_tokens: model's input context window size
 CHATBOT_SUPPORTED_MODELS = [
     {
+        "id": "qwen3.8-max-0902-el",
+        "name": "Qwen 3.8 Max 0902 EL",
+        "default": False,
+        "supports_tools": True,
+        "context_tokens": 1_000_000,
+    },
+    {
+        "id": "glm-5.3",
+        "name": "GLM 5.3",
+        "default": False,
+        "supports_tools": True,
+        "context_tokens": 1_000_000,
+    },
+    {
+        "id": "hy4-preview",
+        "name": "HY4 Preview",
+        "default": False,
+        "supports_tools": True,
+        "context_tokens": 1_000_000,
+    },
+    {
+        "id": "Gemini-3.5-Flash",
+        "name": "Gemini 3.5 Flash",
+        "default": False,
+        "supports_tools": True,
+        "context_tokens": 1_048_576,
+    },
+    {
+        "id": "Gemini-3.8-Flash",
+        "name": "Gemini 3.8 Flash",
+        "default": False,
+        "supports_tools": False,
+        "context_tokens": 1_048_576,
+    },
+    {
+        "id": "Claude-Opus-4.8",
+        "name": "Claude Opus 4.8",
+        "default": False,
+        "context_tokens": 1_048_576,
+    },
+    {
         "id": "Gemini-3-Flash",
         "name": "Gemini 3 Flash",
         "default": True,
-        "context_tokens": 1_000_000,
+        "context_tokens": 1_048_576,
     },
     {
         "id": "Claude-Sonnet-4.6",
         "name": "Claude Sonnet 4.6",
         "default": False,
-        "context_tokens": 1_000_000,
+        "context_tokens": 983_040,
     },
     {
         "id": "Claude-Opus-4.7",
         "name": "Claude Opus 4.7",
         "default": False,
-        "context_tokens": 1_000_000,
+        "context_tokens": 1_048_576,
     },
     {
         "id": "gpt-5.4",
         "name": "GPT 5.4",
         "default": False,
-        "context_tokens": 1_000_000,
+        "context_tokens": 1_050_000,
     },
     {
         "id": "Gemini-3.1-Pro",
         "name": "Gemini 3.1 Pro",
         "default": False,
-        "context_tokens": 1_000_000,
+        "context_tokens": 1_048_576,
     },
 ]
 

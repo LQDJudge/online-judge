@@ -33,12 +33,17 @@ function isChatChannel(channel) {
     channel.slice(16).startsWith('chat_');
 }
 
+function isAgentChannel(channel) {
+  return typeof channel === 'string' && channel.length > 16 &&
+    channel.slice(16).startsWith('agent_goal_');
+}
+
 function chatGrantAllowsChannel(
   claims,
   channel,
   nowSeconds = Math.floor(Date.now() / 1000)
 ) {
-  if (!isChatChannel(channel)) return true;
+  if (!isChatChannel(channel) && !isAgentChannel(channel)) return true;
   return Boolean(
     claims &&
     Number.isInteger(claims.exp) &&
@@ -83,6 +88,7 @@ module.exports = {
   chatGrantAllowsChannel,
   isAllowedOrigin,
   isChatChannel,
+  isAgentChannel,
   parseStartMessage,
   validateChannelFilter,
   verifyChatGrant

@@ -1,0 +1,11 @@
+# Build your existing site image first; this adds Docker CLI to the trusted
+# Celery controller. The Pi child containers never receive the Docker socket.
+ARG SITE_IMAGE=lqdoj-web:latest
+FROM ${SITE_IMAGE}
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends docker.io && rm -rf /var/lib/apt/lists/*
+WORKDIR /code
+COPY . /code
+USER 1000:1000
+ENTRYPOINT []
+CMD ["celery", "-A", "dmoj_celery", "worker", "-Q", "agent", "--concurrency=5", "--loglevel=INFO"]

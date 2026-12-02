@@ -1,0 +1,12 @@
+<details class="agent-attachments">
+  <summary aria-label="{{ _('Attach files or images') }}" title="{{ _('Attach files or images') }}"><i class="fa fa-paperclip" aria-hidden="true"></i><span class="agent-attachment-label"> {{ _('Attach files or images') }}</span></summary>
+  <div class="agent-attachment-panel">
+    <p class="agent-selected-files"></p>
+    <div class="agent-attachment-controls">
+      <label>{{ _('Upload from your device') }}<input type="file" name="attachment" accept=".zip,.png,.jpg,.jpeg,.webp,.gif" multiple></label>
+      <label>{{ _('Choose from My Files') }}<select name="my_file" class="agent-my-file-select"><option value="">{{ _('No file selected') }}</option></select></label>
+      <a href="{{ url('custom_file_upload') }}" target="_blank" rel="noopener">{{ _('Manage My Files') }}</a>
+    </div>
+    <p class="agent-composer-hint">{{ _('Up to four files, 100 MiB each. Temporary files are removed after %(days)s days when your agent is idle.', days=attachment_retention_days) }}</p>
+  </div>
+</details>

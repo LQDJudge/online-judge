@@ -245,6 +245,7 @@ def paged_list_view(view, name, **kwargs):
 
 
 urlpatterns = [
+    path("agent/", include("agent.urls")),
     re_path("", include("pagedown.urls")),
     re_path(
         r"^$",
@@ -400,6 +401,11 @@ urlpatterns = [
                     r"^/import/apply$",
                     package_import.PackageImportApplyView.as_view(),
                     name="problem_package_import_apply",
+                ),
+                re_path(
+                    r"^/import/status$",
+                    package_import.PackageImportStatusView.as_view(),
+                    name="problem_package_import_status",
                 ),
                 re_path(
                     r"^/import/file$",

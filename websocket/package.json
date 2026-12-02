@@ -5,15 +5,20 @@
   "private": true,
   "main": "daemon.js",
   "scripts": {
-    "start": "node daemon.js"
+    "start": "node daemon.js",
+    "test": "node --test test_chat_grant.js test_agent_*.js test_agent_*.mjs"
   },
   "dependencies": {
     "express": "^5.1.0",
-    "socket.io": "^4.8.1",
-    "socket.io-client": "^4.8.1",
     "qu": "^0.1.0",
     "simplesets": "^1.2.0",
+    "socket.io": "^4.8.1",
+    "socket.io-client": "^4.8.1",
     "websocket": "^1.0.35",
     "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "jsdom": "26.1.0",
+    "katex": "0.18.2"
   }
 }

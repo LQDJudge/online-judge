@@ -1,0 +1,51 @@
+# Trusted controller only. Start against the same DB/Redis/settings as Django.
+# AGENT_STATE_ROOT MUST have the same absolute path on host and controller.
+services:
+  worker:
+    build:
+      context: ../..
+      dockerfile: .docker/agent/Dockerfile.worker
+      args:
+        SITE_IMAGE: ${SITE_IMAGE:?Set the versioned site image}
+    image: ${AGENT_WORKER_IMAGE:?Set the versioned agent controller image}
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 2400s
+    mem_limit: ${AGENT_WORKER_MEMORY:-2g}
+    cpus: ${AGENT_WORKER_CPUS:-2}
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    user: "${AGENT_UID:-1000}:${AGENT_GID:-1000}"
+    group_add:
+      - "${DOCKER_SOCKET_GID:?Set the group ID of the host Docker socket}"
+    working_dir: /code
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${AGENT_STATE_ROOT:-/var/lib/lqdoj-agent}:${AGENT_STATE_ROOT:-/var/lib/lqdoj-agent}
+      - ${SITE_SETTINGS:?Set an absolute path to local_settings.py}:/code/dmoj/local_settings.py:ro
+      - ${PROBLEM_DATA_ROOT:?Set the judge data root}:${PROBLEM_DATA_ROOT}
+    command: ["celery", "-A", "dmoj_celery", "worker", "-Q", "agent", "--concurrency=5", "--loglevel=INFO"]
+  control:
+    image: ${AGENT_WORKER_IMAGE:?Set the versioned agent controller image}
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 180s
+    mem_limit: ${AGENT_CONTROL_MEMORY:-512m}
+    cpus: ${AGENT_CONTROL_CPUS:-1}
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+    user: "${AGENT_UID:-1000}:${AGENT_GID:-1000}"
+    group_add:
+      - "${DOCKER_SOCKET_GID:?Set the group ID of the host Docker socket}"
+    working_dir: /code
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${AGENT_STATE_ROOT:-/var/lib/lqdoj-agent}:${AGENT_STATE_ROOT:-/var/lib/lqdoj-agent}
+      - ${SITE_SETTINGS:?Set an absolute path to local_settings.py}:/code/dmoj/local_settings.py:ro
+    command: ["celery", "-A", "dmoj_celery", "worker", "-Q", "agent-control", "--concurrency=1", "--loglevel=INFO"]

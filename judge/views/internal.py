@@ -623,7 +623,7 @@ class InternalAIUsage(InternalView, ListView):
             "POE_BOT_NAME_CHATBOT",
             "POE_BOT_NAME_REVIEW",
             "POE_BOT_NAME_MODERATION",
-            "MAGAZINE_LLM_BOT",
+            "AGENT_MODEL_BOT",
         ):
             bot_name = getattr(settings, setting_name, None)
             if bot_name:
@@ -1172,7 +1172,7 @@ class InternalCommunityBlogQueue(InternalView, ListView):
                 is_community=True
             ).order_by("name")
             context["composer_default_author"] = getattr(
-                settings, "MAGAZINE_AUTHOR_USERNAME", "admin"
+                settings, "AGENT_AUTHOR_USERNAME", "admin"
             )
         return context
 

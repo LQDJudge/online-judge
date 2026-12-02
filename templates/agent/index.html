@@ -1,0 +1,35 @@
+{% set layout = 'no_wrapper' %}
+{% set content_class = 'agent-workspace' %}
+{% extends "base.html" %}
+{% block title_row %}{% endblock %}
+{% block title_ruler %}{% endblock %}
+{% block body %}
+<div class="agent-page agent-management {{ 'agent-dark' if use_darkmode else '' }}">
+  {% with active_page='schedules' %}{% include 'agent/nav.html' %}{% endwith %}
+  <div class="agent-schedule-header">
+    <div class="agent-page-heading"><span class="agent-page-symbol"><i class="fa fa-calendar" aria-hidden="true"></i></span><div><h2>{{ _('Schedules') }}</h2><p>{{ _('Set a goal and a schedule. Review the private drafts whenever you are ready.') }}</p></div></div>
+    <a class="action-btn agent-button-secondary" href="{{ url('agent:index') }}"><i class="fa fa-comments" aria-hidden="true"></i>{{ _('Open conversation') }}</a>
+  </div>
+  {% if not enabled %}<p class="agent-notice red">{{ _('Agent execution is disabled. Configure the Docker worker before running goals.') }}</p>{% endif %}
+  <details class="agent-card agent-goal-create" id="new-goal" {% if form.errors %}open{% endif %}>
+    <summary><i class="fa fa-plus" aria-hidden="true"></i><strong>{{ _('New goal') }}</strong><span>{{ _('Give the agent clear instructions and choose when it should run.') }}</span><i class="fa fa-angle-down agent-disclosure-icon" aria-hidden="true"></i></summary>
+    <form method="post">{% csrf_token %}{{ form.as_p() }}<div class="agent-form-actions"><button class="action-btn" type="submit">{{ _('Create goal') }}</button></div></form>
+  </details>
+  <section class="agent-schedule-list" aria-label="{{ _('Goals') }}">
+    {% for goal in goals %}
+      <article class="agent-card agent-goal-card" data-state="{{ goal.state }}">
+        <div class="agent-card-heading"><h3><a href="{{ url('agent:chat', goal.id) }}">{{ goal.title }}</a></h3><span class="agent-badge agent-status-badge">{{ goal.get_state_display() }}</span></div>
+        <p class="agent-goal-prompt">{{ goal.prompt|truncate(220) }}</p>
+        <dl class="agent-goal-facts">
+          <div><dt><i class="fa fa-clock-o" aria-hidden="true"></i>{{ _('Schedule') }}</dt><dd>{% if goal.daily %}{{ _('Daily') }} · {{ goal.daily_time }}<span class="agent-fact-secondary">{{ goal.timezone_name }}</span>{% else %}{{ _('Manual') }}{% endif %}</dd></div>
+          <div><dt>{{ _('Next run') }}</dt><dd>{% if goal.next_run_at %}{{ goal.next_run_at|date('Y-m-d H:i') }}{% else %}{{ _('None') }}{% endif %}</dd></div>
+          <div><dt>{{ _('Target') }}</dt><dd>{% if goal.target_count %}{{ goal.target_count }} · {{ goal.get_target_kind_display() }}{% else %}{{ _('Ongoing') }}{% endif %}</dd></div>
+        </dl>
+        <div class="agent-card-actions"><a href="{{ url('agent:chat', goal.id) }}"><i class="fa fa-comments" aria-hidden="true"></i>{{ _('Open conversation') }}</a><a href="{{ url('agent:goal', goal.id) }}"><i class="fa fa-sliders" aria-hidden="true"></i>{{ _('Manage goal') }}</a></div>
+      </article>
+    {% else %}
+      <div class="agent-card agent-schedule-empty"><span class="agent-page-symbol"><i class="fa fa-calendar" aria-hidden="true"></i></span><h3>{{ _('No scheduled goals yet') }}</h3><p>{{ _('Create a daily prompt for problems, contests, or posts. You can run it manually first.') }}</p><a href="{{ url('agent:index') }}">{{ _('Prefer to start with a conversation?') }}</a></div>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}

@@ -287,6 +287,7 @@ INSTALLED_APPS += (
     "impersonate",
     "django_jinja",
     "chat_box",
+    "agent.apps.AgentConfig",
     "django.forms",
 )
 
@@ -550,6 +551,7 @@ JUDGE_AMQP_PATH = None
 MOSS_API_KEY = None
 
 CELERY_WORKER_HIJACK_ROOT_LOGGER = False
+CELERY_TASK_DEFAULT_QUEUE = "celery"
 CELERY_TASK_SOFT_TIME_LIMIT = 10 * 60
 CELERY_TASK_TIME_LIMIT = 15 * 60
 
@@ -658,22 +660,42 @@ PERIODIC_RECOMPUTE_CONTRIBUTIONS_ENABLED = True
 PERIODIC_RECOMPUTE_CONTRIBUTIONS_LOCK_TIMEOUT = 7200
 PERIODIC_FIX_ORGANIZATION_PRIVATE_ENABLED = True
 PERIODIC_FIX_ORGANIZATION_PRIVATE_LOCK_TIMEOUT = 3600
-PERIODIC_GENERATE_MAGAZINE_POSTS_ENABLED = True
-PERIODIC_GENERATE_MAGAZINE_POSTS_LOCK_TIMEOUT = 12 * 3600
-MAGAZINE_POSTS_PER_COMMUNITY_PER_RUN = 1
-MAGAZINE_MAX_PENDING_PER_COMMUNITY = 5
-MAGAZINE_AUTHOR_USERNAME = "admin"
-MAGAZINE_POST_TYPE = "mixed"
-MAGAZINE_LLM_BOT = "Gemini-3.7-Flash"
-MAGAZINE_MAX_ATTEMPTS = 12
-MAGAZINE_CANDIDATE_DRAFTS = 1
-MAGAZINE_REVIEW_THRESHOLD = 9
-MAGAZINE_COMMUNITY_ORG_SLUGS = ()
-MAGAZINE_EXCLUDED_COMMUNITY_ORG_SLUGS = (
-    "hoi-ap-thac-mac",
-    "hoi-dap-thac-mac",
-    "off-topic",
-)
+# Pi runs on a dedicated Celery worker with Docker access. No production keys
+# or application mounts are passed to its container.
+AGENT_ENABLED = False
+AGENT_WEBSOCKET_ENABLED = True
+AGENT_DOCKER_IMAGE = "lqdoj-agent:1.2.8"
+AGENT_DEFAULT_MODEL = "Claude-Opus-4.8"
+AGENT_DEFAULT_REVIEW_MODEL = "Claude-Opus-4.8"
+AGENT_STATE_ROOT = os.path.join(BASE_DIR, "var", "agent")
+AGENT_RUN_TIMEOUT = 1800
+AGENT_CLEANUP_TIMEOUT = 300
+AGENT_MAX_CONCURRENT_RUNS = 5
+AGENT_MAX_MODEL_REQUESTS = 80
+AGENT_MAX_TOOL_CALLS = 300
+AGENT_MAX_DRAFTS_PER_RUN = 20
+AGENT_MODEL_BOT = "Gemini-3-Flash"
+AGENT_AUTHOR_USERNAME = "admin"
+AGENT_QUEUE = "agent"
+AGENT_CONTROL_QUEUE = "agent-control"
+AGENT_MEMORY = "5g"
+AGENT_CPUS = "5"
+AGENT_PIDS_LIMIT = 384
+AGENT_CONTAINER_MAX_AGE = 86400
+AGENT_IDLE_TIMEOUT = 600
+AGENT_MAX_IDLE_PROCESSES = 2
+AGENT_MAX_WORKSPACE_BYTES = 1024 * 1024 * 1024
+AGENT_MAX_WORKSPACE_FILES = 50000
+AGENT_THREAD_MAX_PROCESSES = 64
+AGENT_THREAD_MAX_OPEN_FILES = 256
+AGENT_THREAD_MAX_FILE_BYTES = 128 * 1024 * 1024
+AGENT_THREAD_MAX_MEMORY_BYTES = 768 * 1024 * 1024
+AGENT_THREAD_MAX_CPU_CORES = 1.25
+AGENT_WORKSPACE_STORAGE_ALIAS = ""  # Empty selects private S3 using server credentials.
+AGENT_WORKSPACE_STORAGE_PREFIX = "agent-workspaces"
+AGENT_WORKSPACE_S3_BUCKET = ""  # Empty uses the media bucket under opaque workspace paths.
+AGENT_MAX_SESSION_BYTES = 32 * 1024 * 1024
+AGENT_ATTACHMENT_RETENTION_DAYS = 3
 
 # Celery Beat schedule. Application-level periodic jobs belong here so the
 # cadence is versioned with the codebase. This schedule is only active when
@@ -682,6 +704,17 @@ QUIZ_EXPIRY_ENABLED = False
 QUIZ_EXPIRY_BATCH_SIZE = 100
 
 CELERY_BEAT_SCHEDULE = {
+    "agent-dispatch": {"task": "agent.tasks.dispatch_due_goals", "schedule": 60.0},
+    "agent-cleanup-attachments": {
+        "task": "agent.tasks.cleanup_attachments",
+        "schedule": 3600.0,
+        "options": {"queue": AGENT_CONTROL_QUEUE},
+    },
+    "agent-reap": {
+        "task": "agent.tasks.reap_runs",
+        "schedule": 60.0,
+        "options": {"queue": AGENT_CONTROL_QUEUE},
+    },
     "expire-quiz-attempts": {
         "task": "judge.tasks.quiz.expire_quiz_attempts",
         "schedule": 30.0,

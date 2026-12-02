@@ -47,14 +47,14 @@ $(document).ready(function () {
           $status.empty();
           renderResults(data.result);
         } else {
-          showStatus('error', data.error || (t.uploadFailed || 'Bootstrap failed'));
+          showStatus('error', escapeHtml(data.error || (t.uploadFailed || 'Bootstrap failed')));
         }
       },
       error: function (xhr) {
         $kaggleBtn.prop('disabled', false);
         var msg = t.uploadFailed || 'Bootstrap failed';
         try { msg = JSON.parse(xhr.responseText).error || msg; } catch (e) {}
-        showStatus('error', msg);
+        showStatus('error', escapeHtml(msg));
       },
     });
   });
@@ -96,14 +96,14 @@ $(document).ready(function () {
           showStatus('analyzing', '<i class="fa fa-spinner fa-spin"></i> ' + (t.processing || 'Processing...'));
           pollTask(data.task_id);
         } else {
-          showStatus('error', data.error || (t.uploadFailed || 'Upload failed'));
+          showStatus('error', escapeHtml(data.error || (t.uploadFailed || 'Upload failed')));
           $uploadBtn.prop('disabled', false);
         }
       },
       error: function (xhr) {
         var msg = t.uploadFailed || 'Upload failed';
         try { msg = JSON.parse(xhr.responseText).error || msg; } catch (e) {}
-        showStatus('error', msg);
+        showStatus('error', escapeHtml(msg));
         $uploadBtn.prop('disabled', false);
       }
     });
@@ -124,7 +124,7 @@ $(document).ready(function () {
           var errMsg = data.error || (t.failed || 'Failed');
           var isNoFiles = errMsg.indexOf('did not return any files') >= 0;
           var hint = isNoFiles ? ' ' + (t.retryHint || 'Please try again.') : '';
-          showStatus('error', '<i class="fa fa-exclamation-triangle"></i> ' + errMsg + hint);
+          showStatus('error', '<i class="fa fa-exclamation-triangle"></i> ' + escapeHtml(errMsg + hint));
           $uploadBtn.prop('disabled', false);
         }
       } else if (data.code === 'FAILURE') {
@@ -185,7 +185,13 @@ $(document).ready(function () {
       summaryHtml += '<span class="import-summary-value">' + escapeHtml(summary.checker.key) + '</span>';
       summaryHtml += '</div>';
     }
-    // No notes — removed as requested
+    if (result.thread_url) {
+      summaryHtml += '<div class="import-summary-row"><a href="' + escapeHtml(result.thread_url) + '">' + escapeHtml(t.agentConversation || 'Agent conversation') + '</a></div>';
+    }
+    (summary.warnings || []).forEach(function (warning) {
+      summaryHtml += '<div class="import-summary-row red">' + escapeHtml(warning) + '</div>';
+    });
+    // Keep verbose notes in the agent conversation; show actionable warnings only.
     summaryHtml += '</div>';
     $summary.html(summaryHtml);
 
@@ -373,9 +379,12 @@ $(document).ready(function () {
           btn.prop('disabled', false).html('Apply');
           alert('Error: ' + (data.error || 'Unknown error'));
         }
-      }).fail(function () {
+      }).fail(function (xhr) {
         btn.prop('disabled', false).html('Apply');
-        alert('Failed to apply');
+        var detail = xhr.responseJSON || {};
+        if (detail.approval_url) {
+          showStatus('error', escapeHtml(detail.error || '') + ' <a target="_blank" rel="noopener" href="' + escapeHtml(detail.approval_url) + '">' + escapeHtml(t.approveJudgingBudget || 'Approve judging budget') + '</a>');
+        } else alert(detail.error || 'Failed to apply');
       });
     });
 
@@ -414,9 +423,12 @@ $(document).ready(function () {
           btn.prop('disabled', false).html('Apply');
           alert('Error: ' + (data.error || 'Unknown error'));
         }
-      }).fail(function () {
+      }).fail(function (xhr) {
         btn.prop('disabled', false).html('Apply');
-        alert('Failed to apply');
+        var detail = xhr.responseJSON || {};
+        if (detail.approval_url) {
+          showStatus('error', escapeHtml(detail.error || '') + ' <a target="_blank" rel="noopener" href="' + escapeHtml(detail.approval_url) + '">' + escapeHtml(t.approveJudgingBudget || 'Approve judging budget') + '</a>');
+        } else alert(detail.error || 'Failed to apply');
       });
     });
 

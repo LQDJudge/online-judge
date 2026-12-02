@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="agent-page">
+  <section class="agent-card">
+    <p>{{ budget_description }}</p>
+    <p>{{ _('Approve a higher budget only when the proposed coverage needs it. This approval applies to the specified problem in this workspace; it does not publish the problem.') }}</p>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_p() }}
+      <button class="action-btn" type="submit">{{ _('Approve higher budget') }}</button>
+      <a href="{{ url('agent:chat' if goal.is_chat else 'agent:goal', goal.id) }}">{{ _('Cancel') }}</a>
+    </form>
+  </section>
+</div>
+{% endblock %}

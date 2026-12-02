@@ -1,0 +1,39 @@
+; Replace these paths and the service user with your production values.
+; The account needs Docker access, site settings and shared judge-data access.
+; Use the same virtual environment and settings as the existing site worker.
+; Install as two additional programs in your existing Supervisor configuration.
+[program:lqdoj-agent]
+directory=/srv/lqdoj/online-judge
+command=/srv/lqdoj/venv/bin/celery -A dmoj_celery worker -Q agent --concurrency=5 --hostname=agent@%%h --loglevel=INFO
+user=lqdoj
+environment=DJANGO_SETTINGS_MODULE="dmoj.settings",PYTHONUNBUFFERED="1"
+umask=077
+autostart=true
+autorestart=true
+startsecs=10
+stopsignal=TERM
+stopwaitsecs=2400
+stopasgroup=false
+killasgroup=true
+redirect_stderr=true
+stdout_logfile=/var/log/lqdoj/agent-worker.log
+stdout_logfile_maxbytes=20MB
+stdout_logfile_backups=3
+
+[program:lqdoj-agent-control]
+directory=/srv/lqdoj/online-judge
+command=/srv/lqdoj/venv/bin/celery -A dmoj_celery worker -Q agent-control --concurrency=1 --hostname=agent-control@%%h --loglevel=INFO
+user=lqdoj
+environment=DJANGO_SETTINGS_MODULE="dmoj.settings",PYTHONUNBUFFERED="1"
+umask=077
+autostart=true
+autorestart=true
+startsecs=10
+stopsignal=TERM
+stopwaitsecs=180
+stopasgroup=false
+killasgroup=true
+redirect_stderr=true
+stdout_logfile=/var/log/lqdoj/agent-control.log
+stdout_logfile_maxbytes=20MB
+stdout_logfile_backups=3

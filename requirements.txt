@@ -44,3 +44,5 @@ lxml_html_clean
 python-socketio[client]
 fastapi_poe
 xxhash
+
+django-storages[s3]>=1.14,<2

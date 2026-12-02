@@ -1,0 +1,44 @@
+{% set layout = 'no_wrapper' %}
+{% set content_class = 'agent-workspace' %}
+{% extends "base.html" %}
+{% block title_row %}{% endblock %}
+{% block title_ruler %}{% endblock %}
+{% block body %}
+<div class="agent-page {{ 'agent-dark' if use_darkmode else '' }}">
+  {% with active_page='schedules' %}{% include 'agent/nav.html' %}{% endwith %}
+  <div class="agent-goal-detail">
+  <p><a href="{{ url('agent:schedules') }}">{{ _('All schedules') }}</a> — {{ goal.get_state_display() }}</p>
+  {% if not enabled %}<p class="red">{{ _('Agent execution is disabled. Configure the Docker worker before running goals.') }}</p>{% endif %}
+  <details>
+    <summary>{{ _('Goal settings') }}</summary>
+    <form method="post" action="{{ url('agent:action', goal.id) }}">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="save">
+      {{ form.as_p() }}
+      <button class="action-btn" type="submit">{{ _('Save settings') }}</button>
+    </form>
+  </details>
+  <p>{{ _('Next scheduled run') }}: {{ goal.next_run_at or _('None') }}</p>
+  <form method="post" action="{{ url('agent:action', goal.id) }}">
+    {% csrf_token %}
+    {% if goal.state == 'active' %}<button class="action-btn" name="action" value="paused">{{ _('Pause schedule') }}</button>{% else %}<button class="action-btn" name="action" value="active">{{ _('Resume goal') }}</button>{% endif %}
+    <button class="action-btn" name="action" value="complete">{{ _('Mark goal complete') }}</button>
+  </form>
+  <div class="agent-card agent-schedule-conversation">
+    <h3>{{ _('Conversation') }}</h3>
+    <p>{{ _('Discuss this goal, send instructions, and follow the agent’s work in chat.') }}</p>
+    <a class="action-btn" href="{{ url('agent:chat', goal.id) }}">{{ _('Open conversation') }}</a>
+    <form method="post" action="{{ url('agent:action', goal.id) }}">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="run">
+      <button class="action-btn" type="submit" {% if not enabled or goal.state != 'active' %}disabled{% endif %}>{{ _('Run goal now') }}</button>
+    </form>
+  </div>
+  {% include 'agent/drafts.html' %}
+  <h3>{{ _('Previous runs') }}</h3>
+  {% for run in runs %}
+    <details><summary><a href="?run={{ run.id }}">{{ run.created_at }}</a> — {{ run.get_status_display() }} — {{ run.model }}</summary><pre>{{ run.prompt }}</pre><pre>{{ run.error }}</pre></details>
+  {% endfor %}
+  </div>
+</div>
+{% endblock %}

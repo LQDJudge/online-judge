@@ -1,0 +1,30 @@
+# Only application source reaches the trusted worker image. Runtime secrets
+# are supplied via the read-only local_settings.py mount.
+**
+!manage.py
+!dmoj_celery.py
+!dmoj_install_pymysql.py
+!dmoj
+!dmoj/**
+!judge
+!judge/**
+!chat_box
+!chat_box/**
+!llm_service
+!llm_service/**
+!ai_features
+!ai_features/**
+!agent
+!agent/**
+!templates
+!templates/**
+!resources
+!resources/**
+!locale
+!locale/**
+!requirements.txt
+dmoj/local_settings.py
+**/__pycache__/**
+**/node_modules/**
+**/*.pyc
+**/.env

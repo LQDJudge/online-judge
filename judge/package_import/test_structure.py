@@ -28,6 +28,7 @@ Design (Approach C — trust but verify):
 """
 
 import logging
+import math
 import os
 import zipfile
 
@@ -110,19 +111,22 @@ def _auto_pair(members):
 
 
 def _resolve_points(provided):
-    """Given a list of per-item provided points, decide the final integer points.
+    """Keep complete nonnegative weights, including zero-point sample groups.
 
-    Trusts the provided values ONLY when every item carries a positive number —
-    i.e. a complete, deliberate scheme (like Polygon subtask points 40/60).
-    Any missing or zero value means the scheme is unreliable (a common LLM output
-    is `points: 0` on every case, or a lone `1`), so we fall back to an even split
-    of 1 point per item.
-
-    Note: DMOJ case/subtask points are RELATIVE weights (a submission scores
-    earned/total * Problem.points), so "1 each" is a clean, predictable even split
-    and does not depend on Problem.points.
+    A missing value or an all-zero scheme cannot define useful scoring, so
+    assign one relative point per item. DMOJ scales these weights by Problem.points.
     """
-    usable = provided and all(isinstance(p, (int, float)) and p > 0 for p in provided)
+    usable = (
+        provided
+        and all(
+            isinstance(p, (int, float))
+            and not isinstance(p, bool)
+            and math.isfinite(p)
+            and p >= 0
+            for p in provided
+        )
+        and any(p > 0 for p in provided)
+    )
     if usable:
         return [int(p) for p in provided]
     return [1] * len(provided)

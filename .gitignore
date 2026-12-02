@@ -16,6 +16,9 @@ sass_processed
 node_modules/
 package-lock.json
 package.json
+!websocket/package-lock.json
+!agent/docker/package.json
+!agent/docker/package-lock.json
 /src
 websocket/config.js
 websocket/config.local.js
@@ -42,3 +45,6 @@ plan/
 .playwright-mcp/
 playwright.config.ts
 tmp/
+
+# Agent controller cache (durable copies live in private object storage)
+/var/agent/

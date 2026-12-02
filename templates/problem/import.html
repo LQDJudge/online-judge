@@ -6,7 +6,7 @@
     window.IMPORT_CONFIG = {
       uploadUrl: '{{ url("problem_package_import_upload", problem.code) }}',
       applyUrl: '{{ url("problem_package_import_apply", problem.code) }}',
-      taskStatusUrl: '{{ url("task_status_ajax") }}',
+      taskStatusUrl: '{{ url("problem_package_import_status", problem.code) }}',
       filePreviewUrl: '{{ url("problem_package_import_file", problem.code) }}',
       csrfToken: '{{ csrf_token }}',
       problemCode: '{{ problem.code }}',
@@ -40,6 +40,8 @@
         checker: '{{ _("Checker") }}',
         generator: '{{ _("Generator") }}',
         generatorScript: '{{ _("Generator Script") }}',
+        approveJudgingBudget: '{{ _("Approve judging budget") }}',
+        agentConversation: '{{ _("Agent conversation") }}',
         interactive: '{{ _("Interactive Judge") }}',
         subtasks: '{{ _("Subtasks") }}',
         cappedFrom: '{{ _("capped from") }}',
@@ -58,7 +60,7 @@
       <div class="import-upload-area">
         <p>{{ _("Upload a problem package (zip) to import test data, checker, description, and more.") }}</p>
         <p class="import-field-meta">
-          {{ _("Supports: Polygon, Kattis/ICPC, USACO, and other formats. Max 50 MB.") }}
+          {{ _("Supports: Polygon, Kattis/ICPC, USACO, and other formats. Max 100 MB.") }}
         </p>
         <input type="file" id="import-file-input" accept=".zip" style="margin: 5px;">
         <textarea id="import-hint-input" rows="2" maxlength="1000"

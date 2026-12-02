@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import messages
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect
@@ -66,13 +67,16 @@ class BlogComposerSendView(View):
         else:
             organization = post.organizations.filter(is_community=True).first()
 
-        task = compose_blog_task.delay(
-            user_id=request.user.id,
-            post_id=post.id if post else None,
-            feedback=feedback,
-            organization_id=organization.id,
-            initial_title=initial_title,
-            author_username=author_username,
+        task = compose_blog_task.apply_async(
+            kwargs=dict(
+                user_id=request.user.id,
+                post_id=post.id if post else None,
+                feedback=feedback,
+                organization_id=organization.id,
+                initial_title=initial_title,
+                author_username=author_username,
+            ),
+            queue=settings.AGENT_QUEUE,
         )
         return JsonResponse({"task_id": task.id})
 
@@ -115,9 +119,12 @@ class BlogComposerApproveView(View):
                 )
             except (Organization.DoesNotExist, TypeError, ValueError):
                 return JsonResponse({"error": _("Choose an organization")}, status=400)
-            author = Profile.objects.filter(
-                user__username=request.POST.get("author_username", "").strip()
-            ).first()
+            author_username = request.POST.get("author_username", "").strip()
+            author = (
+                Profile.objects.filter(user__username=author_username).first()
+                if author_username
+                else request.user.profile
+            )
             if not author:
                 return JsonResponse({"error": _("Choose an author")}, status=400)
             with revisions.create_revision():

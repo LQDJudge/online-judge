@@ -7,6 +7,7 @@ const {
   chatGrantAllowsChannel,
   isAllowedOrigin,
   isChatChannel,
+  isAgentChannel,
   parseStartMessage,
   validateChannelFilter,
   verifyChatGrant
@@ -34,7 +35,8 @@ const io = new Server(server, {
   transports: ['websocket', 'polling'],
   pingTimeout: config.connection_timeout || 300000,
   pingInterval: 25000,
-  maxHttpBufferSize: 10000 // 10KB limit
+  // Authoring snapshots include bounded source text and sanitized Markdown.
+  maxHttpBufferSize: 512 * 1024
 });
 
 // Connection tracking
@@ -254,6 +256,23 @@ io.on('connection', (socket) => {
     socket.last_msg = message.id;
   };
   
+  // Renew short-lived private subscriptions without dropping the connection.
+  socket.on('renew-grant', (data, callback) => {
+    const claims = verifyChatGrant(data && data.grant, BACKEND_AUTH_TOKEN);
+    if (!claims || (socket.chatGrant && claims.user_id !== socket.chatGrant.user_id)) {
+      answerSender(socket, callback, {status: 'error', code: 'invalid-grant'}, 'error');
+      return;
+    }
+    socket.chatGrant = claims;
+    socket.channels.forEach(channel => {
+      if (!chatGrantAllowsChannel(claims, channel)) {
+        socket.leave(channel);
+        socket.channels.delete(channel);
+      }
+    });
+    answerSender(socket, callback, {status: 'success'}, 'status');
+  });
+
   // Client commands
   socket.on('start-msg', (data) => {
     socket.metadata.lastActivity = Date.now();
@@ -270,7 +289,7 @@ io.on('connection', (socket) => {
     socket.emit('status', { status: 'success' });
   });
   
-  socket.on('set-filter', (data) => {
+  socket.on('set-filter', (data, callback) => {
     socket.metadata.lastActivity = Date.now();
 
     const validated = validateChannelFilter(
@@ -304,7 +323,7 @@ io.on('connection', (socket) => {
       return;
     }
 
-    const requestedChatChannels = validated.filter.filter(isChatChannel);
+    const requestedChatChannels = validated.filter.filter(channel => isChatChannel(channel) || isAgentChannel(channel));
     if (requestedChatChannels.length &&
         requestedChatChannels.some(
           channel => !chatGrantAllowsChannel(socket.chatGrant, channel)
@@ -332,6 +351,7 @@ io.on('connection', (socket) => {
     
     socket.emit('status', { status: 'success' });
     
+    if (typeof callback === 'function') callback({status: 'success'});
     // Send catch-up messages
     messages.catch_up(socket);
   });

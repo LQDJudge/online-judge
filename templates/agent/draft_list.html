@@ -1,0 +1,40 @@
+{% set layout = 'no_wrapper' %}
+{% set content_class = 'agent-workspace' %}
+{% extends "base.html" %}
+{% block title_row %}{% endblock %}
+{% block title_ruler %}{% endblock %}
+{% block body %}
+<div class="agent-page agent-management {{ 'agent-dark' if use_darkmode else '' }}">
+  {% with active_page='drafts' %}{% include 'agent/nav.html' %}{% endwith %}
+  <div class="agent-schedule-header">
+    <div class="agent-page-heading"><span class="agent-page-symbol agent-page-symbol-gold"><i class="fa fa-copy" aria-hidden="true"></i></span><div><h2>{{ _('Your drafts') }}</h2><p>{{ _('Problems, contests, and posts created by your agent. Review each item before accepting it.') }}</p></div></div>
+    <a class="action-btn agent-button-secondary" href="{{ url('agent:index') }}"><i class="fa fa-comments" aria-hidden="true"></i>{{ _('Open conversation') }}</a>
+  </div>
+  <form method="get" class="agent-draft-filters">
+    <label>{{ _('Search drafts') }}<input type="search" name="q" value="{{ query }}" placeholder="{{ _('Problem code or draft key') }}"></label>
+    <label>{{ _('Type') }}<select name="kind"><option value="">{{ _('All types') }}</option>{% for value, label in [('problem', _('Problem')), ('contest', _('Contest')), ('post', _('Post'))] %}<option value="{{ value }}" {% if kind == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <label>{{ _('Conversation or goal') }}<select name="goal"><option value="">{{ _('All conversations and goals') }}</option>{% for goal in goals %}<option value="{{ goal.id }}" {% if goal_id == goal.id|string %}selected{% endif %}>{{ goal.title }}</option>{% endfor %}</select></label>
+    <button class="action-btn" type="submit"><i class="fa fa-filter" aria-hidden="true"></i>{{ _('Filter') }}</button>
+  </form>
+  <div class="agent-drafts-grid">
+    {% for item in items %}
+      {% set draft = item.draft %}
+      {% set review_url = url('problem_detail', draft.key) if draft.kind == 'problem' else url('contest_view', draft.key) if draft.kind == 'contest' else url('admin:judge_blogpost_change', draft.object_id) %}
+      {% set draft_state = 'accepted' if draft.accepted_at else 'verified' if draft.kind == 'problem' and draft.ready_revision == draft.revision and draft.ready_revision else 'review' %}
+      <article class="agent-card agent-draft-card" data-draft-id="{{ draft.id }}" data-kind="{{ draft.kind }}" data-state="{{ draft_state }}">
+        <span class="agent-draft-symbol" title="{{ _('Problem') if draft.kind == 'problem' else _('Contest') if draft.kind == 'contest' else _('Post') }}"><i class="fa fa-{{ 'code' if draft.kind == 'problem' else 'trophy' if draft.kind == 'contest' else 'file-text-o' }}" aria-hidden="true"></i><span class="agent-search-label">{{ _('Problem') if draft.kind == 'problem' else _('Contest') if draft.kind == 'contest' else _('Post') }}</span></span>
+        <div class="agent-draft-copy">
+          <h3><a href="{{ review_url }}">{{ item.title }}</a></h3>
+          <div class="agent-draft-origin"><span class="agent-draft-key">{{ draft.key }}</span>{% if draft.goal.state == 'deleted' %}<span>{{ _('Deleted conversation') }}</span>{% else %}<a href="{{ url('agent:chat', draft.goal_id) }}">{{ draft.goal.title }}</a>{% endif %}<time datetime="{{ draft.created_at.isoformat() }}">{{ draft.created_at|date('Y-m-d H:i') }}</time></div>
+        </div>
+        <span class="agent-badge agent-status-badge">{% if draft_state == 'accepted' %}{{ _('Accepted') }}{% elif draft_state == 'verified' %}{{ _('Verified') }}{% else %}{{ _('Needs review') }}{% endif %}</span>
+        <div class="agent-draft-actions">
+          <a class="agent-review-link" href="{{ review_url }}">{{ _('Review problem') if draft.kind == 'problem' else _('Review contest') if draft.kind == 'contest' else _('Review post') }}<i class="fa fa-arrow-right" aria-hidden="true"></i></a>
+          {% if not draft.accepted_at %}<form method="post" action="{{ url('agent:action', draft.goal_id) }}">{% csrf_token %}<input type="hidden" name="return_to" value="drafts"><input type="hidden" name="action" value="accept"><input type="hidden" name="draft_id" value="{{ draft.id }}"><button class="action-btn" type="submit" {% if draft.kind == 'problem' and (not draft.ready_revision or draft.ready_revision != draft.revision) %}disabled{% endif %}>{{ _('Accept draft') }}</button></form>{% endif %}
+        </div>
+      </article>
+    {% else %}<div class="agent-card agent-schedule-empty"><span class="agent-page-symbol agent-page-symbol-gold"><i class="fa fa-copy" aria-hidden="true"></i></span><h3>{{ _('No drafts found') }}</h3><p>{{ _('Start a conversation or schedule a goal to create your first draft.') }}</p><a href="{{ url('agent:index') }}">{{ _('New conversation') }}</a></div>{% endfor %}
+  </div>
+  {% if page.has_other_pages() %}<div class="agent-pagination">{% if page.has_previous() %}<a href="?{{ {'q': query, 'kind': kind, 'goal': goal_id, 'page': page.previous_page_number()}|urlencode }}">{{ _('Previous') }}</a>{% endif %}<span>{{ page_label }}</span>{% if page.has_next() %}<a href="?{{ {'q': query, 'kind': kind, 'goal': goal_id, 'page': page.next_page_number()}|urlencode }}">{{ _('Next') }}</a>{% endif %}</div>{% endif %}
+</div>
+{% endblock %}
