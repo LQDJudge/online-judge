@@ -2,6 +2,7 @@
 {% set page_type = 'translations' %}
 
 {% block js_media %}
+  <script src="{{ static('widgets/publication_save.js') }}"></script>
   {{ form.media.js }}
   <script type="text/javascript">
     $(document).ready(function() {
@@ -30,7 +31,7 @@
       }
 
     // Submit the form directly
-      form.submit();
+      form.requestSubmit();
     }
   </script>
 {% endblock %}
@@ -75,7 +76,7 @@
                               onclick="saveTranslation({{ item.translation.id }})">
                         <i class="fa fa-save"></i> {{ _('Save') }}
                       </button>
-                      <form method="post" style="display: inline;">
+                      <form data-pending-publication="0" data-review-save-probe="1" data-review-save-always-changed="1" method="post" style="display: inline;">
                         {% csrf_token %}
                         <input type="hidden" name="delete_translation" value="1">
                         <input type="hidden" name="translation_id" value="{{ item.translation.id }}">
@@ -87,7 +88,7 @@
                     </div>
                   </div>
                   <div class="card-body">
-                    <form method="post" action="" id="edit-form-{{ item.translation.id }}">
+                    <form data-pending-publication="0" data-review-save-probe="1" method="post" action="" id="edit-form-{{ item.translation.id }}">
                       {% csrf_token %}
                       <input type="hidden" name="edit_translation" value="1">
                       <input type="hidden" name="translation_id" value="{{ item.translation.id }}">
@@ -141,7 +142,7 @@
               <h4>{{ _('Add Translation') }}</h4>
             </div>
             <div class="card-body">
-              <form method="post">
+              <form data-pending-publication="0" data-review-save-probe="1" method="post">
                 {% csrf_token %}
 
                 {% if form.non_field_errors() %}
@@ -203,4 +204,5 @@
       </div>
     </div>
   </div>
+  {% include "auto_review/save_confirmation_dialog.html" %}
 {% endblock %}

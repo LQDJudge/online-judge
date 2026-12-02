@@ -14,8 +14,9 @@
           <div class="review-metadata">
             {% for label in coordinator_problem_type_labels %}<span class="review-meta-tag">{{ label }}</span>{% endfor %}
             {% if coordinator_usage_display %}<span class="review-meta-tag review-meta-usage" title="{{ _('Estimated usage, not provider billing. Contest usage includes only child reviews started by this run.') }}">{{ _('Estimated tokens: %(count)s', count=coordinator_usage_display) }}</span>{% endif %}
-            <span class="review-meta-tag {% if coordinator_credits == 0 and not request.user.is_superuser %}orange{% endif %}" title="{{ _('Shared by all authors. Superuser runs do not consume author credits.') }}">{{ _('%(count)s/3 credits left', count=coordinator_credits) }}</span>
+            <span class="review-meta-tag {% if coordinator_credits == 0 and not request.user.is_superuser %}orange{% endif %}" title="{{ _('Shared by all authors. One credit is restored every 24 hours, up to three. Superuser runs use none.') }}">{{ _('%(count)s/3 credits left', count=coordinator_credits) }}</span>
           </div>
+          {% if coordinator_next_credit_at %}<p class="review-muted">{% set credit_time = coordinator_next_credit_at | date(_('N j, Y, g:i a')) %}{{ _('Next credit: %(time)s', time=credit_time) }}</p>{% endif %}
         </div>
         <div class="review-header-controls">
           <div class="review-workspace-actions">
@@ -57,7 +58,7 @@
       </div>
     </section>
   <div id="review-live-notices">
-    {% if coordinator_can_run and coordinator_credits == 0 and not request.user.is_superuser %}<p class="orange">{{ _('No author review credits remain. Please ask a superuser.') }}</p>{% endif %}
+    {% if coordinator_can_run and coordinator_credits == 0 and not request.user.is_superuser %}<p class="orange">{{ _('No author review credits remain. One credit is restored every 24 hours, up to three.') }}</p>{% endif %}
     {% if viewing_history %}
       <div class="review-notice"><i class="fa fa-history"></i> {{ _('You are viewing a historical run.') }} <a href="{{ url('problem_review_dashboard', problem.code) if coordinator_kind == 'problem' else url('contest_review_dashboard', contest.key) }}" data-review-latest>{{ _('Return to the latest run') }} →</a></div>
     {% endif %}

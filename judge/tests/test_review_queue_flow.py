@@ -19,8 +19,10 @@ from judge.models import (
     Problem,
     ProblemGroup,
     Profile,
+    ProblemReviewRun,
     ReviewStage,
 )
+from judge.auto_review.credits import remaining_credits
 from judge.auto_review.problem_context import build_problem_context
 from judge.auto_review.workflow import start_problem_review, start_contest_review
 
@@ -125,6 +127,18 @@ class ReviewQueueFlowTests(TransactionTestCase):
     def test_problem_and_reused_child_contest_finish_on_real_worker(self):
         # Preparation is independently tested. This test isolates asynchronous
         # scheduling, real contexts/schema parsing and finalization from judging.
+        # An exhausted problem regains one credit after 24 hours.
+        for _ in range(3):
+            ProblemReviewRun.objects.create(
+                problem=self.problem,
+                triggered_by=self.author,
+                status="D",
+                input_hash="old",
+                credit_consumed=True,
+                credit_settled=True,
+                finished_at=timezone.now() - timedelta(hours=25),
+            )
+        self.assertEqual(remaining_credits(self.problem), 1)
         context = build_problem_context(self.problem)
         config = type(
             "Config",
@@ -157,6 +171,7 @@ class ReviewQueueFlowTests(TransactionTestCase):
                     self.problem, self.author, confirm_unchanged=True
                 )
                 self.wait_for(run)
+                self.assertEqual(remaining_credits(self.problem), 0)
                 self.assertEqual(len(self.calls), len(set(self.calls)))
                 self.assertNotIn(
                     "extract_stats",
@@ -179,6 +194,8 @@ class ReviewQueueFlowTests(TransactionTestCase):
                     confirm_unchanged=True,
                 )
                 self.wait_for(parent)
+                self.assertEqual(remaining_credits(contest), 2)
+                self.assertEqual(remaining_credits(self.problem), 0)
                 dependency = parent.child_dependencies.get()
                 self.assertEqual(dependency.problem_run_id, run.pk)
                 self.assertFalse(dependency.owned)

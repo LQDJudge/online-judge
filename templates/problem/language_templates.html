@@ -2,6 +2,7 @@
 {% set page_type = 'templates' %}
 
 {% block js_media %}
+  <script src="{{ static('widgets/publication_save.js') }}"></script>
   <script type="text/javascript" src="{{ ACE_URL }}/ace.js"></script>
   {{ form.media.js }}
   <script type="text/javascript">
@@ -98,7 +99,7 @@
 
     // Submit the form
       var form = document.getElementById('edit-form-' + templateId);
-      form.submit();
+      form.requestSubmit();
     }
   </script>
 {% endblock %}
@@ -140,7 +141,7 @@
                               onclick="saveTemplate({{ template.id }})">
                         <i class="fa fa-save"></i> {{ _('Save') }}
                       </button>
-                      <form method="post" style="display: inline;">
+                      <form data-pending-publication="0" data-review-save-probe="1" data-review-save-always-changed="1" method="post" style="display: inline;">
                         {% csrf_token %}
                         <input type="hidden" name="delete_template" value="1">
                         <input type="hidden" name="template_id" value="{{ template.id }}">
@@ -154,7 +155,7 @@
                   <div class="card-body">
                     <div class="template-source-code" data-language="{{ template.language.ace }}" data-template-id="{{ template.id }}" id="template-{{ template.id }}">{{ template.source }}</div>
                     <!-- Hidden form for saving edits -->
-                    <form method="post" style="display: none;" id="edit-form-{{ template.id }}">
+                    <form data-pending-publication="0" data-review-save-probe="1" method="post" style="display: none;" id="edit-form-{{ template.id }}">
                       {% csrf_token %}
                       <input type="hidden" name="edit_template" value="1">
                       <input type="hidden" name="template_id" value="{{ template.id }}">
@@ -180,7 +181,7 @@
               <h4>{{ _('Add Language Template') }}</h4>
             </div>
             <div class="card-body">
-              <form method="post">
+              <form data-pending-publication="0" data-review-save-probe="1" method="post">
                 {% csrf_token %}
 
                 {% if form.non_field_errors() %}
@@ -235,4 +236,5 @@
       </div>
     </div>
   </div>
+  {% include "auto_review/save_confirmation_dialog.html" %}
 {% endblock %}

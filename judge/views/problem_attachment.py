@@ -18,8 +18,7 @@ from judge.forms import (
     PROBLEM_ATTACHMENT_MAX_SIZE_SUPERUSER,
     ProblemAttachmentForm,
 )
-from judge.models import Problem, ProblemAttachment, PublicRequest
-from judge.content_mutation import publication_confirmation_token
+from judge.models import Problem, ProblemAttachment
 from judge.utils.storage_helpers import serve_file_with_nginx
 
 
@@ -54,9 +53,6 @@ def attachments_tab(request, problem):
     if not problem_obj.can_manage_activity_by(request.user):
         raise PermissionDenied
     max_size, max_count = _attachment_limits(request.user)
-    pending = PublicRequest.objects.filter(
-        problem=problem_obj, status=PublicRequest.PENDING
-    ).first()
     return render(
         request,
         "problem/attachments.html",
@@ -65,8 +61,6 @@ def attachments_tab(request, problem):
             "attachments": problem_obj.attachments.all(),
             "title": _("Attachments for %s") % problem_obj.name,
             "page_type": "attachments",
-            "pending_publication": pending,
-            "publication_confirmation_token": publication_confirmation_token(pending),
             "attachment_limits_msg": _(
                 "Limit: up to %(count)d files, each up to %(mb)d MB."
             )

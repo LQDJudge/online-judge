@@ -352,12 +352,20 @@ class ContentMutationMiddleware:
             impact = _review_impact(obj)
             if request.headers.get("X-Review-Save-Probe") == "1" and match.url_name in {
                 "problem_edit",
+                "problem_edit_solutions",
+                "problem_edit_language_limits",
+                "problem_edit_language_templates",
+                "problem_edit_translations",
+                "problem_data",
+                "problem_zip_upload",
                 "contest_edit",
                 "organization_contest_edit",
             }:
                 if not (request.user.is_superuser or obj.is_editable_by(request.user)):
                     return JsonResponse({"error": _("Permission denied.")}, status=403)
-                if any(impact.values()):
+                if any(impact.values()) or (
+                    pending and request.headers.get("X-Review-Save-Changed") == "1"
+                ):
                     return self._confirmation(pending, request, impact)
                 return JsonResponse({"requires_review_confirmation": False})
             binding_enabled = pending
@@ -417,6 +425,10 @@ class ContentMutationMiddleware:
                     return self._confirmation(pending, request, impact)
             before = _read_content_hash(obj) if binding_enabled else None
             response = self.get_response(request)
+            if match.url_name == "problem_zip_upload" and not getattr(
+                request, "_problem_zip_saved", False
+            ):
+                return response
             if _save_succeeded(response):
                 if not model.objects.filter(pk=obj.pk).exists():
                     return response

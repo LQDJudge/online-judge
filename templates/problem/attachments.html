@@ -35,6 +35,7 @@
           contentType: false,
           success: function() { location.reload(); },
           error: function(xhr) {
+            if (xhr.reviewSaveCancelled) return;
             var msg = (xhr.responseJSON && (xhr.responseJSON.error || JSON.stringify(xhr.responseJSON.errors))) || xhr.statusText;
             alert('{{ _("Upload failed") }}: ' + msg);
           }
@@ -65,7 +66,7 @@
               $inp.addClass('is-error');
             }
           }
-        ).fail(function() { $inp.addClass('is-error'); });
+        ).fail(function(xhr) { if (!xhr.reviewSaveConfirming) $inp.addClass('is-error'); });
       });
       $('#attachment-list').on('keydown', '.description-input', function(e) {
         if (e.key === 'Enter') { e.preventDefault(); $(this).blur(); }
@@ -104,6 +105,7 @@
             }
           }
         ).fail(function(xhr) {
+          if (xhr.reviewSaveConfirming) return;
           var msg = (xhr.responseJSON && xhr.responseJSON.error) || xhr.statusText;
           alert('{{ _("Rename failed") }}: ' + msg);
           $inp.val($inp.data('original'));
@@ -134,10 +136,7 @@
 
 {% block edit_content %}
   <div class="problem-attachments-page">
-    <form id="attachment-upload-form" enctype="multipart/form-data" method="post"
-          data-pending-publication="{{ '1' if pending_publication else '0' }}"
-          data-publication-confirmation-token="{{ publication_confirmation_token }}"
-          data-publication-save-warning="{{ _('Saving changes will withdraw the pending publication request. Continue and save the changed draft?') }}">
+    <form id="attachment-upload-form" enctype="multipart/form-data" method="post">
       <fieldset {% if problem.is_locked and not request.user.is_superuser %}disabled{% endif %}>
         {% csrf_token %}
         <div class="upload-row">
@@ -179,4 +178,5 @@
       </tbody>
     </table>
   </div>
+  {% include "auto_review/save_confirmation_dialog.html" %}
 {% endblock %}

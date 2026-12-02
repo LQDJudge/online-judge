@@ -21627,3 +21627,31 @@ msgstr "Học viên có thể xem điểm của các bạn cùng lớp"
 #: templates/course/edit_lesson.html:369
 msgid "Prerequisites follow lesson positions. Reordering lessons does not change these rules."
 msgstr "Điều kiện tiên quyết áp dụng theo vị trí bài học. Đổi thứ tự bài học không làm thay đổi các quy tắc này."
+
+#: judge/auto_review/workflow.py:193
+#: templates/auto_review/coordinator_dashboard.html:61
+msgid ""
+"No author review credits remain. One credit is restored every 24 hours, up "
+"to three."
+msgstr ""
+"Bạn đã dùng hết lượt đánh giá. Cứ sau 24 giờ sẽ được thêm 1 lượt, tối đa 3 "
+"lượt."
+
+#: templates/auto_review/coordinator_dashboard.html:17
+msgid ""
+"Shared by all authors. One credit is restored every 24 hours, up to three. "
+"Superuser runs use none."
+msgstr ""
+"Các tác giả dùng chung lượt đánh giá. Cứ sau 24 giờ được thêm 1 lượt, tối đa"
+" 3 lượt. Quản trị viên chạy không trừ lượt."
+
+#: templates/auto_review/coordinator_start_form.html:15
+msgid "One credit is restored every 24 hours, up to three."
+msgstr "Cứ sau 24 giờ được thêm 1 lượt đánh giá, tối đa 3 lượt."
+
+#: templates/auto_review/coordinator_dashboard.html:19
+#: templates/auto_review/coordinator_start_form.html:15
+#: templates/auto_review/coordinator_start_form.html:39
+#, python-format
+msgid "Next credit: %(time)s"
+msgstr "Lượt tiếp theo được thêm vào: %(time)s"

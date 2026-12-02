@@ -17,6 +17,7 @@ from judge.models import (
     Language,
     Problem,
     ProblemGroup,
+    ProblemReviewRun,
     Profile,
 )
 from judge.auto_review import workflow
@@ -60,6 +61,17 @@ class ReviewAdmissionRaceTests(TransactionTestCase):
 
     @skipUnlessDBFeature("has_select_for_update")
     def test_two_authors_cannot_admit_two_simultaneous_reviews(self):
+        # Both authors see the same single restored credit, but only one starts.
+        for _ in range(3):
+            ProblemReviewRun.objects.create(
+                problem=self.problem,
+                status="D",
+                input_hash="old",
+                credit_consumed=True,
+                credit_settled=True,
+                finished_at=timezone.now() - timezone.timedelta(hours=25),
+            )
+        self.assertEqual(workflow.remaining_credits(self.problem), 1)
         barrier = Barrier(2)
         snapshot = {
             "kind": "problem",
@@ -96,8 +108,8 @@ class ReviewAdmissionRaceTests(TransactionTestCase):
         self.assertCountEqual(
             [result[0] for result in outcomes], ["admitted", "blocked"]
         )
-        self.assertEqual(self.problem.review_runs.count(), 1)
-        self.assertEqual(self.problem.review_runs.get().status, "R")
+        self.assertEqual(self.problem.review_runs.filter(status="R").count(), 1)
+        self.assertEqual(self.problem.review_runs.get(status="R").status, "R")
         enqueue.assert_called_once()
 
     @skipUnlessDBFeature("has_select_for_update")

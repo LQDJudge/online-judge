@@ -7,17 +7,47 @@
       options.error = function (xhr) {
         var response = xhr.responseJSON;
         if (response && response.requires_publication_confirmation &&
-            !(options.headers && options.headers["X-Publication-Confirmation-Token"] === response.publication_confirmation_token) &&
-            window.confirm(response.error)) {
-          var retry = window.jQuery.extend({}, originalOptions);
-          retry.headers = window.jQuery.extend({}, retry.headers, {"X-Confirm-Withdraw-Publication": "1", "X-Publication-Confirmation-Token": response.publication_confirmation_token});
-          window.jQuery.ajax(retry);
+            !(options.headers && options.headers["X-Publication-Confirmation-Token"] === response.publication_confirmation_token)) {
+          xhr.reviewSaveConfirming = true;
+          var errorContext = this, errorArguments = arguments;
+          confirmReviewSave(response).then(function (confirmed) {
+            if (confirmed) {
+              var retry = window.jQuery.extend({}, originalOptions);
+              retry.headers = window.jQuery.extend({}, options.headers, {"X-Confirm-Withdraw-Publication": "1", "X-Publication-Confirmation-Token": response.publication_confirmation_token});
+              window.jQuery.ajax(retry);
+            } else if (originalError) {
+              xhr.reviewSaveCancelled = true;
+              originalError.apply(errorContext, errorArguments);
+            }
+          });
           return;
         }
         if (originalError) originalError.apply(this, arguments);
       };
     });
   }
+  // Serialize confirmations from concurrent AJAX saves instead of replacing a dialog's handlers.
+  var confirmationQueue = Promise.resolve();
+  function confirmReviewSave(result) {
+    var decision = confirmationQueue.then(function () {
+      return new Promise(function (resolve) {
+        var dialog = document.getElementById("review-save-dialog");
+        if (!dialog || !dialog.showModal) return resolve(window.confirm(result.error));
+        var confirmed = false;
+        var heading = dialog.querySelector("[data-save-heading]");
+        if (heading) heading.textContent = result.requires_review_confirmation ? heading.dataset.reviewTitle : heading.dataset.publicationTitle;
+        dialog.querySelector("[data-save-message]").textContent = result.error;
+        dialog.querySelector("[data-save-close]").onclick = function () { dialog.close(); };
+        dialog.querySelector("[data-save-confirm]").onclick = function () { confirmed = true; dialog.close(); };
+        dialog.onclose = function () { resolve(confirmed); };
+        dialog.onclick = function (event) { if (event.target === dialog) dialog.close(); };
+        dialog.showModal();
+      });
+    });
+    confirmationQueue = decision.catch(function () {});
+    return decision;
+  }
+  window.confirmReviewSave = confirmReviewSave;
   function values(form) {
     return JSON.stringify(Array.from(new FormData(form).entries()).filter(function (item) {
       return item[0] !== "csrfmiddlewaretoken" && item[0] !== "confirm_withdraw_publication" && item[0] !== "publication_confirmation_token";
@@ -69,18 +99,13 @@
           fetch(form.action || window.location.href, {
             method: "POST",
             credentials: "same-origin",
-            headers: {"X-Requested-With": "XMLHttpRequest", "X-Review-Save-Probe": "1", "X-CSRFToken": csrf ? csrf.value : ""}
+            headers: {"X-Requested-With": "XMLHttpRequest", "X-Review-Save-Probe": "1", "X-Review-Save-Changed": form.dataset.reviewSaveAlwaysChanged === "1" || values(form) !== initial ? "1" : "0", "X-CSRFToken": csrf ? csrf.value : ""}
           }).then(function (response) {
             return response.json();
           }).then(function (result) {
-            if (!result.requires_review_confirmation) return resume();
+            if (!result.requires_review_confirmation && !result.requires_publication_confirmation) return resume();
             if (form.dataset.liveContestWarning && values(form) !== initial) {
               result.error += "\n\n" + form.dataset.liveContestWarning;
-            }
-            var dialog = document.getElementById("review-save-dialog");
-            if (!dialog || !dialog.showModal) {
-              if (!window.confirm(result.error)) { probing = false; delete form.dataset.publishConfirmed; return; }
-              return confirmSave();
             }
             function confirmSave() {
               var confirmInput = document.createElement("input");
@@ -95,12 +120,10 @@
               form.appendChild(tokenInput);
               resume();
             }
-            dialog.querySelector("[data-save-message]").textContent = result.error;
-            dialog.querySelector("[data-save-close]").onclick = function () { delete form.dataset.publishConfirmed; dialog.close(); };
-            dialog.querySelector("[data-save-confirm]").onclick = function () { dialog.close(); confirmSave(); };
-            dialog.onclose = function () { probing = false; };
-            dialog.onclick = function (click) { if (click.target === dialog) { delete form.dataset.publishConfirmed; dialog.close(); } };
-            dialog.showModal();
+            return confirmReviewSave(result).then(function (confirmed) {
+              if (confirmed) confirmSave();
+              else { probing = false; delete form.dataset.publishConfirmed; }
+            });
           }).catch(resume);
           return;
         }

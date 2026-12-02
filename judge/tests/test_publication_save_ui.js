@@ -96,9 +96,11 @@ test('published-contest warning is retained without a pending request', () => {
     assert.equal(ui.confirmations[0], 'This changes a published contest.');
 });
 
-test('active-review save opens a modal and keeps the form until confirmed', async () => {
+for (const activeReview of [true, false]) {
+test((activeReview ? 'active-review' : 'pending-publication') + ' save opens a modal and keeps the form until confirmed', async () => {
     const listeners = {}, children = [], controls = {
         '[data-save-message]': {}, '[data-save-close]': {}, '[data-save-confirm]': {},
+        '[data-save-heading]': {dataset: {reviewTitle: 'Save and cancel reviews?', publicationTitle: 'Confirm changes'}},
     };
     let submitted = 0;
     const dialog = {
@@ -125,24 +127,100 @@ test('active-review save opens a modal and keeps the form until confirmed', asyn
     vm.runInNewContext(source, {
         document, window: {location: {href: form.action}},
         FormData: class { entries() { return []; } }, File: class {},
-        fetch: async () => ({json: async () => ({requires_review_confirmation: true, error: 'Running review will be cancelled.', publication_confirmation_token: 'bound-token'})}),
+        fetch: async () => ({json: async () => ({requires_review_confirmation: activeReview, requires_publication_confirmation: true, error: 'Running review will be cancelled.', publication_confirmation_token: 'bound-token'})}),
     });
     let prevented = false;
     listeners.submit({preventDefault() { prevented = true; }, stopImmediatePropagation() {}});
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(prevented, true);
     assert.equal(dialog.open, true);
+    assert.equal(controls['[data-save-heading]'].textContent, activeReview ? 'Save and cancel reviews?' : 'Confirm changes');
     assert.equal(submitted, 0);
     assert.equal(controls['[data-save-message]'].textContent, 'Running review will be cancelled.');
     controls['[data-save-close]'].onclick();
     assert.equal(dialog.open, false);
     assert.equal(submitted, 0);
     assert.equal(children.length, 0);
+    await new Promise(resolve => setImmediate(resolve));
     listeners.submit({preventDefault() {}, stopImmediatePropagation() {}});
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(dialog.open, true);
     controls['[data-save-confirm]'].onclick();
+    await new Promise(resolve => setImmediate(resolve));
     assert.equal(dialog.open, false);
     assert.equal(submitted, 1);
     assert.equal(children.find(child => child.name === 'publication_confirmation_token').value, 'bound-token');
+});
+
+}
+
+function ajaxSetup() {
+    let prefilter;
+    const requests = [], errors = [], controls = {
+        '[data-save-message]': {}, '[data-save-close]': {}, '[data-save-confirm]': {},
+        '[data-save-heading]': {dataset: {reviewTitle: 'Save and cancel reviews?', publicationTitle: 'Confirm changes'}},
+    };
+    const dialog = {
+        open: false, querySelector(selector) { return controls[selector]; },
+        showModal() { this.open = true; },
+        close() { this.open = false; this.onclose(); },
+    };
+    const jquery = {ajaxPrefilter(fn) { prefilter = fn; }, extend: Object.assign,
+        ajax(options) { requests.push(options); }};
+    vm.runInNewContext(source, {
+        document: {readyState: 'complete', querySelectorAll() { return []; }, getElementById() { return dialog; }},
+        window: {jQuery: jquery, confirm() { throw new Error('Must use the site modal'); }},
+    });
+    function reject(message = 'Cancel active review?') {
+        const payload = {code: 'keep me'};
+        const options = {headers: {'X-CSRFToken': 'csrf'}, data: payload, error(xhr) { errors.push(xhr); }};
+        prefilter(options, {...options});
+        const xhr = {responseJSON: {requires_publication_confirmation: true, requires_review_confirmation: true,
+            publication_confirmation_token: 'fresh-token', error: message}};
+        options.error(xhr);
+        return payload;
+    }
+    return {reject, dialog, controls, requests, errors};
+}
+
+test('AJAX confirmation retains the payload and CSRF token, and retries only after approval', async () => {
+    const ui = ajaxSetup();
+    const payload = ui.reject();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(ui.dialog.open, true);
+    assert.equal(ui.requests.length, 0);
+    assert.equal(ui.errors.length, 0);
+    ui.controls['[data-save-confirm]'].onclick();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(ui.requests.length, 1);
+    assert.equal(ui.requests[0].data, payload);
+    assert.equal(ui.requests[0].headers['X-CSRFToken'], 'csrf');
+    assert.equal(ui.requests[0].headers['X-Publication-Confirmation-Token'], 'fresh-token');
+});
+
+test('dismissing an AJAX confirmation restores controls through the cancellation callback', async () => {
+    const ui = ajaxSetup();
+    ui.reject();
+    await new Promise(resolve => setImmediate(resolve));
+    ui.dialog.close(); // Also models Escape/backdrop dismissal.
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(ui.requests.length, 0);
+    assert.equal(ui.errors.length, 1);
+    assert.equal(ui.errors[0].reviewSaveCancelled, true);
+});
+
+test('concurrent AJAX confirmations are queued without replacing the first decision', async () => {
+    const ui = ajaxSetup();
+    ui.reject('First');
+    ui.reject('Second');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(ui.controls['[data-save-message]'].textContent, 'First');
+    ui.controls['[data-save-confirm]'].onclick();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(ui.requests.length, 1);
+    assert.equal(ui.controls['[data-save-message]'].textContent, 'Second');
+    ui.dialog.close();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(ui.requests.length, 1);
+    assert.equal(ui.errors.length, 1);
 });
