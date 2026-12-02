@@ -28,12 +28,12 @@ from judge.auto_review.workflow import (
     reviewed_content_hash,
     is_review_readable,
     publication_blockers,
-    remaining_credits,
     retry_stage,
     start_contest_review,
     start_problem_review,
     review_change_reasons,
 )
+from judge.auto_review.credits import balance_from_charges, credit_balance
 from judge.auto_review.contest_exposure import publication_access_details
 from judge.auto_review.review_context import run_context
 from judge.auto_review.context_utils import ReviewInputError
@@ -151,7 +151,9 @@ def run_review(request, kind, code):
         for run in runs:
             latest.setdefault(run.problem_id, run)
             if run.credit_consumed and not run.trigger_is_superuser:
-                charges[run.problem_id] = charges.get(run.problem_id, 0) + 1
+                charges.setdefault(run.problem_id, []).append(
+                    run.finished_at or run.started_at
+                )
         for problem in problems:
             previous = (
                 latest.get(problem.pk)
@@ -161,7 +163,8 @@ def run_review(request, kind, code):
             fresh = previous and reviewed_content_hash(previous) == _safe_content_hash(
                 problem
             )
-            credits = max(0, 3 - charges.get(problem.pk, 0))
+            balance = balance_from_charges(charges.get(problem.pk, []))
+            credits = balance.remaining
             supported = is_supported_problem(configs.get(problem.pk))
             try:
                 _authorize(problem, request.profile)
@@ -174,6 +177,7 @@ def run_review(request, kind, code):
                     "latest": previous,
                     "fresh": fresh,
                     "credits": credits,
+                    "next_refill_at": balance.next_refill_at,
                     "disabled": not supported
                     or not permitted
                     or not request.user.is_superuser
@@ -196,6 +200,7 @@ def run_review(request, kind, code):
         model.objects.filter(**{kind: obj}).order_by("-id").only("input_hash").first()
     )
     previous_hash = reviewed_content_hash(previous) if previous else None
+    balance = credit_balance(obj)
     return render(
         request,
         (
@@ -210,7 +215,8 @@ def run_review(request, kind, code):
             "errors": errors,
             "preparation_blocked": preparation_blocked,
             "is_modal": request.headers.get("X-Review-Fragment") == "1",
-            "remaining_credits": remaining_credits(obj),
+            "remaining_credits": balance.remaining,
+            "next_credit_at": balance.next_refill_at,
             "children": children,
             "unsupported_quizzes": unsupported_quizzes,
             "expected_content_hash": expected_hash,
@@ -630,7 +636,8 @@ def coordinator_context(obj, run, user):
                     "credit": int(charge),
                 }
             )
-    credits = remaining_credits(obj)
+    balance = credit_balance(obj)
+    credits = balance.remaining
     can_start = bool(
         not public
         and can_run
@@ -780,6 +787,7 @@ def coordinator_context(obj, run, user):
             for stage in stages
         ),
         "coordinator_credits": credits,
+        "coordinator_next_credit_at": balance.next_refill_at,
         "coordinator_stale": stale,
         "coordinator_changes": change_reasons if stale else [],
         "coordinator_publication_access": (

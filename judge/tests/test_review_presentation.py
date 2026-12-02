@@ -86,6 +86,17 @@ class ReviewInlineMarkdownTests(SimpleTestCase):
                 "Chưa có kết quả từ các phần: Validator",
             )
 
+    def test_credit_refill_translation_preserves_the_displayed_time(self):
+        with override("vi"):
+            self.assertEqual(
+                gettext("Next credit: %(time)s") % {"time": "03/12 12:00"},
+                "Lượt tiếp theo được thêm vào: 03/12 12:00",
+            )
+            self.assertEqual(
+                gettext("One credit is restored every 24 hours, up to three."),
+                "Cứ sau 24 giờ được thêm 1 lượt đánh giá, tối đa 3 lượt.",
+            )
+
     def test_reader_feedback_is_separate_from_preserved_technical_summary(self):
         output = {
             "summary": "Validated artifact:testcase_validator; job:internal-id",

@@ -2,6 +2,7 @@
 {% set page_type = 'solutions' %}
 
 {% block js_media %}
+  <script src="{{ static('widgets/publication_save.js') }}"></script>
   <script type="text/javascript">
     $(document).ready(function() {
       // Handle alert close buttons
@@ -162,7 +163,7 @@
               <!-- Edit Solution Form -->
             <div class="problem-card">
               <div class="card-body">
-                <form method="post">
+                <form method="post" data-pending-publication="0" data-review-save-probe="1">
                   {% csrf_token %}
 
                   {% if form.non_field_errors() %}
@@ -270,7 +271,7 @@
               <!-- Add Solution Form -->
             <div class="problem-card">
               <div class="card-body">
-                <form method="post">
+                <form method="post" data-pending-publication="0" data-review-save-probe="1">
                   {% csrf_token %}
 
                   {% if form.non_field_errors() %}
@@ -379,4 +380,5 @@
       </div>
     </div>
   </div>
+  {% include "auto_review/save_confirmation_dialog.html" %}
 {% endblock %}

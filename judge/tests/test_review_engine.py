@@ -28,6 +28,7 @@ from judge.models import (
     Profile,
     ReviewStage,
 )
+from judge.auto_review.credits import credit_balance
 from judge.auto_review import workflow
 from judge.auto_review.problem_context import build_problem_context
 from judge.auto_review.review_context import current_content_hash
@@ -150,6 +151,69 @@ class ReviewEngineTests(TestCase):
             "artifacts": {},
             "statement": "Statement",
         }
+
+    def exhaust_credits(self, *, kind="problem", age=1):
+        stamp = timezone.now() - timedelta(hours=age)
+        for _ in range(3):
+            run = self.run_record(kind=kind, author=True)
+            run.status, run.finished_at = "D", stamp
+            run.credit_consumed, run.credit_settled = True, True
+            run.save()
+
+    def test_exhausted_problem_requires_refill_then_can_run(self):
+        self.exhaust_credits()
+        with patch(
+            "judge.auto_review.workflow._prepared_problem_context",
+            return_value=self.context(),
+        ), patch("judge.auto_review.workflow.enqueue"):
+            with self.assertRaisesMessage(
+                ValidationError, "One credit is restored every 24 hours"
+            ):
+                workflow.start_problem_review(
+                    self.problem, self.author, confirm_unchanged=True
+                )
+            ProblemReviewRun.objects.filter(problem=self.problem).update(
+                finished_at=timezone.now() - timedelta(hours=25)
+            )
+            self.assertEqual(credit_balance(self.problem).remaining, 1)
+            run = workflow.start_problem_review(
+                self.problem, self.author, confirm_unchanged=True
+            )
+            self.assertEqual(run.triggered_by_id, self.author.pk)
+            with self.assertRaisesMessage(ValidationError, "already running"):
+                workflow.start_problem_review(
+                    self.problem, self.author, confirm_unchanged=True
+                )
+
+    def test_credit_history_ignores_free_and_superuser_runs_for_both_kinds(self):
+        for kind, obj in (("problem", self.problem), ("contest", self.contest)):
+            free = self.run_record(kind=kind, author=True)
+            free.status, free.finished_at = "E", timezone.now()
+            free.credit_settled = True
+            free.save()
+            admin = self.run_record(kind=kind)
+            admin.credit_consumed = (
+                True  # Superuser exemption also applies to old rows.
+            )
+            admin.save()
+            self.assertEqual(credit_balance(obj).remaining, 3)
+            self.assertIsNone(credit_balance(obj).next_refill_at)
+            self.exhaust_credits(kind=kind, age=25)
+            self.assertEqual(credit_balance(obj).remaining, 1)
+
+    def test_contest_selection_uses_replenished_child_balance(self):
+        self.exhaust_credits(age=25)
+        self.client.force_login(self.author.user)
+        with patch(
+            "judge.views.coordinator_review._safe_content_hash", return_value="identity"
+        ):
+            response = self.client.get(
+                "/reviews/contest/enginecontest/run/", HTTP_X_REVIEW_FRAGMENT="1"
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Next credit:")
+        self.assertContains(response, "1/3")
+        self.assertNotContains(response, 'value="%s" disabled' % self.problem.pk)
 
     def test_unreadable_inputs_mark_review_stale_without_failing_save(self):
         run = self.run_record()

@@ -14,6 +14,7 @@ from judge.models import (
     ProblemReviewRun,
     ReviewStage,
 )
+from judge.auto_review.credits import remaining_credits
 from judge.auto_review.phases import contest_child_readiness, stage_definitions
 from judge.auto_review.contest_exposure import publication_exposure_concern
 from judge.auto_review.problem_context import build_problem_context
@@ -37,13 +38,6 @@ def _kind(obj):
 def _runs(obj):
     model = ProblemReviewRun if isinstance(obj, Problem) else ContestReviewRun
     return model.objects.filter(**{_kind(obj): obj})
-
-
-def remaining_credits(obj):
-    return max(
-        0,
-        3 - _runs(obj).filter(trigger_is_superuser=False, credit_consumed=True).count(),
-    )
 
 
 def is_review_readable(obj, user):
@@ -195,7 +189,9 @@ def _check_admission(obj, actor, identity, confirm_unchanged):
         )
     if not actor.user.is_superuser and remaining_credits(obj) == 0:
         raise ValidationError(
-            _("No author review credits remain. Please ask a superuser.")
+            _(
+                "No author review credits remain. One credit is restored every 24 hours, up to three."
+            )
         )
     previous = _runs(obj).order_by("-id").first()
     if previous and previous.input_hash == identity and not confirm_unchanged:

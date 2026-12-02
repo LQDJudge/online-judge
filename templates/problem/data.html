@@ -31,14 +31,30 @@
         },
         callbacks: {
           onSubmit: function (id) {
-            {% if pending_publication %}
-              if (!confirm("{{ _('Uploading a changed test package will withdraw the pending publication request. Continue?')|escapejs }}")) return false;
-              this.setParams({
-                csrfmiddlewaretoken: '{{ csrf_token }}',
-                confirm_withdraw_publication: '1',
-                publication_confirmation_token: '{{ publication_confirmation_token }}'
-              }, id);
-            {% endif %}
+            var uploader = this;
+            var csrf = '{{ csrf_token }}';
+            return fetch("{{ url('problem_zip_upload', problem.code) }}", {
+              method: 'POST',
+              headers: {
+                'X-CSRFToken': csrf,
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-Review-Save-Probe': '1',
+                'X-Review-Save-Changed': '1'
+              }
+            }).then(function (response) {
+              if (!response.ok && response.status !== 409) throw new Error();
+              return response.json();
+            }).then(function (result) {
+              if (!result.requires_publication_confirmation) return;
+              return window.confirmReviewSave(result).then(function (confirmed) {
+                if (!confirmed) throw new Error();
+                uploader.setParams({
+                  csrfmiddlewaretoken: csrf,
+                  confirm_withdraw_publication: '1',
+                  publication_confirmation_token: result.publication_confirmation_token
+                }, id);
+              });
+            });
           }
         },
         chunking: {
@@ -1522,7 +1538,7 @@
     </a>
   </div>
 
-  <form class="problem-data-form" action="" method="POST" enctype="multipart/form-data"
+  <form data-review-save-probe="1" class="problem-data-form" action="" method="POST" enctype="multipart/form-data"
         data-pending-publication="{{ '1' if pending_publication else '0' }}"
         data-publication-confirmation-token="{{ publication_confirmation_token }}"
         data-publication-save-warning="{{ _('Saving changes will withdraw the pending publication request. Continue and save the changed draft?') }}">
@@ -1761,4 +1777,5 @@
 </fieldset>
 </form>
 
+{% include "auto_review/save_confirmation_dialog.html" %}
 {% endblock %}

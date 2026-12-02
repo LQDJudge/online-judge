@@ -2,6 +2,7 @@
 {% set page_type = 'languages' %}
 
 {% block js_media %}
+  <script src="{{ static('widgets/publication_save.js') }}"></script>
   {{ form.media.js }}
   <script type="text/javascript">
     $(document).ready(function() {
@@ -82,7 +83,7 @@
                           </td>
                           {% if not is_restricted %}
                             <td>
-                              <form method="post" style="display: inline;">
+                              <form data-pending-publication="0" data-review-save-probe="1" data-review-save-always-changed="1" method="post" style="display: inline;">
                                 {% csrf_token %}
                                 <input type="hidden" name="delete_limit" value="1">
                                 <input type="hidden" name="limit_id" value="{{ limit.id }}">
@@ -130,7 +131,7 @@
                 <h4>{{ _('Add Language Limit') }}</h4>
               </div>
               <div class="card-body">
-                <form method="post">
+                <form data-pending-publication="0" data-review-save-probe="1" method="post">
                   {% csrf_token %}
 
                   {% if form.non_field_errors() %}
@@ -202,4 +203,5 @@
       </div>
     </div>
   </div>
+  {% include "auto_review/save_confirmation_dialog.html" %}
 {% endblock %}
