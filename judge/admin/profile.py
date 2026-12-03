@@ -1,11 +1,16 @@
-from django import forms
 from django.contrib import admin
+from django.contrib.auth.admin import UserAdmin as OldUserAdmin
+from django.contrib.auth.forms import UserChangeForm
+from django.contrib.auth.models import User
+from django.db import transaction
+from django.db.models import Exists, OuterRef
 from django.forms import ModelForm
 from django.utils.html import format_html
 from django.utils.translation import gettext, gettext_lazy as _, ngettext
-from django.contrib.auth.admin import UserAdmin as OldUserAdmin
-from django.contrib.auth.forms import UserChangeForm
 
+from registration.admin import RegistrationAdmin as DefaultRegistrationAdmin
+from registration.models import RegistrationProfile
+from reversion.admin import VersionAdmin
 
 from judge.models import Profile, ProfileInfo, ProfileModerationCase
 from judge.validators import (
@@ -13,8 +18,6 @@ from judge.validators import (
     clean_username as clean_username_value,
 )
 from judge.widgets import AdminPagedownWidget, AdminSelect2Widget
-
-from reversion.admin import VersionAdmin
 
 
 class ProfileForm(ModelForm):
@@ -179,20 +182,9 @@ class ProfileAdmin(VersionAdmin):
 
 
 class UserForm(UserChangeForm):
-    hide_public_identity = forms.BooleanField(
-        label=_("Hide public identity"),
-        required=False,
-        help_text=_("Show this account as Disabled user to normal visitors."),
-    )
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["username"].help_text = USERNAME_ALLOWED_MESSAGE
-        if self.instance.pk:
-            self.initial["hide_public_identity"] = ProfileModerationCase.objects.filter(
-                user=self.instance,
-                public_identity_hidden=True,
-            ).exists()
 
     def clean_username(self):
         username = self.cleaned_data.get("username")
@@ -223,7 +215,7 @@ class UserAdmin(OldUserAdmin):
         ("Important dates", {"fields": ("last_login", "date_joined")}),
     )
 
-    readonly_fields = ("last_login", "date_joined")
+    readonly_fields = ("last_login", "date_joined", "hide_public_identity")
 
     def get_readonly_fields(self, request, obj=None):
         fields = self.readonly_fields
@@ -231,11 +223,12 @@ class UserAdmin(OldUserAdmin):
             fields += (
                 "is_staff",
                 "is_active",
-                "hide_public_identity",
                 "is_superuser",
                 "groups",
                 "user_permissions",
             )
+        elif obj and self.hide_public_identity(obj):
+            fields += ("is_active",)
         return fields
 
     def hide_public_identity(self, obj):
@@ -244,69 +237,43 @@ class UserAdmin(OldUserAdmin):
         ).exists()
 
     hide_public_identity.boolean = True
-    hide_public_identity.short_description = _("Hide public identity")
+    hide_public_identity.short_description = _("Public identity hidden")
 
+    @transaction.atomic
     def save_model(self, request, obj, form, change):
+        if change:
+            current = self.model.objects.select_for_update().get(pk=obj.pk)
+            if "is_active" not in form.changed_data or self.hide_public_identity(
+                current
+            ):
+                obj.is_active = current.is_active
         super().save_model(request, obj, form, change)
-        if "hide_public_identity" not in form.cleaned_data:
-            return
-        self.set_public_identity_hidden(
-            request, obj, form.cleaned_data["hide_public_identity"]
-        )
-
-    def set_public_identity_hidden(self, request, user, hide_identity):
-        moderator = getattr(request.user, "profile", None)
-        if hide_identity:
-            case = (
-                ProfileModerationCase.objects.filter(
-                    user=user,
-                    target=ProfileModerationCase.TARGET_USERNAME,
-                )
-                .exclude(decision=ProfileModerationCase.DECISION_ALLOW)
-                .order_by("-updated_at", "-id")
-                .first()
-            )
-            if case is None:
-                ProfileModerationCase.objects.create(
-                    user=user,
-                    target=ProfileModerationCase.TARGET_USERNAME,
-                    username=user.username,
-                    normalized_username=user.username.casefold(),
-                    value_snapshot=user.username,
-                    source=ProfileModerationCase.SOURCE_MANUAL,
-                    decision=ProfileModerationCase.DECISION_REVIEW,
-                    category=ProfileModerationCase.CATEGORY_OTHER,
-                    public_identity_hidden=True,
-                    moderator=moderator,
-                )
-            elif not case.public_identity_hidden:
-                case.public_identity_hidden = True
-                case.moderator = moderator
-                case.save(
-                    update_fields=[
-                        "public_identity_hidden",
-                        "moderator",
-                        "updated_at",
-                    ]
-                )
-            return
-
-        for case in ProfileModerationCase.objects.filter(
-            user=user,
-            public_identity_hidden=True,
-        ):
-            case.public_identity_hidden = False
-            case.moderator = moderator
-            case.save(
-                update_fields=[
-                    "public_identity_hidden",
-                    "moderator",
-                    "updated_at",
-                ]
-            )
 
     def has_add_permission(self, request):
         return False
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+class RegistrationAdmin(DefaultRegistrationAdmin):
+    @admin.action(description=_("Activate users"))
+    def activate_users(self, request, queryset):
+        pending_ids = list(
+            queryset.filter(activated=False).order_by("pk").values_list("pk", flat=True)
+        )
+        blocked = ProfileModerationCase.registration_blockers().filter(
+            user_id=OuterRef("user_id")
+        )
+        for offset in range(0, len(pending_ids), 100):
+            profiles = RegistrationProfile.objects.filter(
+                pk__in=pending_ids[offset : offset + 100]
+            )
+            with transaction.atomic():
+                list(
+                    User.objects.select_for_update()
+                    .filter(pk__in=profiles.values("user_id"))
+                    .order_by("pk")
+                    .values_list("pk", flat=True)
+                )
+                super().activate_users(request, profiles.exclude(Exists(blocked)))

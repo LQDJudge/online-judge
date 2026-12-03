@@ -9,7 +9,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, models, transaction
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
-from django.db.models import Exists, Max, OuterRef, CASCADE
+from django.db.models import Exists, Max, OuterRef, Q, CASCADE
 from django.urls import reverse
 from django.utils.functional import cached_property
 from django.utils.timezone import now
@@ -1619,12 +1619,18 @@ class UsernameModerationCase(models.Model):
         super().delete(*args, **kwargs)
         self._dirty_public_identity()
 
-    def allow(self, moderator=None, preserve_visibility=False):
+    @classmethod
+    def registration_blockers(cls):
+        return cls.objects.filter(
+            Q(public_identity_hidden=True)
+            | Q(target=cls.TARGET_USERNAME, decision=cls.DECISION_BLOCK)
+        )
+
+    def allow(self, moderator=None):
         self.status = self.STATUS_REVIEWED
         self.decision = self.DECISION_ALLOW
         self.category = self.CATEGORY_SAFE
-        if not preserve_visibility:
-            self.public_identity_hidden = False
+        if moderator is not None:
             self.moderator = moderator
         self.decided_at = now()
         self.save(
@@ -1635,7 +1641,6 @@ class UsernameModerationCase(models.Model):
                 "confidence",
                 "reason",
                 "raw_response",
-                "public_identity_hidden",
                 "is_automated",
                 "moderator",
                 "decided_at",
@@ -1643,14 +1648,14 @@ class UsernameModerationCase(models.Model):
             ]
         )
 
-    def disable_user(self, moderator=None, hide_identity=True, reason=None):
+    def disable_user(self, moderator=None, reason=None):
         self.user.is_active = False
         self.user.save(update_fields=["is_active"])
         if reason is not None:
             self.reason = reason
         self.status = self.STATUS_REVIEWED
         self.decision = self.DECISION_BLOCK
-        self.public_identity_hidden = hide_identity
+        self.public_identity_hidden = True
         self.moderator = moderator
         self.decided_at = now()
         self.save(
@@ -1668,16 +1673,7 @@ class UsernameModerationCase(models.Model):
                 "updated_at",
             ]
         )
-
-    def hide_public_identity(self, moderator=None):
-        self.public_identity_hidden = True
-        self.moderator = moderator or self.moderator
-        self.save(update_fields=["public_identity_hidden", "moderator", "updated_at"])
-
-    def unhide_public_identity(self, moderator=None):
-        self.public_identity_hidden = False
-        self.moderator = moderator or self.moderator
-        self.save(update_fields=["public_identity_hidden", "moderator", "updated_at"])
+        transaction.on_commit(self._dirty_public_identity)
 
 
 ProfileModerationCase = UsernameModerationCase

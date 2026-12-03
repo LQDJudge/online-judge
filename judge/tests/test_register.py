@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock, patch
 
+from django.contrib import admin
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
@@ -215,6 +216,58 @@ class RegistrationActivationEmailTest(TestCase):
 
 @override_settings(LANGUAGE_CODE="en")
 class ActivationUsernameModerationTest(TestCase):
+    def test_hidden_bio_case_prevents_activation(self):
+        user = User.objects.create_user(username="held_activation", is_active=False)
+        registration_profile = RegistrationProfile.objects.create_profile(user)
+        case = UsernameModerationCase.objects.create(
+            user=user,
+            username=user.username,
+            target=UsernameModerationCase.TARGET_ABOUT,
+        )
+        case.disable_user()
+
+        response = self.client.get(
+            "/accounts/activate/%s/" % registration_profile.activation_key
+        )
+
+        self.assertContains(
+            response,
+            "This registration cannot be activated while the account is suspended.",
+        )
+        user.refresh_from_db()
+        registration_profile.refresh_from_db()
+        self.assertFalse(user.is_active)
+        self.assertFalse(registration_profile.activated)
+
+    def test_admin_activation_skips_suspended_profiles(self):
+        blocked = User.objects.create_user(
+            username="blocked_registration", is_active=False
+        )
+        eligible = User.objects.create_user(
+            username="eligible_registration", is_active=False
+        )
+        blocked_profile = RegistrationProfile.objects.create_profile(blocked)
+        eligible_profile = RegistrationProfile.objects.create_profile(eligible)
+        case = UsernameModerationCase.objects.create(
+            user=blocked,
+            username=blocked.username,
+            target=UsernameModerationCase.TARGET_ABOUT,
+        )
+        case.disable_user()
+
+        registration_admin = admin.site.get_model_admin(RegistrationProfile)
+        registration_admin.activate_users(
+            RequestFactory().post("/admin/registration/registrationprofile/"),
+            RegistrationProfile.objects.filter(
+                pk__in=[blocked_profile.pk, eligible_profile.pk]
+            ),
+        )
+
+        blocked.refresh_from_db()
+        eligible.refresh_from_db()
+        self.assertFalse(blocked.is_active)
+        self.assertTrue(eligible.is_active)
+
     def test_blocked_username_moderation_case_prevents_activation(self):
         user = User.objects.create_user(username="blocked_activation", is_active=False)
         registration_profile = RegistrationProfile.objects.create_profile(user)

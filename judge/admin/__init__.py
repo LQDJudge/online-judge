@@ -2,6 +2,8 @@ from django.contrib import admin
 from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import User
 
+from registration.models import RegistrationProfile
+
 from judge.admin.comments import CommentAdmin
 from judge.admin.contest import (
     ContestAdmin,
@@ -21,7 +23,7 @@ from judge.admin.organization import (
     OfficialSchoolAdmin,
 )
 from judge.admin.problem import ProblemAdmin, ProblemPointsVoteAdmin
-from judge.admin.profile import ProfileAdmin, UserAdmin
+from judge.admin.profile import ProfileAdmin, RegistrationAdmin, UserAdmin
 from judge.admin.runtime import JudgeAdmin, LanguageAdmin
 from judge.admin.submission import SubmissionAdmin
 from judge.admin.taxon import (
@@ -107,6 +109,8 @@ admin.site.register(CourseLessonPrerequisite, CourseLessonPrerequisiteAdmin)
 admin.site.register(CourseLessonProgress, CourseLessonProgressAdmin)
 admin.site.unregister(User)
 admin.site.register(User, UserAdmin)
+admin.site.unregister(RegistrationProfile)
+admin.site.register(RegistrationProfile, RegistrationAdmin)
 admin.site.register(ContestsSummary, ContestsSummaryAdmin)
 admin.site.register(OfficialContestCategory, OfficialContestCategoryAdmin)
 admin.site.register(OfficialContestLocation, OfficialContestLocationAdmin)

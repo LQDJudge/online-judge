@@ -4,14 +4,18 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from celery.exceptions import Retry
+from django.contrib.admin.models import LogEntry
 from django.contrib.admin.sites import AdminSite
 from django.contrib.auth.models import User
+from django.contrib.messages import get_messages
 from django.core.cache import cache
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+
+from registration.models import RegistrationProfile
 
 from judge.admin.profile import UserAdmin
 import judge.models.profile as profile_models
@@ -347,7 +351,7 @@ class UsernameModerationTaskTest(TestCase):
         case = UsernameModerationCase.objects.create(user=user, username=user.username)
 
         def disable_during_call(*args, **kwargs):
-            case.disable_user(hide_identity=True)
+            case.disable_user()
             return (
                 '{"decision":"allow","category":"safe","confidence":0.99,'
                 '"reason":"Safe username"}'
@@ -363,6 +367,33 @@ class UsernameModerationTaskTest(TestCase):
         self.assertFalse(user.is_active)
         self.assertEqual(case.decision, UsernameModerationCase.DECISION_BLOCK)
         self.assertTrue(case.public_identity_hidden)
+
+    @override_settings(POE_API_KEY="test-key")
+    @patch("judge.tasks.username_moderation.LLMService.call_llm")
+    def test_username_change_during_ai_call_makes_case_stale(self, call_llm):
+        user = User.objects.create_user(username="old_name")
+        Profile.objects.create(user=user, language=self.language)
+        case = UsernameModerationCase.objects.create(user=user, username=user.username)
+
+        def respond(*args, **kwargs):
+            user.username = "corrected_name"
+            user.save(update_fields=["username"])
+            return (
+                '{"decision":"block","category":"spam","confidence":0.99,'
+                '"reason":"Flagged old username"}'
+            )
+
+        call_llm.side_effect = respond
+
+        self.assertEqual(
+            moderate_username_task(case.pk),
+            {"skipped": True, "reason": "stale username"},
+        )
+        user.refresh_from_db()
+        case.refresh_from_db()
+        self.assertTrue(user.is_active)
+        self.assertEqual(case.decision, UsernameModerationCase.DECISION_ALLOW)
+        self.assertFalse(case.public_identity_hidden)
 
     @override_settings(POE_API_KEY="test-key")
     @patch("judge.tasks.username_moderation.LLMService.call_llm")
@@ -418,6 +449,9 @@ class UsernameModerationDisplayTest(TestCase):
                 "template": "",
             },
         )
+
+    def setUp(self):
+        cache.clear()
 
     def test_disabled_hidden_profile_shows_disabled_user_to_public(self):
         user = User.objects.create_user(username="offensive_name", is_active=False)
@@ -909,44 +943,219 @@ class UsernameModerationInternalViewTest(TestCase):
             already_queued_case.decision, UsernameModerationCase.DECISION_PENDING
         )
 
-    def test_allow_action_reviews_and_unhides_identity(self):
-        self.case.public_identity_hidden = True
-        self.case.save(update_fields=["public_identity_hidden", "updated_at"])
-        self.client.login(username="admin", password="pw")
-
-        response = self.client.post(
-            reverse("internal_username_moderation"),
-            {"case": self.case.id, "action": "allow"},
+    def test_allow_does_not_restore_account_or_overwrite_block_history(self):
+        self.case.disable_user()
+        other_case = ProfileModerationCase.objects.create(
+            user=self.user,
+            username=self.user.username,
+            target=ProfileModerationCase.TARGET_ABOUT,
         )
+        self.client.force_login(self.admin)
+        url = reverse("internal_username_moderation")
 
-        self.assertEqual(response.status_code, 302)
+        self.client.post(url, {"case": other_case.pk, "action": "allow"})
+        self.client.post(url, {"case": self.case.pk, "action": "allow"})
+
+        self.user.refresh_from_db()
         self.case.refresh_from_db()
-        self.assertEqual(self.case.status, UsernameModerationCase.STATUS_REVIEWED)
-        self.assertEqual(self.case.decision, UsernameModerationCase.DECISION_ALLOW)
+        other_case.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+        self.assertTrue(self.case.public_identity_hidden)
+        self.assertEqual(self.case.decision, ProfileModerationCase.DECISION_BLOCK)
+        self.assertEqual(other_case.decision, ProfileModerationCase.DECISION_ALLOW)
+        self.assertEqual(other_case.moderator, self.admin_profile)
+
+    def test_legacy_visibility_actions_no_longer_change_account(self):
+        self.client.force_login(self.admin)
+        url = reverse("internal_username_moderation")
+        response = self.client.get(url)
+        self.assertNotContains(response, 'name="action" value="hide"')
+        self.assertNotContains(response, 'name="action" value="unhide"')
+        self.client.post(url, {"case": self.case.pk, "action": "hide"})
+        self.case.refresh_from_db()
         self.assertFalse(self.case.public_identity_hidden)
-        self.assertEqual(self.case.moderator, self.admin_profile)
 
-    def test_hide_and_unhide_actions_toggle_public_identity(self):
-        self.client.login(username="admin", password="pw")
-
-        response = self.client.post(
-            reverse("internal_username_moderation"),
-            {"case": self.case.id, "action": "hide"},
-        )
-
-        self.assertEqual(response.status_code, 302)
+        self.case.disable_user()
+        self.client.post(url, {"case": self.case.pk, "action": "unhide"})
         self.case.refresh_from_db()
         self.assertTrue(self.case.public_identity_hidden)
-        self.assertEqual(self.case.moderator, self.admin_profile)
 
-        response = self.client.post(
-            reverse("internal_username_moderation"),
-            {"case": self.case.id, "action": "unhide"},
+    def test_restore_clears_all_identity_flags_and_logs_reason(self):
+        self.case.disable_user()
+        other_case = ProfileModerationCase.objects.create(
+            user=self.user,
+            username=self.user.username,
+            target=ProfileModerationCase.TARGET_ABOUT,
+            value_snapshot="Blocked bio",
+        )
+        other_case.disable_user()
+        profile_id = self.user.profile.id
+        self.assertTrue(
+            get_profile_public_identity(profile_id)["public_identity_hidden"]
+        )
+        self.client.force_login(self.admin)
+        url = reverse("internal_username_moderation")
+        page = self.client.get(url)
+        self.assertContains(page, "Restore account")
+        account_hidden_at = other_case.updated_at.isoformat()
+        self.assertContains(
+            page, f'name="account_hidden_at" value="{account_hidden_at}"'
         )
 
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                url,
+                {
+                    "case": self.case.pk,
+                    "action": "restore",
+                    "reason": "Reviewed both cases",
+                    "confirm_restore": "yes",
+                    "account_hidden_at": account_hidden_at,
+                },
+            )
+
         self.assertEqual(response.status_code, 302)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+        for case in (self.case, other_case):
+            case.refresh_from_db()
+            self.assertFalse(case.public_identity_hidden)
+            self.assertEqual(case.decision, ProfileModerationCase.DECISION_BLOCK)
+        self.assertFalse(
+            get_profile_public_identity(profile_id)["public_identity_hidden"]
+        )
+        self.assertIn(
+            "Reviewed both cases",
+            LogEntry.objects.get(
+                user=self.admin, object_id=str(self.user.pk)
+            ).change_message,
+        )
+
+    def test_restore_requires_confirmation_and_resolved_cases(self):
+        self.case.disable_user()
+        self.client.force_login(self.admin)
+        url = reverse("internal_username_moderation")
+        data = {
+            "case": self.case.pk,
+            "action": "restore",
+            "reason": "Reviewed eligibility",
+            "account_hidden_at": self.case.updated_at.isoformat(),
+        }
+        self.client.post(url, data)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+
+        ProfileModerationCase.objects.create(
+            user=self.user,
+            username=self.user.username,
+            target=ProfileModerationCase.TARGET_ABOUT,
+            value_snapshot="Pending profile text",
+        )
+        self.client.post(url, {**data, "confirm_restore": "yes"})
+        self.user.refresh_from_db()
         self.case.refresh_from_db()
-        self.assertFalse(self.case.public_identity_hidden)
+        self.assertFalse(self.user.is_active)
+        self.assertTrue(self.case.public_identity_hidden)
+        self.assertFalse(LogEntry.objects.filter(user=self.admin).exists())
+
+    def test_restore_rejects_a_form_older_than_a_new_block(self):
+        self.case.disable_user()
+        self.client.force_login(self.admin)
+        url = reverse("internal_username_moderation")
+        page = self.client.get(url)
+        account_hidden_at = self.case.updated_at.isoformat()
+        self.assertContains(
+            page, f'name="account_hidden_at" value="{account_hidden_at}"'
+        )
+
+        another_case = ProfileModerationCase.objects.create(
+            user=self.user,
+            username=self.user.username,
+            target=ProfileModerationCase.TARGET_ABOUT,
+            value_snapshot="A newly blocked bio",
+        )
+        another_case.disable_user()
+        response = self.client.post(
+            url,
+            {
+                "case": self.case.pk,
+                "action": "restore",
+                "reason": "Reviewed the original block",
+                "confirm_restore": "yes",
+                "account_hidden_at": account_hidden_at,
+            },
+        )
+
+        self.assertIn(
+            "The suspension changed. Reload the page and review the cases before restoring the account.",
+            [str(message) for message in get_messages(response.wsgi_request)],
+        )
+        self.user.refresh_from_db()
+        another_case.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+        self.assertTrue(another_case.public_identity_hidden)
+        self.assertFalse(LogEntry.objects.filter(user=self.admin).exists())
+
+    def test_restore_rolls_back_when_audit_record_fails(self):
+        self.case.disable_user()
+        self.client.force_login(self.admin)
+        url = reverse("internal_username_moderation")
+        with patch(
+            "judge.views.internal.LogEntry.objects.create", side_effect=RuntimeError
+        ):
+            with self.assertRaises(RuntimeError):
+                self.client.post(
+                    url,
+                    {
+                        "case": self.case.pk,
+                        "action": "restore",
+                        "reason": "Reviewed cases",
+                        "confirm_restore": "yes",
+                        "account_hidden_at": self.case.updated_at.isoformat(),
+                    },
+                )
+
+        self.user.refresh_from_db()
+        self.case.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+        self.assertTrue(self.case.public_identity_hidden)
+
+    def test_restore_rejects_an_unverified_registration(self):
+        self.case.disable_user()
+        RegistrationProfile.objects.create_profile(self.user)
+        self.client.force_login(self.admin)
+        response = self.client.post(
+            reverse("internal_username_moderation"),
+            {
+                "case": self.case.pk,
+                "action": "restore",
+                "reason": "Checked cases",
+                "confirm_restore": "yes",
+                "account_hidden_at": self.case.updated_at.isoformat(),
+            },
+        )
+        self.assertIn(
+            "Verify the user's registration before restoring this account.",
+            [str(message) for message in get_messages(response.wsgi_request)],
+        )
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+
+    def test_restore_does_not_reactivate_an_inactive_visible_account(self):
+        self.user.is_active = False
+        self.user.save(update_fields=["is_active"])
+        self.client.force_login(self.admin)
+        self.client.post(
+            reverse("internal_username_moderation"),
+            {
+                "case": self.case.pk,
+                "action": "restore",
+                "reason": "Checked",
+                "confirm_restore": "yes",
+            },
+        )
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
 
 
 @override_settings(LANGUAGE_CODE="en")
@@ -978,90 +1187,29 @@ class UsernameModerationUserAdminTest(TestCase):
         self.request = RequestFactory().post("/admin/auth/user/1/change/")
         self.request.user = self.admin_user
 
-    def test_user_admin_form_includes_hide_username_below_active(self):
+    def test_user_admin_identity_visibility_is_read_only(self):
         user = User.objects.create_user(username="admin_form_user")
-
         form_class = self.model_admin.get_form(self.request, user)
+        self.assertNotIn("hide_public_identity", form_class.base_fields)
+        self.assertIn("is_active", form_class.base_fields)
+        self.assertFalse(self.model_admin.hide_public_identity(user))
 
-        permission_fields = self.model_admin.fieldsets[2][1]["fields"]
-        self.assertIn("hide_public_identity", form_class.base_fields)
-        self.assertEqual(
-            permission_fields[:3],
-            ("is_active", "hide_public_identity", "is_staff"),
-        )
+    def test_user_admin_cannot_bypass_restore_for_hidden_account(self):
+        user = User.objects.create_user(username="admin_form_user")
+        Profile.objects.create(user=user, language=self.language)
+        case = ProfileModerationCase.objects.create(user=user, username=user.username)
+        case.disable_user()
+        form_class = self.model_admin.get_form(self.request, user)
+        self.assertTrue(self.model_admin.hide_public_identity(user))
+        self.assertNotIn("is_active", form_class.base_fields)
 
-    def test_user_admin_hide_username_reuses_existing_block_case(self):
-        user = User.objects.create_user(username="linkzowincom1", is_active=False)
-        profile = Profile.objects.create(user=user, language=self.language)
-        case = UsernameModerationCase.objects.create(
-            user=user,
-            username=user.username,
-            decision=UsernameModerationCase.DECISION_BLOCK,
-            category=UsernameModerationCase.CATEGORY_GAMBLING,
-            source=UsernameModerationCase.SOURCE_REGISTRATION,
-            public_identity_hidden=False,
-            is_automated=True,
-        )
-
+        user.is_active = True
         self.model_admin.save_model(
-            self.request,
-            user,
-            SimpleNamespace(cleaned_data={"hide_public_identity": True}),
-            change=True,
+            self.request, user, SimpleNamespace(changed_data=["is_active"]), change=True
         )
 
-        case.refresh_from_db()
-        self.assertTrue(case.public_identity_hidden)
-        self.assertEqual(case.moderator, self.admin_profile)
-        self.assertEqual(UsernameModerationCase.objects.filter(user=user).count(), 1)
-        self.assertEqual(profile.get_public_username(), "Disabled user")
-
-        self.model_admin.save_model(
-            self.request,
-            user,
-            SimpleNamespace(cleaned_data={"hide_public_identity": False}),
-            change=True,
-        )
-
-        case.refresh_from_db()
-        self.assertFalse(case.public_identity_hidden)
-        get_profile_public_identity.dirty(profile.id)
-        self.assertEqual(profile.get_public_username(), user.username)
-
-    def test_user_admin_hide_identity_does_not_reuse_about_case(self):
-        user = User.objects.create_user(username="admin_about_case_user")
-        profile = Profile.objects.create(user=user, language=self.language)
-        about_case = ProfileModerationCase.objects.create(
-            user=user,
-            target=ProfileModerationCase.TARGET_ABOUT,
-            username=user.username,
-            value_snapshot="Queued profile text",
-            source=ProfileModerationCase.SOURCE_PROFILE_EDIT,
-            decision=ProfileModerationCase.DECISION_REVIEW,
-            category=ProfileModerationCase.CATEGORY_OTHER,
-        )
-
-        self.model_admin.save_model(
-            self.request,
-            user,
-            SimpleNamespace(cleaned_data={"hide_public_identity": True}),
-            change=True,
-        )
-
-        about_case.refresh_from_db()
-        identity_case = ProfileModerationCase.objects.get(
-            user=user,
-            target=ProfileModerationCase.TARGET_USERNAME,
-            public_identity_hidden=True,
-        )
-        self.assertFalse(about_case.public_identity_hidden)
-        self.assertEqual(identity_case.source, ProfileModerationCase.SOURCE_MANUAL)
-        self.assertEqual(profile.get_public_username(), "Disabled user")
-
-        about_case.allow(moderator=self.admin_profile)
-
-        get_profile_public_identity.dirty(profile.id)
-        self.assertEqual(profile.get_public_username(), "Disabled user")
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
 
 
 class UsernameModerationAuditCommandTest(TestCase):

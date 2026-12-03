@@ -179,23 +179,26 @@ class ActivationView(OldActivationView):
     title = _("Registration")
     template_name = "registration/activate.html"
 
+    @transaction.atomic
     def activate(self, *args, **kwargs):
         activation_key = kwargs.get("activation_key", "")
         registration_profile = (
-            RegistrationProfile.objects.select_related("user")
-            .filter(activation_key=activation_key, activated=False)
+            RegistrationProfile.objects.filter(
+                activation_key=activation_key, activated=False
+            )
+            .only("user_id")
             .first()
         )
-        if (
-            registration_profile
-            and ProfileModerationCase.objects.filter(
-                user=registration_profile.user,
-                target=ProfileModerationCase.TARGET_USERNAME,
-                decision=ProfileModerationCase.DECISION_BLOCK,
-            ).exists()
-        ):
-            self.blocked_by_username_moderation = True
-            return False
+        if registration_profile:
+            user = User.objects.select_for_update().get(pk=registration_profile.user_id)
+            blockers = ProfileModerationCase.registration_blockers().filter(user=user)
+            if blockers.exists():
+                self.blocked_by_profile_moderation = True
+                self.blocked_by_username_moderation = blockers.filter(
+                    target=ProfileModerationCase.TARGET_USERNAME,
+                    decision=ProfileModerationCase.DECISION_BLOCK,
+                ).exists()
+                return False
         return super(ActivationView, self).activate(*args, **kwargs)
 
     def get_context_data(self, **kwargs):
@@ -203,6 +206,9 @@ class ActivationView(OldActivationView):
             kwargs["title"] = self.title
         kwargs["blocked_by_username_moderation"] = getattr(
             self, "blocked_by_username_moderation", False
+        )
+        kwargs["blocked_by_profile_moderation"] = getattr(
+            self, "blocked_by_profile_moderation", False
         )
         return super(ActivationView, self).get_context_data(**kwargs)
 

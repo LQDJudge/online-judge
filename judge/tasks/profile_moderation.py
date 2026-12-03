@@ -8,6 +8,7 @@ from datetime import timedelta
 
 from celery import shared_task
 from django.conf import settings
+from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Q
@@ -136,30 +137,41 @@ def retry_batch_case(case):
     case.save(update_fields=["raw_response", "reason", "is_automated", "updated_at"])
 
 
+def _lock_moderation_users(user_ids):
+    # Match the lock order used by staff actions before locking individual cases.
+    list(
+        User.objects.select_for_update()
+        .filter(pk__in=user_ids)
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
+
+
 def _run_profile_moderation_batch():
     due = Q(raw_response__isnull=True) | Q(raw_response__batch__retry_at__isnull=True)
     due |= Q(raw_response__batch__retry_at__lte=now().isoformat())
     batch_size = max(
         1, min(getattr(settings, "PROFILE_MODERATION_BATCH_SIZE", 50), 100)
     )
-    candidate_ids = list(
+    candidate_cases = dict(
         ProfileModerationCase.objects.filter(
             due,
             status=ProfileModerationCase.STATUS_PENDING,
             decision=ProfileModerationCase.DECISION_PENDING,
         )
         .order_by("created_at", "id")[:batch_size]
-        .values_list("id", flat=True)
+        .values_list("id", "user_id")
     )
-    if not candidate_ids:
+    if not candidate_cases:
         return {"processed": 0}
 
     # Recheck snapshots under a row lock before including them in the AI request.
     with transaction.atomic():
+        _lock_moderation_users(set(candidate_cases.values()))
         locked = list(
             ProfileModerationCase.objects.select_for_update()
             .select_related("user", "user__profile")
-            .filter(id__in=candidate_ids)
+            .filter(id__in=candidate_cases)
             .order_by("created_at", "id")
         )
         cases = []
@@ -224,6 +236,7 @@ def _run_profile_moderation_batch():
     }
     processed = 0
     with transaction.atomic():
+        _lock_moderation_users({case.user_id for case in cases})
         current_cases = list(
             ProfileModerationCase.objects.select_for_update()
             .select_related("user", "user__profile")
@@ -249,42 +262,16 @@ def _run_profile_moderation_batch():
                 case,
                 result,
                 delete_safe_case=options.get("delete_safe_case", False),
-                preserve_visibility=case.moderator_id is not None,
             )
             processed += 1
     return {"processed": processed, "submitted": len(cases)}
 
 
 def skip_batch_case(case):
-    if case.decision != ProfileModerationCase.DECISION_PENDING:
-        return True
-    if get_profile_moderation_skip_result(case) is not None:
-        return True
-    if (
-        case.target == ProfileModerationCase.TARGET_USERNAME
-        and case.user.username != case.username
-    ):
-        case.status = ProfileModerationCase.STATUS_REVIEWED
-        case.decision = ProfileModerationCase.DECISION_ALLOW
-        case.category = ProfileModerationCase.CATEGORY_SAFE
-        case.reason = _(
-            "Skipped because the username changed before moderation completed."
-        )
-        case.is_automated = True
-        case.decided_at = now()
-        case.save(
-            update_fields=[
-                "status",
-                "decision",
-                "category",
-                "reason",
-                "is_automated",
-                "decided_at",
-                "updated_at",
-            ]
-        )
-        return True
-    return False
+    return (
+        case.decision != ProfileModerationCase.DECISION_PENDING
+        or get_profile_moderation_skip_result(case) is not None
+    )
 
 
 @shared_task

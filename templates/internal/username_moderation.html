@@ -150,7 +150,7 @@
                   <span class="red">{{ _("Disabled") }}</span>
                 {% endif %}
                 <br>
-                {% if case.public_identity_hidden %}
+                {% if case.account_hidden_at %}
                   <span class="gray">{{ _("Hidden") }}</span>
                 {% else %}
                   {{ _("Visible") }}
@@ -165,28 +165,37 @@
                 {% endif %}
               </td>
               <td>
-                <form method="post" class="username-moderation-action-form">
-                  {% csrf_token %}
-                  <input type="hidden" name="case" value="{{ case.id }}">
-                  <button type="submit" name="action" value="allow" class="action-btn small">{{ _("Allow") }}</button>
-                </form>
-                <form method="post" class="username-moderation-action-form">
-                  {% csrf_token %}
-                  <input type="hidden" name="case" value="{{ case.id }}">
-                  <button type="submit" name="action" value="disable" class="action-btn small red">{{ _("Disable") }}</button>
-                </form>
-                {% if case.public_identity_hidden %}
+                {% if case.decision != "block" and case.decision != "allow" %}
                   <form method="post" class="username-moderation-action-form">
                     {% csrf_token %}
                     <input type="hidden" name="case" value="{{ case.id }}">
-                    <button type="submit" name="action" value="unhide" class="action-btn small">{{ _("Unhide") }}</button>
+                    <button type="submit" name="action" value="allow" class="action-btn small">{{ _("Allow") }}</button>
                   </form>
-                {% else %}
+                {% endif %}
+                {% if case.user.is_active %}
                   <form method="post" class="username-moderation-action-form">
                     {% csrf_token %}
                     <input type="hidden" name="case" value="{{ case.id }}">
-                    <button type="submit" name="action" value="hide" class="action-btn small">{{ _("Hide") }}</button>
+                    <button type="submit" name="action" value="disable" class="action-btn small red">{{ _("Disable account") }}</button>
                   </form>
+                {% elif case.account_hidden_at %}
+                  <details>
+                    <summary>{{ _("Restore account") }}</summary>
+                    <form method="post">
+                      {% csrf_token %}
+                      <input type="hidden" name="case" value="{{ case.id }}">
+                      <input type="hidden" name="account_hidden_at" value="{{ case.account_hidden_at.isoformat() }}">
+                      <label>
+                        {{ _("Reason") }}
+                        <input type="text" name="reason" maxlength="1000" required>
+                      </label>
+                      <label>
+                        <input type="checkbox" name="confirm_restore" value="yes" required>
+                        {{ _("I checked that no other reason to keep this account disabled applies.") }}
+                      </label>
+                      <button type="submit" name="action" value="restore" class="action-btn small">{{ _("Restore account") }}</button>
+                    </form>
+                  </details>
                 {% endif %}
               </td>
             </tr>

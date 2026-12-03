@@ -312,25 +312,19 @@ class ProfileModerationBatchTest(TestCase):
                 )
 
     @patch("judge.tasks.profile_moderation.LLMService.call_llm")
-    def test_human_visibility_change_during_call_is_preserved(self, call):
-        case = self.make_case("human_hide")
+    def test_human_disable_during_call_is_preserved(self, call):
+        case = self.make_case("human_disable")
 
         def respond(*args, **kwargs):
-            case.hide_public_identity(moderator=case.user.profile)
+            case.disable_user(moderator=case.user.profile)
             return json.dumps([self.result(case)])
 
         call.side_effect = respond
         self.assertEqual(moderate_pending_profiles()["processed"], 0)
         case.refresh_from_db()
         self.assertTrue(case.public_identity_hidden)
-        self.assertEqual(case.decision, "pending")
-
-        # A later tick must preserve the human's change as well.
-        call.side_effect = None
-        call.return_value = json.dumps([self.result(case)])
-        self.assertEqual(moderate_pending_profiles()["processed"], 1)
-        case.refresh_from_db()
-        self.assertTrue(case.public_identity_hidden)
+        self.assertFalse(case.user.is_active)
+        self.assertEqual(case.decision, "block")
         self.assertEqual(case.moderator_id, case.user.profile.id)
 
     def test_requeue_preserves_retry_history_and_existing_options(self):
@@ -414,12 +408,15 @@ class ProfileModerationBatchTest(TestCase):
                     for q in queries
                     if q["sql"].lstrip().upper().startswith("SELECT")
                 ]
-                self.assertEqual(len(reads), 3, reads)
+                self.assertEqual(len(reads), 5, reads)
 
     @patch("judge.tasks.profile_moderation.LLMService.call_llm")
     def test_safe_audit_with_manual_hidden_identity_is_not_deleted(self, call):
         case = self.make_case("manual_audit", source=ProfileModerationCase.SOURCE_AUDIT)
-        case.hide_public_identity(moderator=case.user.profile)
+        # A legacy case can be hidden before its AI decision.
+        case.public_identity_hidden = True
+        case.moderator = case.user.profile
+        case.save(update_fields=["public_identity_hidden", "moderator", "updated_at"])
         queue_profile_moderation_case(case.id, delete_safe_case=True)
         call.return_value = json.dumps([self.result(case)])
         moderate_pending_profiles()
