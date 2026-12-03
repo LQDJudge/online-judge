@@ -784,6 +784,7 @@ class ProblemZipUploadView(ProblemManagerMixin, View):
                     with open(zip_dest, "rb") as f:
                         problem_data.zipfile.delete()
                         problem_data.zipfile.save(filename, File(f))
+                        request._problem_zip_saved = True
                         f.close()
                 except Exception as e:
                     raise Exception(e)

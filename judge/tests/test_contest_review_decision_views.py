@@ -97,11 +97,13 @@ class ContestDecisionViewTest(TestCase):
         self.pr.refresh_from_db()
         self.assertEqual(self.pr.status, ContestPublicRequest.PENDING)
 
-    def test_accept_with_no_request_returns_error(self):
-        # Direct publication without a reviewed request requires a reason.
+    def test_superuser_can_publish_without_a_request(self):
+        # Superusers can publish directly, including without a pending request.
         self.pr.delete()
         self.client.force_login(self.admin.user)
         resp = self.client.post("/contest/vdc/review/accept", {"feedback": "x"})
-        self.assertEqual(resp.status_code, 400)
-        self.assertFalse(resp.json()["success"])
-        self.assertIn("error", resp.json())
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["success"])
+        self.contest.refresh_from_db()
+        self.assertTrue(self.contest.is_visible)
+        self.assertTrue(self.contest.is_locked)

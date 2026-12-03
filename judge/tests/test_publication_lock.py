@@ -1,7 +1,9 @@
 from datetime import timedelta
 from html.parser import HTMLParser
-from io import StringIO
+from io import BytesIO, StringIO
 import json
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 from types import SimpleNamespace
 from unittest.mock import PropertyMock, patch
 
@@ -11,6 +13,8 @@ from django.contrib.auth.models import Permission, User
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.cache import cache
+from django.core.files.storage import FileSystemStorage
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import Http404, JsonResponse
 from django.test import RequestFactory, TestCase, override_settings
 from django.templatetags.static import static
@@ -32,6 +36,7 @@ from judge.models import (
     LanguageLimit,
     LanguageTemplate,
     Problem,
+    ProblemData,
     ProblemGroup,
     ProblemReviewRun,
     ProblemTranslation,
@@ -795,6 +800,183 @@ class PublicationLockTest(TestCase):
             ),
         ), patch("judge.content_mutation.workflow.invalidate_readiness"):
             return ContentMutationMiddleware(view)(request)
+
+    @override_settings(COMPRESS_ENABLED=False)
+    def test_editorial_forms_use_shared_save_confirmation_modal(self):
+        self.client.force_login(self.author)
+        url = reverse("problem_edit_solutions", args=[self.problem.code])
+        for existing in (False, True):
+            if existing:
+                Solution.objects.create(
+                    problem=self.problem, content="Original", publish_on=timezone.now()
+                )
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertContains(response, 'data-review-save-probe="1"')
+            self.assertContains(response, 'id="review-save-dialog"')
+            self.assertContains(response, static("widgets/publication_save.js"))
+
+    @override_settings(COMPRESS_ENABLED=False)
+    def test_problem_subeditors_connect_every_form_to_the_shared_modal(self):
+        self.client.force_login(self.author)
+        for route in (
+            "problem_edit_language_limits",
+            "problem_edit_language_templates",
+            "problem_edit_translations",
+        ):
+            with self.subTest(route=route):
+                response = self.client.get(reverse(route, args=[self.problem.code]))
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, static("widgets/publication_save.js"))
+                soup = BeautifulSoup(response.content, "html.parser")
+                self.assertIsNotNone(soup.select_one("#review-save-dialog"))
+                forms = soup.select('.problem-page-container form[method="post"]')
+                self.assertTrue(forms)
+                self.assertTrue(
+                    all(form.get("data-review-save-probe") == "1" for form in forms)
+                )
+
+    def test_problem_subeditor_probes_never_execute_the_mutation(self):
+        routes = (
+            "problem_edit_language_limits",
+            "problem_edit_language_templates",
+            "problem_edit_translations",
+            "problem_data",
+            "problem_zip_upload",
+        )
+        run = ProblemReviewRun.objects.create(
+            problem=self.problem,
+            triggered_by=self.profile,
+            input_hash="active",
+            status="R",
+        )
+        for route in routes:
+            with self.subTest(route=route):
+                request = self._request(path=reverse(route, args=[self.problem.code]))
+                request.META["HTTP_X_REVIEW_SAVE_PROBE"] = "1"
+                request.META["HTTP_X_REQUESTED_WITH"] = "XMLHttpRequest"
+                response = ContentMutationMiddleware(
+                    lambda _: self.fail("A probe must not execute the editor")
+                )(request)
+                self.assertEqual(response.status_code, 409)
+                self.assertTrue(
+                    json.loads(response.content)["requires_review_confirmation"]
+                )
+                run.refresh_from_db()
+                self.assertEqual(run.status, "R")
+
+    def test_chunked_zip_keeps_review_running_until_package_is_saved(self):
+        data = ProblemData.objects.create(problem=self.problem)
+        initial_revision = data.test_revision
+        run = ProblemReviewRun.objects.create(
+            problem=self.problem,
+            triggered_by=self.profile,
+            input_hash="active",
+            status="R",
+        )
+        self.client.force_login(self.author)
+        url = reverse("problem_zip_upload", args=[self.problem.code])
+        probe = self.client.post(
+            url,
+            headers={"X-Review-Save-Probe": "1", "X-Requested-With": "XMLHttpRequest"},
+        )
+        self.assertEqual(probe.status_code, 409)
+        token = probe.json()["publication_confirmation_token"]
+        package = BytesIO()
+        with ZipFile(package, "w") as archive:
+            archive.writestr("sample.in", "1 2")
+            archive.writestr("sample.out", "3")
+        payload = package.getvalue()
+        midpoint = len(payload) // 2
+
+        with TemporaryDirectory() as directory, override_settings(
+            CHUNK_UPLOAD_DIR=directory + "/chunks"
+        ), patch(
+            "judge.views.problem_data.gettempdir", return_value=directory
+        ), patch.object(
+            ProblemData._meta.get_field("zipfile"),
+            "storage",
+            FileSystemStorage(location=directory + "/data"),
+        ):
+            for index, part in enumerate((payload[:midpoint], payload[midpoint:])):
+                response = self.client.post(
+                    url,
+                    {
+                        "qqfile": SimpleUploadedFile("cases.zip", part),
+                        "qquuid": "chunked-test",
+                        "qqfilename": "cases.zip",
+                        "qqpartindex": index,
+                        "qqtotalparts": 2,
+                        "qqtotalfilesize": len(payload),
+                        "confirm_withdraw_publication": "1",
+                        "publication_confirmation_token": token,
+                    },
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.json()["success"])
+                run.refresh_from_db()
+                data.refresh_from_db()
+                if index == 0:
+                    self.assertEqual(run.status, ProblemReviewRun.RUNNING)
+                    self.assertFalse(data.zipfile)
+                    self.assertEqual(data.test_revision, initial_revision)
+                else:
+                    self.assertEqual(run.status, ProblemReviewRun.CANCELLED)
+                    self.assertTrue(data.zipfile)
+                    self.assertGreater(data.test_revision, initial_revision)
+
+    def test_editorial_probe_requires_consent_without_saving_or_cancelling(self):
+        self.client.force_login(self.author)
+        url = reverse("problem_edit_solutions", args=[self.problem.code])
+        run = ProblemReviewRun.objects.create(
+            problem=self.problem,
+            triggered_by=self.profile,
+            input_hash="active",
+            status="R",
+        )
+        headers = {
+            "HTTP_X_REQUESTED_WITH": "XMLHttpRequest",
+            "HTTP_X_REVIEW_SAVE_PROBE": "1",
+        }
+        response = self.client.post(url, **headers)
+        self.assertEqual(response.status_code, 409)
+        token = response.json()["publication_confirmation_token"]
+        self.assertTrue(response.json()["requires_review_confirmation"])
+        run.refresh_from_db()
+        self.assertEqual(run.status, "R")
+        self.assertFalse(Solution.objects.filter(problem=self.problem).exists())
+        response = self.client.post(
+            url,
+            {
+                "content": "New editorial",
+                "publish_on": "2026-12-01 12:00",
+                "confirm_withdraw_publication": "1",
+                "publication_confirmation_token": token,
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            Solution.objects.get(problem=self.problem).content, "New editorial"
+        )
+        run.refresh_from_db()
+        self.assertEqual(run.status, "C")
+
+    def test_editorial_probe_detects_changed_pending_request_without_withdrawing(self):
+        row = self.submit()
+        self.client.force_login(self.author)
+        url = reverse("problem_edit_solutions", args=[self.problem.code])
+        headers = {
+            "HTTP_X_REQUESTED_WITH": "XMLHttpRequest",
+            "HTTP_X_REVIEW_SAVE_PROBE": "1",
+        }
+        self.assertEqual(self.client.post(url, **headers).status_code, 200)
+        response = self.client.post(url, HTTP_X_REVIEW_SAVE_CHANGED="1", **headers)
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(response.json()["requires_review_confirmation"])
+        self.assertIn("withdraw", response.json()["error"])
+        row.refresh_from_db()
+        self.assertEqual(row.status, PublicRequest.PENDING)
+        self.assertFalse(Solution.objects.filter(problem=self.problem).exists())
 
     def test_no_op_save_preserves_pending_request(self):
         row = self.submit()

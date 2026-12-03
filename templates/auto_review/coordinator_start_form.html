@@ -12,6 +12,7 @@
   {% endif %}
   {% if not preparation_blocked %}
     <p><span class="review-meta-tag">{{ _("Author credits: %(count)s/3", count=remaining_credits) }}</span></p>
+    <p class="review-muted">{{ _('One credit is restored every 24 hours, up to three.') }}{% if next_credit_at %} {% set credit_time = next_credit_at | date(_('N j, Y, g:i a')) %}{{ _('Next credit: %(time)s', time=credit_time) }}{% endif %}</p>
     {% if unchanged_since_last_review %}
       <p>{{ _("Unchanged since the last review. Run again for a fresh assessment?") }}</p>
     {% else %}
@@ -35,7 +36,7 @@
             <thead><tr><th>{{ _('New review') }}</th><th>{{ _('Credits') }}</th><th>{{ _('Current report') }}</th></tr></thead>
             <tbody>{% for child in children %}
               <tr><td><label><input type="checkbox" name="problems" value="{{ child.problem.id }}" {% if child.disabled %}disabled{% elif child.selected %}checked{% endif %}> {{ child.problem.name }}</label></td>
-                <td>{{ child.credits }}/3{% if request.user.is_superuser %} · {{ _('Superuser exempt') }}{% endif %}</td>
+                <td>{{ child.credits }}/3{% if child.next_refill_at %}<div class="review-muted">{% set credit_time = child.next_refill_at | date(_('N j, Y, g:i a')) %}{{ _('Next credit: %(time)s', time=credit_time) }}</div>{% endif %}{% if request.user.is_superuser %} · {{ _('Superuser exempt') }}{% endif %}</td>
                 <td>{% if not child.supported %}{{ _('Unsupported content — manual review required.') }}{% else %}{{ child.readiness_display }}{% if child.latest and not child.fresh %}<div class="review-muted">{{ _('Needs re-review') }}</div>{% endif %}{% endif %}{% if not child.permitted %}<div class="review-muted">{{ _('You do not have permission to run this review.') }}</div>{% endif %}</td></tr>
             {% endfor %}</tbody>
           </table>

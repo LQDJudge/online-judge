@@ -1,3 +1,21 @@
+// Only retry the model association/deletion; never upload the file bytes twice.
+async function fetchWithReviewConfirmation(url, options, timeout) {
+    const response = await fetchWithTimeout(url, options, timeout);
+    if (response.status !== 409 || !window.confirmReviewSave) return response;
+    const result = await response.clone().json().catch(() => ({}));
+    if (!result.requires_publication_confirmation) return response;
+    if (!await window.confirmReviewSave(result)) {
+        const error = new Error();
+        error.reviewSaveCancelled = true;
+        throw error;
+    }
+    const retry = Object.assign({}, options, {headers: Object.assign({}, options.headers, {
+        'X-Confirm-Withdraw-Publication': '1',
+        'X-Publication-Confirmation-Token': result.publication_confirmation_token,
+    })});
+    return fetchWithTimeout(url, retry, timeout);
+}
+
 /**
  * Direct Upload Utility
  *
@@ -105,7 +123,7 @@ class DirectUploader {
     }
 
     async saveToModel(fileKey, uploadToken) {
-        const response = await fetchWithTimeout(this.saveUrl, {
+        const response = await fetchWithReviewConfirmation(this.saveUrl, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -336,6 +354,10 @@ class DirectUploadWidgetController {
 
     _onError(err) {
         this._finishUpload();
+        if (err.reviewSaveCancelled) {
+            this._setState(this.fileUrl ? 'hasFile' : 'empty');
+            return;
+        }
         this._setState('error');
         this._showError(err.message);
     }
@@ -358,7 +380,7 @@ class DirectUploadWidgetController {
         }
 
         try {
-            const response = await fetchWithTimeout(this.config.deleteUrl, {
+            const response = await fetchWithReviewConfirmation(this.config.deleteUrl, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -379,7 +401,7 @@ class DirectUploadWidgetController {
             this._setState('empty');
             this._showStatus('success', gettext('File deleted'));
         } catch (err) {
-            this._showStatus('error', err.message);
+            if (!err.reviewSaveCancelled) this._showStatus('error', err.message);
         }
     }
 

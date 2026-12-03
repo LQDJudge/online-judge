@@ -216,9 +216,11 @@
                 });
               },
               error: function (xhr) {
-                var msg = '{{ _("Failed to save before running.") }}';
-                try { msg = JSON.parse(xhr.responseText).message; } catch (e) {}
-                showMessage(msg, true);
+                if (!xhr.reviewSaveCancelled) {
+                  var msg = '{{ _("Failed to save before running.") }}';
+                  try { msg = JSON.parse(xhr.responseText).message; } catch (e) {}
+                  showMessage(msg, true);
+                }
                 $runBtn.prop('disabled', false).html('<i class="fa fa-play"></i>');
               }
             });
@@ -273,9 +275,11 @@
               $btn.prop('disabled', false);
             },
             error: function (xhr) {
-              var msg = '{{ _("Failed to save.") }}';
-              try { msg = JSON.parse(xhr.responseText).message; } catch (e) {}
-              showMessage(msg, true);
+              if (!xhr.reviewSaveCancelled) {
+                var msg = '{{ _("Failed to save.") }}';
+                try { msg = JSON.parse(xhr.responseText).message; } catch (e) {}
+                showMessage(msg, true);
+              }
               $btn.prop('disabled', false);
             }
           });
@@ -443,9 +447,11 @@
               });
             },
             error: function (xhr) {
-              var msg = '{{ _("Failed to save before running.") }}';
-              try { msg = JSON.parse(xhr.responseText).message; } catch (e) {}
-              showMessage(msg, true);
+              if (!xhr.reviewSaveCancelled) {
+                var msg = '{{ _("Failed to save before running.") }}';
+                try { msg = JSON.parse(xhr.responseText).message; } catch (e) {}
+                showMessage(msg, true);
+              }
               setRunAllBtn(false);
             }
           });
@@ -676,4 +682,5 @@
       {% endif %}
     {% endif %}
   </div>
+  {% include "auto_review/save_confirmation_dialog.html" %}
 {% endblock %}

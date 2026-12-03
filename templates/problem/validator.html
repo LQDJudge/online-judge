@@ -84,10 +84,12 @@
             $btn.prop('disabled', false);
           },
           error: function (xhr) {
-            var msg = '{{ _("Failed to save.") }}';
-            try { msg = JSON.parse(xhr.responseText).message; } catch (e) {}
-            $('#validator-message').text(msg).removeClass('green').addClass('red').show();
-            setTimeout(function () { $('#validator-message').fadeOut(); }, 4000);
+            if (!xhr.reviewSaveCancelled) {
+              var msg = '{{ _("Failed to save.") }}';
+              try { msg = JSON.parse(xhr.responseText).message; } catch (e) {}
+              $('#validator-message').text(msg).removeClass('green').addClass('red').show();
+              setTimeout(function () { $('#validator-message').fadeOut(); }, 4000);
+            }
             $btn.prop('disabled', false);
           }
         });
@@ -233,9 +235,11 @@
             });
           },
           error: function (xhr) {
-            var msg = '{{ _("Failed to save.") }}';
-            try { msg = JSON.parse(xhr.responseText).message; } catch (e) {}
-            $('#validator-message').text(msg).removeClass('green').addClass('red').show();
+            if (!xhr.reviewSaveCancelled) {
+              var msg = '{{ _("Failed to save.") }}';
+              try { msg = JSON.parse(xhr.responseText).message; } catch (e) {}
+              $('#validator-message').text(msg).removeClass('green').addClass('red').show();
+            }
             $runBtn.prop('disabled', false);
           }
         });
@@ -323,4 +327,5 @@
       </tbody>
     </table>
   </div>
+  {% include "auto_review/save_confirmation_dialog.html" %}
 {% endblock %}
