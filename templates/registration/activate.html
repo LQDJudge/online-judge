@@ -2,6 +2,8 @@
 {% block body %}
   {% if blocked_by_username_moderation %}
     <p>{{ _('This registration cannot be activated because the username violates our account policy.') }}</p>
+  {% elif blocked_by_profile_moderation %}
+    <p>{{ _("This registration cannot be activated while the account is suspended.") }}</p>
   {% else %}
     <p>{{ _('%(key)s is an invalid activation key.', key=activation_key) }}</p>
   {% endif %}

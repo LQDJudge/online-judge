@@ -3,9 +3,12 @@ import logging
 import re
 
 from celery import shared_task
+from celery.exceptions import Retry
 from django.conf import settings
+from django.contrib.auth.models import User
 from django.db import transaction
 from django.utils.timezone import now
+from django.utils.translation import gettext as _
 
 from judge.models import ProfileModerationCase
 from llm_service.config import get_config
@@ -181,14 +184,11 @@ def get_profile_moderation_prompt(case):
     )
 
 
-def mark_stale_profile_moderation_case(case):
+def mark_stale_profile_moderation_case(case, reason):
     case.status = ProfileModerationCase.STATUS_REVIEWED
     case.decision = ProfileModerationCase.DECISION_ALLOW
     case.category = ProfileModerationCase.CATEGORY_SAFE
-    case.reason = (
-        "Skipped because the profile self-description changed before moderation "
-        "completed."
-    )
+    case.reason = reason
     case.is_automated = True
     case.decided_at = now()
     case.save(
@@ -208,10 +208,24 @@ def get_profile_moderation_skip_result(case):
     if case.status == ProfileModerationCase.STATUS_REVIEWED:
         return {"skipped": True, "reason": "already reviewed"}
 
+    if (
+        case.target == ProfileModerationCase.TARGET_USERNAME
+        and case.user.username != case.username
+    ):
+        mark_stale_profile_moderation_case(
+            case, _("Skipped because the username changed before moderation completed.")
+        )
+        return {"skipped": True, "reason": "stale username"}
+
     if case.target == ProfileModerationCase.TARGET_ABOUT and (
         case.user.profile.about or ""
     ) != (case.value_snapshot or ""):
-        mark_stale_profile_moderation_case(case)
+        mark_stale_profile_moderation_case(
+            case,
+            _(
+                "Skipped because the profile self-description changed before moderation completed."
+            ),
+        )
         return {"skipped": True, "reason": "stale profile self-description"}
 
     return None
@@ -271,14 +285,26 @@ def retry_or_mark_profile_moderation_failure(task, case, response):
     )
 
 
-def _moderate_profile_case(task, case_id, delete_safe_case, trigger_user_id):
-    case = ProfileModerationCase.objects.select_related("user", "user__profile").get(
-        id=case_id
+def _lock_profile_moderation_case(case_id, user_id):
+    User.objects.select_for_update().get(pk=user_id)
+    return (
+        ProfileModerationCase.objects.select_for_update()
+        .select_related("user", "user__profile")
+        .get(pk=case_id)
     )
-    skip_result = get_profile_moderation_skip_result(case)
-    if skip_result is not None:
-        return skip_result
 
+
+def _moderate_profile_case(task, case_id, delete_safe_case, trigger_user_id):
+    user_id = ProfileModerationCase.objects.values_list("user_id", flat=True).get(
+        pk=case_id
+    )
+    with transaction.atomic():
+        case = _lock_profile_moderation_case(case_id, user_id)
+        skip_result = get_profile_moderation_skip_result(case)
+        if skip_result is not None:
+            return skip_result
+
+    submitted_at = case.updated_at
     prompt, system_prompt = get_profile_moderation_prompt(case)
     feature = (
         "profile_moderation"
@@ -313,29 +339,30 @@ def _moderate_profile_case(task, case_id, delete_safe_case, trigger_user_id):
         failure_reason = "AI profile moderation failed: %s" % exc
         result = None
 
-    case = ProfileModerationCase.objects.select_related("user", "user__profile").get(
-        id=case_id
-    )
-    skip_result = get_profile_moderation_skip_result(case)
-    if skip_result is not None:
-        return skip_result
+    with transaction.atomic():
+        case = _lock_profile_moderation_case(case_id, user_id)
+        skip_result = get_profile_moderation_skip_result(case)
+        if skip_result is not None:
+            return skip_result
 
-    if failure_reason is not None:
-        return mark_profile_moderation_failure(case, failure_reason)
+        if case.updated_at != submitted_at:
+            return {"skipped": True, "reason": "case changed during moderation"}
 
-    if result is None:
-        return retry_or_mark_profile_moderation_failure(
-            task,
-            case,
-            response,
-        )
+        if failure_reason is not None:
+            return mark_profile_moderation_failure(case, failure_reason)
 
-    return apply_profile_moderation_result(case, result, delete_safe_case)
+        if result is not None:
+            return apply_profile_moderation_result(case, result, delete_safe_case)
+
+        # Commit the retry state before propagating Celery's retry signal.
+        try:
+            return retry_or_mark_profile_moderation_failure(task, case, response)
+        except Retry as exc:
+            retry = exc
+    raise retry
 
 
-def apply_profile_moderation_result(
-    case, result, delete_safe_case=False, preserve_visibility=False
-):
+def apply_profile_moderation_result(case, result, delete_safe_case=False):
     case.decision = result["decision"]
     case.category = result["category"]
     case.confidence = result["confidence"]
@@ -344,12 +371,13 @@ def apply_profile_moderation_result(
     case.is_automated = True
 
     if result["decision"] == ProfileModerationCase.DECISION_BLOCK:
-        case.disable_user(hide_identity=True)
+        case.disable_user()
     elif result["decision"] == ProfileModerationCase.DECISION_ALLOW:
         if (
             delete_safe_case
             and case.source == ProfileModerationCase.SOURCE_AUDIT
-            and not (preserve_visibility and case.moderator_id is not None)
+            and not case.public_identity_hidden
+            and case.moderator_id is None
         ):
             case.delete()
             return {
@@ -358,7 +386,7 @@ def apply_profile_moderation_result(
                 "confidence": result["confidence"],
                 "status": "deleted",
             }
-        case.allow(preserve_visibility=preserve_visibility)
+        case.allow()
     else:
         case.status = ProfileModerationCase.STATUS_PENDING
         case.save(

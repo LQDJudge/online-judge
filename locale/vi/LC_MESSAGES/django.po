@@ -21627,3 +21627,49 @@ msgstr "Học viên có thể xem điểm của các bạn cùng lớp"
 #: templates/course/edit_lesson.html:369
 msgid "Prerequisites follow lesson positions. Reordering lessons does not change these rules."
 msgstr "Điều kiện tiên quyết áp dụng theo vị trí bài học. Đổi thứ tự bài học không làm thay đổi các quy tắc này."
+
+msgid "Public identity hidden"
+msgstr "Đã ẩn danh tính công khai"
+
+msgid "Disable account"
+msgstr "Vô hiệu hóa tài khoản"
+
+msgid "Restore account"
+msgstr "Khôi phục tài khoản"
+
+msgid "Use Restore account to lift a profile moderation suspension."
+msgstr "Dùng nút Khôi phục tài khoản để gỡ lệnh vô hiệu hóa do kiểm duyệt hồ sơ."
+
+msgid "Confirm the account can be restored and give a reason of at most 1,000 characters."
+msgstr "Hãy xác nhận tài khoản có thể được khôi phục và nhập lý do dài tối đa 1.000 ký tự."
+
+msgid "This account has no profile moderation suspension to restore."
+msgstr "Tài khoản này không bị vô hiệu hóa do kiểm duyệt hồ sơ."
+
+msgid "Resolve pending profile moderation cases before restoring this account."
+msgstr "Hãy xử lý các trường hợp kiểm duyệt hồ sơ đang chờ trước khi khôi phục tài khoản này."
+
+#, python-format
+msgid "Restored account and public identity. Reason: %(reason)s"
+msgstr "Đã khôi phục tài khoản và danh tính công khai. Lý do: %(reason)s"
+
+msgid "Account and public identity restored."
+msgstr "Đã khôi phục tài khoản và danh tính công khai."
+
+msgid "I checked that no other reason to keep this account disabled applies."
+msgstr "Tôi đã kiểm tra và xác nhận tài khoản không còn lý do nào khác để tiếp tục bị vô hiệu hóa."
+
+msgid "This registration cannot be activated while the account is suspended."
+msgstr "Không thể kích hoạt đăng ký khi tài khoản đang bị vô hiệu hóa."
+
+msgid "Verify the user's registration before restoring this account."
+msgstr "Hãy xác minh đăng ký của người dùng trước khi khôi phục tài khoản này."
+
+msgid "The suspension changed. Reload the page and review the cases before restoring the account."
+msgstr "Trạng thái vô hiệu hóa đã thay đổi. Hãy tải lại trang và xem xét các trường hợp kiểm duyệt trước khi khôi phục tài khoản."
+
+msgid "Activate users"
+msgstr "Kích hoạt tài khoản"
+
+msgid "Skipped because the profile self-description changed before moderation completed."
+msgstr "Đã bỏ qua vì phần giới thiệu hồ sơ thay đổi trước khi kiểm duyệt hoàn tất."

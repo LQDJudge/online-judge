@@ -7,11 +7,13 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.auth.models import User
 from django.contrib.auth.views import redirect_to_login
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Avg, Count, Q, Sum
+from django.db.models import Avg, Count, OuterRef, Q, Subquery, Sum
 from django.http import (
     Http404,
     HttpResponseForbidden,
@@ -24,6 +26,8 @@ from django.utils import timezone
 from django.utils.translation import gettext as _, get_language
 from django.views.decorators.http import require_POST
 from django.views.generic import ListView, TemplateView, View
+
+from registration.models import RegistrationProfile
 
 from chat_box.models import (
     ChatModerationLog,
@@ -75,7 +79,10 @@ from judge.models.notification import Notification, NotificationCategory
 from judge.models.problem import get_distinct_problem_points
 from judge.models.public_request import PublicRequest
 from judge.models.problem_review import ProblemReviewRun
-from judge.models.profile import get_profile_public_identity
+from judge.models.profile import (
+    dirty_profile_public_identity_for_user,
+    get_profile_public_identity,
+)
 from judge.auto_review.verdict import batched_verdicts, verdict_for_run
 from judge.auto_review.publication import (
     decide_publication,
@@ -2557,9 +2564,16 @@ class InternalProfileModeration(InternalView, ListView):
         )
 
     def get_queryset(self):
+        latest_hidden_case = (
+            ProfileModerationCase.objects.filter(
+                user_id=OuterRef("user_id"), public_identity_hidden=True
+            )
+            .order_by("-updated_at", "-pk")
+            .values("updated_at")[:1]
+        )
         queryset = ProfileModerationCase.objects.select_related(
             "user", "user__profile", "moderator__user"
-        )
+        ).annotate(account_hidden_at=Subquery(latest_hidden_case))
 
         target_filter = self.request.GET.get("target", "")
         if target_filter:
@@ -2600,6 +2614,7 @@ class InternalProfileModeration(InternalView, ListView):
             return []
         return case_ids
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action")
         moderator = request.profile
@@ -2609,37 +2624,39 @@ class InternalProfileModeration(InternalView, ListView):
             if not case_ids:
                 messages.error(request, _("Invalid bulk moderation request."))
             else:
-                cases = list(
-                    ProfileModerationCase.objects.select_related(
-                        "user", "user__profile"
-                    ).filter(id__in=case_ids, user__is_active=True)
+                cases = ProfileModerationCase.objects.filter(pk__in=case_ids)
+                user_ids = list(
+                    User.objects.select_for_update()
+                    .filter(pk__in=cases.values("user_id"), is_active=True)
+                    .order_by("pk")
+                    .values_list("pk", flat=True)
                 )
-                user_ids = {case.user_id for case in cases}
-                profile_ids = {case.user.profile.id for case in cases}
+                profile_ids = list(
+                    Profile.objects.filter(user_id__in=user_ids).values_list(
+                        "pk", flat=True
+                    )
+                )
                 decided_at = timezone.now()
+                disabled_user_count = User.objects.filter(pk__in=user_ids).update(
+                    is_active=False
+                )
+                updated_case_count = cases.filter(user_id__in=user_ids).update(
+                    status=ProfileModerationCase.STATUS_REVIEWED,
+                    decision=ProfileModerationCase.DECISION_BLOCK,
+                    public_identity_hidden=True,
+                    moderator=moderator,
+                    is_automated=False,
+                    decided_at=decided_at,
+                    updated_at=decided_at,
+                )
 
-                with transaction.atomic():
-                    disabled_user_count = User.objects.filter(
-                        id__in=user_ids, is_active=True
-                    ).update(is_active=False)
-                    updated_case_count = ProfileModerationCase.objects.filter(
-                        id__in=[case.id for case in cases]
-                    ).update(
-                        status=ProfileModerationCase.STATUS_REVIEWED,
-                        decision=ProfileModerationCase.DECISION_BLOCK,
-                        public_identity_hidden=True,
-                        moderator=moderator,
-                        decided_at=decided_at,
-                        updated_at=decided_at,
+                def dirty_profile_caches():
+                    Profile.dirty_cache(*profile_ids)
+                    get_profile_public_identity.dirty_multi(
+                        [(profile_id,) for profile_id in profile_ids]
                     )
 
-                    def dirty_profile_caches():
-                        Profile.dirty_cache(*profile_ids)
-                        get_profile_public_identity.dirty_multi(
-                            [(profile_id,) for profile_id in profile_ids]
-                        )
-
-                    transaction.on_commit(dirty_profile_caches)
+                transaction.on_commit(dirty_profile_caches)
 
                 messages.success(
                     request,
@@ -2697,25 +2714,111 @@ class InternalProfileModeration(InternalView, ListView):
                 )
             return HttpResponseRedirect(request.get_full_path())
 
-        case = get_object_or_404(ProfileModerationCase, id=request.POST.get("case"))
+        case = get_object_or_404(
+            ProfileModerationCase.objects.only("user_id"), pk=request.POST.get("case")
+        )
+        user = get_object_or_404(User.objects.select_for_update(), pk=case.user_id)
+        case = get_object_or_404(
+            ProfileModerationCase.objects.select_for_update(), pk=case.pk
+        )
+        case.user = user
         if action == "allow":
-            case.allow(moderator=moderator)
-            messages.success(request, _("Profile moderation case allowed."))
+            if case.decision == ProfileModerationCase.DECISION_BLOCK:
+                messages.error(
+                    request,
+                    _("Use Restore account to lift a profile moderation suspension."),
+                )
+            else:
+                case.is_automated = False
+                case.allow(moderator=moderator)
+                messages.success(request, _("Profile moderation case allowed."))
         elif action == "disable":
-            case.disable_user(moderator=moderator, hide_identity=True)
-            messages.success(request, _("User disabled and public identity hidden."))
-        elif action == "hide":
-            case.hide_public_identity(moderator=moderator)
-            messages.success(request, _("Public identity hidden."))
-        elif action == "unhide":
-            case.unhide_public_identity(moderator=moderator)
-            messages.success(request, _("Public identity restored."))
+            if user.is_active:
+                case.is_automated = False
+                case.disable_user(moderator=moderator)
+                messages.success(
+                    request, _("User disabled and public identity hidden.")
+                )
+        elif action == "restore":
+            self.restore_account(request, user)
         else:
             messages.error(request, _("Unknown moderation action."))
 
         return HttpResponseRedirect(
             request.META.get("HTTP_REFERER", reverse("internal_profile_moderation"))
         )
+
+    def restore_account(self, request, user):
+        reason = request.POST.get("reason", "").strip()
+        if (
+            request.POST.get("confirm_restore") != "yes"
+            or not reason
+            or len(reason) > 1000
+        ):
+            messages.error(
+                request,
+                _(
+                    "Confirm the account can be restored and give a reason of at most 1,000 characters."
+                ),
+            )
+            return
+
+        cases = ProfileModerationCase.objects.filter(user_id=user.pk)
+        hidden_cases = cases.filter(public_identity_hidden=True)
+        account_hidden_at = (
+            hidden_cases.select_for_update()
+            .order_by("-updated_at", "-pk")
+            .values_list("updated_at", flat=True)
+            .first()
+        )
+        if user.is_active or account_hidden_at is None:
+            messages.error(
+                request,
+                _("This account has no profile moderation suspension to restore."),
+            )
+            return
+        if request.POST.get("account_hidden_at") != account_hidden_at.isoformat():
+            messages.error(
+                request,
+                _(
+                    "The suspension changed. Reload the page and review the cases before restoring the account."
+                ),
+            )
+            return
+        if (
+            cases.select_for_update()
+            .filter(status=ProfileModerationCase.STATUS_PENDING)
+            .exists()
+        ):
+            messages.error(
+                request,
+                _(
+                    "Resolve pending profile moderation cases before restoring this account."
+                ),
+            )
+            return
+
+        if RegistrationProfile.objects.filter(user=user, activated=False).exists():
+            messages.error(
+                request,
+                _("Verify the user's registration before restoring this account."),
+            )
+            return
+
+        user.is_active = True
+        user.save(update_fields=["is_active"])
+        hidden_cases.update(public_identity_hidden=False, updated_at=timezone.now())
+        LogEntry.objects.create(
+            user=request.user,
+            content_type=ContentType.objects.get_for_model(User),
+            object_id=str(user.pk),
+            object_repr=user.get_username(),
+            action_flag=CHANGE,
+            change_message=_("Restored account and public identity. Reason: %(reason)s")
+            % {"reason": reason},
+        )
+        transaction.on_commit(lambda: dirty_profile_public_identity_for_user(user.pk))
+        messages.success(request, _("Account and public identity restored."))
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
