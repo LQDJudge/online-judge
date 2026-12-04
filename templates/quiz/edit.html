@@ -8,23 +8,24 @@
 {% block js_media %}
   <script src="{{ static('quiz.js') }}"></script>
   <script src="{{ static('jquery-ui.min.js') }}"></script>
+  {% if question_draft %}
+    <script type="application/json" id="quiz-question-draft">{{ question_draft|tojson }}</script>
+  {% endif %}
   <script>
     $(function () {
     // Track pending changes
       var pendingQuestionChanges = {
         added: [],      // [{questionId, title, type, points}, ...]
         removed: [],    // [assignmentId, ...]
-        updated: {},    // {assignmentId: {points, order}, ...}
-        order: []       // [assignmentId, ...] current order
+        updated: {}     // {assignmentId: {points}, ...}
       };
+      var initialQuestionOrder = getQuestionOrder().join(',');
 
-    // Initialize order from existing assignments
-      $('#assigned-questions-list .question-item').each(function () {
-        var assignmentId = $(this).data('assignment-id');
-        if (assignmentId) {
-          pendingQuestionChanges.order.push(assignmentId);
-        }
-      });
+      function getQuestionOrder() {
+        return $('#assigned-questions-list .question-item:not(.pending-remove)').map(function () {
+          return $(this).data('question-id');
+        }).get();
+      }
 
       var MAX_POINTS = 1000;
 
@@ -34,9 +35,9 @@
 
       function validatePointsInput(input) {
         var $input = $(input);
-        var val = parseInt($input.val());
+        var val = $input.val() === '' ? NaN : Number($input.val());
         var $warning = $input.next('.points-warning');
-        if (isNaN(val) || val < 0 || val > MAX_POINTS) {
+        if (!Number.isInteger(val) || val < 0 || val > MAX_POINTS) {
           if (!$warning.length) {
             $('<span class="points-warning red" style="margin-left: 0.5em; font-size: 0.85em;">' +
               '<i class="fa fa-exclamation-triangle"></i> {{ _("Max") }}: ' + MAX_POINTS +
@@ -53,7 +54,7 @@
 
       function validateAllPoints() {
         var valid = true;
-        $('.points-input').each(function () {
+        $('.question-item:not(.pending-remove) .points-input').each(function () {
           if (!validatePointsInput(this)) valid = false;
         });
         return valid;
@@ -77,15 +78,7 @@
         $('#assigned-questions-list').sortable({
           handle: '.drag-handle',
           items: '.question-item:not(.pending-remove)',
-          update: function (event, ui) {
-          // Update order tracking
-            pendingQuestionChanges.order = [];
-            $('#assigned-questions-list .question-item').each(function () {
-              var assignmentId = $(this).data('assignment-id');
-              if (assignmentId && !$(this).hasClass('pending-remove')) {
-                pendingQuestionChanges.order.push(assignmentId);
-              }
-            });
+          update: function () {
             updateQuestionNumbers();
             markUnsaved();
           }
@@ -95,8 +88,8 @@
     // Update points (track change, don't save immediately)
       $('.points-input').on('change input', function () {
         var assignmentId = $(this).data('assignment-id');
-        var points = parseInt($(this).val()) || 0;
-        validatePointsInput(this);
+        if (!validatePointsInput(this)) return;
+        var points = Number($(this).val());
 
         if (!pendingQuestionChanges.updated[assignmentId]) {
           pendingQuestionChanges.updated[assignmentId] = {};
@@ -121,10 +114,8 @@
           },
           processResults: function (data, params) {
         // Filter out already assigned and pending-add questions
-            var addedIds = pendingQuestionChanges.added.map(function (q) { return q.questionId; });
             var filteredResults = data.results.filter(function (item) {
-              return assignedQuestionIds.indexOf(item.id) === -1 &&
-              addedIds.indexOf(item.id) === -1;
+              return assignedQuestionIds.indexOf(Number(item.id)) === -1;
             });
             return {
               results: filteredResults,
@@ -143,8 +134,9 @@
 
   // Add question to DOM helper
       function addQuestionToDOM(id, title, type, points, typeCode) {
+        id = Number(id);
         pendingQuestionChanges.added.push({
-          questionId: id, title: title, type: type || '', points: points
+          questionId: id, points: points
         });
         assignedQuestionIds.push(id);
 
@@ -176,7 +168,9 @@
         var batchParsed = batchText ? parseBatchIds(batchText) : { ids: [], badTokens: [] };
         var batchIds = batchParsed.ids;
         var badTokens = batchParsed.badTokens;
-        var points = parseFloat($('#add-question-points').val()) || 1;
+        var $points = $('#add-question-points');
+        if (!validatePointsInput($points)) return;
+        var points = Number($points.val());
 
         $('#add-question-errors').hide();
         $('#add-question-success').hide();
@@ -201,9 +195,8 @@
         // If no batch IDs, add Select2 picks directly (no AJAX, skip dupes)
         if (batchIds.length === 0) {
           var addedCount = 0;
-          var addedIds = pendingQuestionChanges.added.map(function (q) { return q.questionId; });
           selectedData.forEach(function (item) {
-            if (assignedQuestionIds.indexOf(item.id) === -1 && addedIds.indexOf(item.id) === -1) {
+            if (assignedQuestionIds.indexOf(Number(item.id)) === -1) {
               addQuestionToDOM(item.id, item.text, item.type || '', points, item.type_code);
               addedCount++;
             }
@@ -238,18 +231,15 @@
 
             // Add everything, silently skip duplicates
             var addedCount = 0;
-            var addedIds = pendingQuestionChanges.added.map(function (q) { return q.questionId; });
             selectedData.forEach(function (item) {
-              if (assignedQuestionIds.indexOf(item.id) === -1 && addedIds.indexOf(item.id) === -1) {
+              if (assignedQuestionIds.indexOf(Number(item.id)) === -1) {
                 addQuestionToDOM(item.id, item.text, item.type || '', points, item.type_code);
-                addedIds.push(item.id);
                 addedCount++;
               }
             });
             data.valid.forEach(function (q) {
-              if (assignedQuestionIds.indexOf(q.id) === -1 && addedIds.indexOf(q.id) === -1) {
+              if (assignedQuestionIds.indexOf(q.id) === -1) {
                 addQuestionToDOM(q.id, q.title, q.type || '', points, q.type_code);
-                addedIds.push(q.id);
                 addedCount++;
               }
             });
@@ -299,8 +289,8 @@
   // Update points for pending-add questions
       $(document).on('change input', '.pending-points', function () {
         var questionId = $(this).data('question-id');
-        var points = parseInt($(this).val()) || 0;
-        validatePointsInput(this);
+        if (!validatePointsInput(this)) return;
+        var points = Number($(this).val());
 
         pendingQuestionChanges.added.forEach(function (q) {
           if (q.questionId == questionId) {
@@ -332,24 +322,21 @@
   // Remove existing question from quiz (mark as pending remove)
       $('.remove-question-btn').on('click', function () {
         if (!confirm('{{ _("Remove this question from the quiz?") }}')) return;
-
-        var assignmentId = $(this).data('assignment-id');
-        var $item = $(this).closest('.question-item');
-
-    // Mark as pending remove
-        pendingQuestionChanges.removed.push(assignmentId);
-
-    // Visual feedback
-        $item.addClass('pending-remove');
-        $(this).prop('disabled', true);
-
-    // Add undo button
-        var $undoBtn = $('<button type="button" class="btn btn-sm btn-warning undo-remove-btn" data-assignment-id="' + assignmentId + '" title="{{ _("Undo") }}"><i class="fa fa-undo"></i></button>');
-        $(this).after($undoBtn);
-
+        stageQuestionRemoval($(this));
         updateQuestionNumbers();
         markUnsaved();
       });
+
+      function stageQuestionRemoval($button) {
+        var assignmentId = $button.data('assignment-id');
+        var $item = $button.closest('.question-item');
+        pendingQuestionChanges.removed.push(assignmentId);
+        $item.addClass('pending-remove');
+        $item.find('.points-input').prop('disabled', true);
+        $button.prop('disabled', true);
+        var $undoBtn = $('<button type="button" class="btn btn-sm btn-warning undo-remove-btn" data-assignment-id="' + assignmentId + '" title="{{ _("Undo") }}"><i class="fa fa-undo"></i></button>');
+        $button.after($undoBtn);
+      }
 
   // Undo remove
       $(document).on('click', '.undo-remove-btn', function () {
@@ -362,17 +349,11 @@
 
     // Visual feedback
         $item.removeClass('pending-remove');
-        $item.find('.remove-question-btn').prop('disabled', false);
+        $item.find('.remove-question-btn, .points-input').prop('disabled', false);
         $(this).remove();
 
         updateQuestionNumbers();
 
-    // Check if still has changes
-        if (pendingQuestionChanges.added.length === 0 &&
-          pendingQuestionChanges.removed.length === 0 &&
-          Object.keys(pendingQuestionChanges.updated).length === 0) {
-            $('.unsaved-indicator').addClass('hidden');
-          }
       });
 
   // --- Batch Add by IDs ---
@@ -416,17 +397,59 @@
           return false;
         }
 
-    // Remove old hidden fields
-        $(this).find('.question-changes-field').remove();
-
-    // Add pending changes as hidden fields
-        $('<input>').attr({
-          type: 'hidden',
-          name: 'question_changes',
-          class: 'question-changes-field',
-          value: JSON.stringify(pendingQuestionChanges)
-        }).appendTo(this);
+        var questionOrder = getQuestionOrder();
+        if (questionOrder.join(',') !== initialQuestionOrder) {
+          pendingQuestionChanges.question_order = questionOrder;
+        } else {
+          delete pendingQuestionChanges.question_order;
+        }
+        $('#id_question_changes').val(JSON.stringify(pendingQuestionChanges));
       });
+
+      var draftNode = document.getElementById('quiz-question-draft');
+      if (draftNode) {
+        var draft = JSON.parse(draftNode.textContent);
+        draft.added.forEach(function (question) {
+          if (assignedQuestionIds.indexOf(question.questionId) === -1) {
+            addQuestionToDOM(question.questionId, question.title, question.type, question.points, question.type_code);
+          }
+        });
+        var $list = $('#assigned-questions-list');
+        var $items = $list.children('.question-item');
+        var itemsByQuestion = new Map();
+        var itemsByAssignment = new Map();
+        $items.each(function () {
+          var $item = $(this);
+          itemsByQuestion.set($item.data('question-id'), $item);
+          itemsByAssignment.set($item.data('assignment-id'), $item);
+        });
+        $.each(draft.updated, function (id, update) {
+          var $item = itemsByAssignment.get(Number(id));
+          if ($item) $item.find('.points-input').val(update.points).trigger('change');
+        });
+        draft.removed.forEach(function (id) {
+          var $item = itemsByAssignment.get(id);
+          if ($item) stageQuestionRemoval($item.find('.remove-question-btn'));
+        });
+        var order = draft.question_order || draft.order.map(function (id) {
+          var $item = itemsByAssignment.get(id);
+          return $item && $item.data('question-id');
+        });
+        var reordered = new Set();
+        order.forEach(function (id) {
+          var $item = itemsByQuestion.get(id);
+          if ($item) {
+            $list.append($item);
+            reordered.add(id);
+          }
+        });
+        $items.each(function () {
+          if (!reordered.has($(this).data('question-id'))) $list.append(this);
+        });
+        $('#no-questions-msg').toggle(!$list.children('.question-item:not(.pending-remove)').length);
+        updateQuestionNumbers();
+        markUnsaved();
+      }
 
     });
 
@@ -453,13 +476,6 @@
     <div id="control-panel" class="blog-sidebox sidebox no-dot-blog-sidebox">
       <h3><i class="fa fa-cog"></i>{{ _('Controls') }}</h3>
       <ul id="control-list" class="sidebox-content" style="margin: 0;">
-        {% if request.user.is_authenticated %}
-          <div class="link-row">
-            <a href="{{ url('question_bank_create') }}">
-              <i class="fa fa-plus"></i>{{ _('Create Question') }}
-            </a>
-          </div>
-        {% endif %}
         <div class="link-row">
           <form method="post" action="{{ url('quiz_regrade', object.code) }}" style="display: inline;"
                 id="regrade-quiz-form">
@@ -532,10 +548,11 @@
         </div>
 
         <p class="text-muted"><i class="fa fa-info-circle"></i> {{ _('Drag to reorder questions') }}</p>
+        {{ form.question_changes.errors }}
 
         <div id="assigned-questions-list">
           {% for assignment in assigned_questions %}
-            <div class="question-item" data-assignment-id="{{ assignment.id }}">
+            <div class="question-item" data-assignment-id="{{ assignment.id }}" data-question-id="{{ assignment.question_id }}">
               <span class="drag-handle" title="{{ _('Drag to reorder') }}"><i class="fa fa-bars"></i></span>
               <div class="question-info">
                 <span class="question-order">{{ loop.index }}.</span>
@@ -599,9 +616,6 @@
               <p class="text-muted" style="margin-top: 0.5em;">{{ _('Please fix the issues above and try again.') }}</p>
             </div>
           </div>
-          <p class="text-muted" style="margin-top: 0.5em;">
-            <a href="{{ url('question_bank_create') }}">{{ _('Create new question') }}</a>
-          </p>
         </div>
       </div>
 

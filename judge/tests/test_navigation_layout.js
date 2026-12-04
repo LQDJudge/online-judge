@@ -90,3 +90,41 @@ test('full navigation keeps its normal browser-loading path', () => {
     assert.equal(ui.window.location.href, '/course/test/edit/lessons');
     assert.deepEqual(ui.phases, []);
 });
+
+test('contest status tab navigation refreshes the filter form with the results', () => {
+    const contestTab = {};
+    const ordinaryTab = {};
+    const destinations = [];
+    const handlers = new Map();
+    const selectorMatches = {
+        '.contest-status-tabs li a': [contestTab],
+        '.tabs li a': [contestTab, ordinaryTab],
+    };
+    function $(target) {
+        if (typeof target === 'string') {
+            return {each(callback) {
+                for (const element of selectorMatches[target] || []) callback.call(element);
+            }};
+        }
+        return {
+            attr: () => '?tab=past',
+            data(key, value) {
+                if (arguments.length === 2) target[key] = value;
+                return target[key];
+            },
+            is: selector => (selectorMatches[selector] || []).includes(target),
+            on(event, handler) { handlers.set(target, handler); },
+        };
+    }
+    $.each = (entries, callback) => {
+        for (const [selector, target] of Object.entries(entries)) callback(selector, target);
+    };
+    const context = {$, navigateTo: (href, target) => destinations.push(target)};
+    vm.runInNewContext(source.slice(source.indexOf('function isEligibleLinkToRegister('),
+        source.indexOf('function onWindowReady(')), context);
+    context.registerNavigation();
+    for (const element of [contestTab, ordinaryTab]) {
+        handlers.get(element).call(element, {preventDefault() {}});
+    }
+    assert.deepEqual(destinations, ['.middle-right-content', '.middle-content']);
+});

@@ -1,19 +1,5 @@
 @use "vars" as *;
 
-// Keep filters within reach instead of below a long table on mobile.
-@media (max-width: 799px) {
-    .review-list-layout.middle-right-content {
-        display: flex;
-        flex-direction: column;
-
-        > .right-sidebar {
-            order: -1;
-            padding-left: 0;
-            margin-bottom: 1em;
-        }
-    }
-}
-
 // Styles for /problems/review/ and /contests/review/.
 // Both list templates wrap their root in `.review-list-page` so these rules
 // don't leak into other tables. Colors come from the semantic tokens in
@@ -213,5 +199,137 @@
 
     .select2-container {
         width: 100% !important;
+    }
+}
+
+// Give review tables the full content column beside the navigation.
+.review-list-layout > .middle-content {
+    flex: 1;
+    min-width: 0;
+    max-width: none;
+    margin-right: 0 !important;
+}
+
+.table-top-filters > .sidebox-content {
+    padding: $space-comfy;
+}
+
+.table-top-filters #filter-form {
+    $field-height: 40px;
+    margin: 0;
+
+    .table-top-filter-bar {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 14rem)) repeat(var(--table-top-action-count, 2), auto);
+        align-items: end;
+        gap: $space-sm;
+    }
+
+    .filter-form-group {
+        margin: 0;
+        min-width: 0;
+    }
+
+    .table-top-filter-search {
+        position: relative;
+        min-width: 0;
+
+        > i {
+            position: absolute;
+            top: 50%;
+            left: $space-md;
+            transform: translateY(-50%);
+            color: $text-muted;
+        }
+    }
+
+    .table-top-filter-search input {
+        box-sizing: border-box;
+        width: 100%;
+        height: $field-height;
+        min-height: $field-height;
+        padding-left: 36px;
+        margin: 0;
+        text-align: left;
+
+        &::placeholder {
+            color: $text-muted;
+            text-align: left;
+        }
+    }
+
+    select:not(.select2-hidden-accessible) {
+        width: 100%;
+    }
+
+    .table-top-filter-bar .select2-container--default {
+        display: block;
+    }
+
+    .select2-container--default .select2-selection--single {
+        box-sizing: border-box;
+        height: $field-height;
+        min-height: $field-height;
+
+        .select2-selection__rendered,
+        .select2-selection__arrow {
+            height: calc($field-height - 2px);
+        }
+
+        .select2-selection__rendered {
+            line-height: calc($field-height - 2px);
+        }
+    }
+
+    .table-top-filter-bar > .action-btn {
+        box-sizing: border-box;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: $space-compact;
+        min-width: 0;
+        min-height: $field-height;
+        margin: 0;
+        padding: 0 $space-md;
+        border-radius: $radius-xl;
+        box-shadow: none;
+        font-size: 0.94em;
+        line-height: 1.2;
+
+        &[hidden] {
+            display: none;
+        }
+    }
+
+    .table-top-filter-count {
+        padding: 0 $space-xs;
+        border: 1px solid currentColor;
+        border-radius: $radius-pill;
+        font-size: 0.85em;
+    }
+
+    #table-top-extra-filters {
+        max-width: 30rem;
+        margin-top: $space-md;
+    }
+
+    @media (max-width: 1100px) {
+        .table-top-filter-bar {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) repeat(var(--table-top-action-count, 2), auto);
+        }
+
+        .table-top-filter-search {
+            grid-column: 1 / -1;
+        }
+    }
+
+    @media (max-width: 620px) {
+        .table-top-filter-bar {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+
+            > .action-btn {
+                white-space: normal;
+            }
+        }
     }
 }

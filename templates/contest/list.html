@@ -13,18 +13,25 @@
 {% block js_media %}
   <script type="text/javascript">
     $(document).ready(function () {
-      $('#active-url').attr('href', changeTabParameter('active'));
-      $('#current-url').attr('href', changeTabParameter('current'));
-      $('#future-url').attr('href', changeTabParameter('future'));
-      $('#past-url').attr('href', changeTabParameter('past'));
       registerNavigation();
 
       var $form = $('form#filter-form');
 
-      $form.on('submit', function(e) {
-        e.preventDefault();
-        submitFormWithParams($form, "GET");
-      });
+      {% if page_type == 'list' or contest_list_path %}
+        var $group = $('#search-org');
+        var $hideGroups = $('#hide_organization_contests');
+        $group.on('change', function () {
+          if (($(this).val() || []).length) $hideGroups.prop('checked', false);
+        });
+        $hideGroups.on('change', function () {
+          if (this.checked) $group.val(null).trigger('change');
+        });
+      {% else %}
+        $form.on('submit', function(e) {
+          e.preventDefault();
+          submitFormWithParams($form, "GET");
+        });
+      {% endif %}
 
       $('.contest-filter-toggle').on('click', function() {
         var $filterBox = $('.contest-list-filter');
@@ -85,7 +92,9 @@
 {% block middle_content %}
   {% include "contest/status-tabs.html" %}
 
-  {% if request.user.is_authenticated and current_tab == 'active' %}
+  {% if has_contest_filters and not contests %}
+    {{ contest_empty(_('No contests match your filters.'), now) }}
+  {% elif request.user.is_authenticated and current_tab == 'active' %}
     {% if contests %}
       {% for participation in contests %}
         {% with contest=participation.contest %}
@@ -108,9 +117,7 @@
     {% else %}
       {{ contest_empty(_('There is no active contest at this time.'), now) }}
     {% endif %}
-  {% endif %}
-
-  {% if current_tab == 'current' %}
+  {% elif current_tab == 'current' %}
     {% if contests %}
       {% for contest in contests %}
         {{ standard_contest_card(
@@ -130,9 +137,7 @@
     {% else %}
       {{ contest_empty(_('There is no ongoing contest at this time.'), now) }}
     {% endif %}
-  {% endif %}
-
-  {% if current_tab == 'future' %}
+  {% elif current_tab == 'future' %}
     {% if contests %}
       {% for contest in contests %}
         {{ standard_contest_card(
@@ -152,9 +157,7 @@
     {% else %}
       {{ contest_empty(_('There is no scheduled contest at this time.'), now) }}
     {% endif %}
-  {% endif %}
-
-  {% if current_tab == 'past' %}
+  {% elif current_tab == 'past' %}
     {% if contests %}
       {% for contest in contests %}
         {{ standard_contest_card(

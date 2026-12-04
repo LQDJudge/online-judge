@@ -1,0 +1,12 @@
+<div class="left-sidebar">
+  {{ make_tab_item('home', 'fa fa-home', course.get_absolute_url() + preview_suffix, _('Home')) }}
+  {% set lessons = sidebar_lessons if lesson.is_visible else (sidebar_lessons + [lesson])|sort(attribute='order') %}
+  {% for sidebar_lesson in lessons %}
+    {% set is_current = sidebar_lesson.id == lesson.id %}
+    <a class="left-sidebar-item {{ 'active' if is_current }}"
+       href="{{ url('course_lesson_detail', course.slug, sidebar_lesson.id) }}{{ preview_suffix }}"{% if is_current %} aria-current="{{ lesson_nav_current|default('page') }}"{% endif %}>
+      <span class="sidebar-icon"><i class="fa fa-book"></i></span>
+      <span class="sidebar-text">{{ sidebar_lesson.title }}</span>
+    </a>
+  {% endfor %}
+</div>

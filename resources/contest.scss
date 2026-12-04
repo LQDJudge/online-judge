@@ -684,12 +684,22 @@
         margin-top: $space-lg;
         padding-top: $space-md;
         border-top: 1px solid $border-light;
+        align-items: center;
+        flex-wrap: wrap;
+    }
 
-        .action-btn {
-            min-width: 72px;
-            margin-left: auto;
-            justify-content: center;
-        }
+    #filter-form .form-submit-group > .action-btn {
+        display: inline-flex;
+        flex: 0 0 auto;
+        justify-content: center;
+        gap: $space-xs;
+        min-width: 72px;
+        min-height: 40px;
+        margin: 0;
+        padding: $space-xs $space-md;
+        font-size: 0.9rem;
+        line-height: 1.2;
+        white-space: nowrap;
     }
 }
 
@@ -704,17 +714,24 @@
 
 .contest-checkbox-row {
     display: flex;
-    margin-bottom: $space-md;
-    align-items: flex-start;
+    align-items: center;
     gap: $space-sm;
+    min-height: 30px;
     color: $text-secondary;
-    font-size: 0.88rem;
+    font-size: 0.9rem;
     line-height: 1.4;
     cursor: pointer;
 
-    input {
+    + .contest-checkbox-row {
+        margin-top: $space-xs;
+    }
+
+    #filter-form & input[type="checkbox"] {
         flex: 0 0 auto;
-        margin-top: 0.18rem;
+        width: 0.85rem;
+        height: 0.85rem;
+        margin: 0;
+        cursor: pointer;
     }
 }
 
@@ -932,93 +949,149 @@
     }
 }
 
+.middle-right-content.wrapper.contest-calendar-layout {
+    background: transparent;
+}
+
+.contest-calendar-panel {
+    .contest-calendar-toolbar {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) minmax(0, 1fr);
+        align-items: center;
+        gap: $space-sm;
+        margin-bottom: $space-lg;
+
+        > :last-child {
+            text-align: right;
+        }
+
+        .action-btn {
+            margin: 0;
+        }
+    }
+
+    .contest-calendar-month {
+        text-align: center;
+
+        h1 {
+            margin: 0;
+            color: $text-primary;
+            font-size: clamp(1.1rem, 2.5vw, 1.6rem);
+            line-height: 1.3;
+        }
+
+        a {
+            display: inline-block;
+            margin-top: $space-xs;
+        }
+    }
+
+    .contest-calendar-empty {
+        margin: 0 0 $space-md;
+        color: $text-secondary;
+        text-align: center;
+    }
+
+    .contest-calendar-grid {
+        overflow-x: auto;
+        border: 1px solid $border-light;
+        border-radius: $radius-lg;
+    }
+}
+
 #contest-calendar {
-    border-collapse: collapse;
     width: 100%;
+    min-width: 44rem;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+    color: $text-primary;
+    background: $surface-primary;
+
+    th, td {
+        padding: $space-sm;
+        border-inline-end: 1px solid $border-light;
+        border-bottom: 1px solid $border-light;
+
+        &:last-child {
+            border-inline-end: 0;
+        }
+    }
 
     th {
-        border-bottom: 1px solid $border_gray;
-
-        &.sun {
-            border-left: 1px solid $border_gray;
-        }
-
-        &.sun, &.mon, &.tue, &.wed, &.thu, &.fri, &.sat {
-            font-size: 0.95em;
-            border-right: 1px solid $border_gray;
-            background: $background_light_gray;
-        }
+        background: $background_light_gray;
+        text-align: center;
+        font-weight: 600;
     }
 
     td {
-        height: 110px;
-        width: 170px;
-        color: #000;
+        height: 5rem;
         vertical-align: top;
-        text-align: right;
-        font-size: 0.75em;
-        border-right: 1px solid $border_gray;
-        border-bottom: 1px solid $border_gray;
-        transition-duration: 0.2s;
+    }
 
-        .num {
-            font-size: 1.1em;
-            font-weight: bold;
-            display: block;
-            border-bottom: 1px dashed $border_gray;
-            padding-right: 0.2em;
-            margin-bottom: 0.4em;
-        }
+    tbody tr:last-child td {
+        border-bottom: 0;
+    }
 
-        ul {
-            text-decoration: none;
-            text-align: left;
-            padding: 0;
-            margin: 0;
-
-            li {
-                margin-left: 17px;
-                margin-bottom: 0.2em;
-
-                i.fa {
-                    color: orange;
-                }
-
-                a {
-                    text-decoration: none;
-                    color: #222;
-
-                    &:hover {
-                        text-decoration: underline;
-                    }
-                }
-            }
-        }
-
-        &:hover {
-            background: rgba(0, 0, 255, 0.3);
-            color: white;
-
-            .num {
-                font-weight: bold;
-            }
-
-            ul li a {
-                font-weight: normal;
-            }
-        }
+    .contest-calendar-day {
+        display: inline-grid;
+        place-items: center;
+        min-width: 1.6rem;
+        min-height: 1.6rem;
+        font-size: 0.9rem;
+        font-weight: 600;
     }
 
     .noday {
-        background: #f1f1f1;
+        background: $background_light_gray;
+
+        .contest-calendar-day {
+            color: $text-muted;
+        }
     }
 
     .today {
-        background: rgba(255, 255, 100, 0.5);
+        background: $color-soft-accent-bg;
+
+        .contest-calendar-day {
+            border-radius: $radius-pill;
+            background: $theme_color;
+            color: $text-on-primary;
+        }
     }
 
-    tr td:first-child {
-        border-left: 1px solid #aaa;
+    .contest-calendar-events {
+        display: grid;
+        gap: $space-xs;
+        margin: $space-xs 0 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    .contest-calendar-event {
+        display: grid;
+        gap: $space-nano;
+        padding: $space-xs $space-compact;
+        border-radius: $radius-sm;
+        background: $background_light_gray;
+        color: $link_color;
+        font-size: 0.85rem;
+        line-height: 1.35;
+        overflow-wrap: anywhere;
+
+        &:hover, &:focus-visible {
+            background: $color-soft-accent-bg;
+            color: $link_hover_color;
+        }
+    }
+
+    .contest-calendar-event-time {
+        display: flex;
+        align-items: center;
+        gap: $space-xs;
+        color: $text-secondary;
+        font-size: 0.75rem;
+        font-variant-numeric: tabular-nums;
     }
 }
 
@@ -1273,10 +1346,18 @@
         }
     }
 
-    // Sticky column variables - use rem (not em) for consistent sizing across elements with different font-sizes
-    $rank-col-width: 2.5rem;
+    --ranking-first-column-width: 2.5rem;
     $username-col-width: 12rem;
     $points-col-width: 4.5rem;
+
+    &.contest-participation-page {
+        --ranking-first-column-width: 5rem;
+
+        #users-table tbody td.rank-td {
+            max-width: var(--ranking-first-column-width);
+            overflow-wrap: anywhere;
+        }
+    }
 
     // Sticky columns - rank, username, points stay fixed while scrolling horizontally
     // Header sticky columns (use #users-table for higher specificity)
@@ -1284,13 +1365,13 @@
         position: sticky;
         left: 0;
         z-index: 12;
-        min-width: $rank-col-width;
-        max-width: $rank-col-width;
+        min-width: var(--ranking-first-column-width);
+        max-width: var(--ranking-first-column-width);
     }
 
     #users-table thead th.username {
         position: sticky;
-        left: $rank-col-width;
+        left: var(--ranking-first-column-width);
         z-index: 12;
         min-width: $username-col-width;
         max-width: $username-col-width;
@@ -1300,7 +1381,7 @@
 
     #users-table thead th.points:not(.problem-score-col) {
         position: sticky;
-        left: calc(#{$rank-col-width} + #{$username-col-width});
+        left: calc(var(--ranking-first-column-width) + #{$username-col-width});
         z-index: 12;
         min-width: $points-col-width;
     }
@@ -1311,12 +1392,12 @@
         left: 0;
         z-index: 2;
         background: inherit;
-        min-width: $rank-col-width;
+        min-width: var(--ranking-first-column-width);
     }
 
     #users-table tbody td.user-name {
         position: sticky;
-        left: $rank-col-width;
+        left: var(--ranking-first-column-width);
         z-index: 2;
         background: inherit;
         min-width: $username-col-width;
@@ -1325,7 +1406,7 @@
 
     #users-table tbody td.user-points {
         position: sticky;
-        left: calc(#{$rank-col-width} + #{$username-col-width});
+        left: calc(var(--ranking-first-column-width) + #{$username-col-width});
         z-index: 2;
         background: inherit;
         min-width: $points-col-width;
@@ -1333,7 +1414,7 @@
 
     // Column styling
     .rank {
-        min-width: $rank-col-width;
+        min-width: var(--ranking-first-column-width);
         font-weight: 600;
         text-align: center;
         font-size: 0.85rem;
@@ -1655,17 +1736,14 @@
         }
 
         // Mobile-optimized sticky columns - only rank and username are sticky
-        $mobile-rank-col-width: 1.8rem;
+        --ranking-first-column-width: 1.8rem;
         $mobile-username-col-width: 8rem;
 
-        // Header sticky columns on mobile
-        #users-table thead th.rank {
-            min-width: $mobile-rank-col-width;
-            max-width: $mobile-rank-col-width;
+        &.contest-participation-page {
+            --ranking-first-column-width: 4rem;
         }
 
         #users-table thead th.username {
-            left: $mobile-rank-col-width;
             min-width: $mobile-username-col-width;
             max-width: $mobile-username-col-width;
         }
@@ -1678,12 +1756,10 @@
 
         // Body sticky columns on mobile
         #users-table tbody td.rank-td {
-            min-width: $mobile-rank-col-width;
             font-size: 0.75rem;
         }
 
         #users-table tbody td.user-name {
-            left: $mobile-rank-col-width;
             min-width: $mobile-username-col-width;
             max-width: $mobile-username-col-width;
             overflow: hidden;

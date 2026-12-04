@@ -1,31 +1,18 @@
-{% extends "three-column-content.html" %}
-
-{% block page_container_class %}{{ super() }} soft-listing-page{% endblock %}
-{% set middle_right_class = "course-list-layout" %}
-
-
+{% extends "course/list.html" %}
 
 {% block left_sidebar %}
   {% include "organization/org-left-sidebar.html" %}
 {% endblock %}
 
-{% block right_sidebar %}{% endblock %}
-
-{% block middle_content %}
-  <div class="course-list-page">
-    {% include "organization/courses_left_sidebar.html" %}
-    {% if can_create_course %}
-      <p class="course-create-link"><a href="{{ url('course_add') }}?organization={{ organization.id }}"><i class="fa fa-plus" aria-hidden="true"></i> {{ _('Create Course') }}</a></p>
-    {% endif %}
-    {% include "course/search-form.html" %}
-    <div class="course-results-summary" role="status">{% trans count=paginator.count %}{{ count }} course found{% pluralize %}{{ count }} courses found{% endtrans %}</div>
-    {% if courses %}{% include "course/cards.html" %}
-    {% else %}
-      <div class="no-courses">
-        <h3>{{ _('No courses match your filters') }}</h3>
-        <p>{{ _('Try a different search or clear the filters.') }}</p>
-      </div>
-    {% endif %}
-    {% if page_obj and page_obj.paginator.num_pages > 1 %}{% include "list-pages.html" %}{% endif %}
-  </div>
+{% block course_directory_navigation %}
+  <nav class="tabs tabs-no-flex page-tabs course-directory-tabs" aria-label="{{ _('Courses') }}">
+    <ul>
+      <li class="{{ 'active' if current_tab == 'my' }}">
+        <a href="{{ course_tab_links.my }}"{% if current_tab == 'my' %} aria-current="page"{% endif %}>{{ _('My Courses') }}</a>
+      </li>
+      <li class="{{ 'active' if current_tab == 'joinable' }}">
+        <a href="{{ course_tab_links.joinable }}"{% if current_tab == 'joinable' %} aria-current="page"{% endif %}>{{ _('Join Courses') }}</a>
+      </li>
+    </ul>
+  </nav>
 {% endblock %}

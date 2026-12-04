@@ -1,4 +1,5 @@
 @use "vars" as *;
+@use "widgets/select2_filter";
 
 .problem-editor-readonly,
 .problem-data-form > fieldset {
@@ -1072,7 +1073,7 @@ input[name*="generator_args"] {
     }
 }
 
-@media (max-width: 600px) {
+@mixin problem-table-cards {
     #problem-table {
         display: block;
         border: 0;
@@ -1169,6 +1170,10 @@ input[name*="generator_args"] {
             display: none !important;
         }
     }
+}
+
+@media (max-width: 600px) {
+    @include problem-table-cards;
 }
 
 @media (min-width: 800px) {
@@ -2899,6 +2904,395 @@ body:not(.problem-raw) {
         .review-decision-actions {
             display: flex;
             gap: 0.75em;
+        }
+    }
+}
+
+// The main problem table needs horizontal space; its feed keeps the sidebar.
+.problem-list-page {
+    // Reserve predictable space for metadata; the title takes the remainder.
+    // Without Types, share its space between the title and problem code.
+    @media (min-width: 1000px) {
+        #problem-table {
+            table-layout: fixed;
+            width: 100%;
+
+            .column-status { width: 2.25rem; }
+            .column-editorial { width: 2.75rem; }
+            .column-code { width: 13%; }
+            .without-types .column-code { width: 23%; }
+            .column-category { width: 14%; }
+            .column-types { width: 18%; }
+            .column-points { width: 4.4rem; }
+            .column-rate, .column-users { width: 4rem; }
+
+            th, td {
+                min-width: 0;
+                padding-left: $space-sm;
+                padding-right: $space-sm;
+                overflow-wrap: anywhere;
+                word-break: normal;
+            }
+
+            th {
+                white-space: normal;
+
+                a {
+                    padding: $space-xs 0;
+                }
+            }
+
+            th.points, th.ac-rate, th.users {
+                white-space: nowrap;
+            }
+
+            td.problem, td.pp {
+                width: auto;
+            }
+
+            td.pcode {
+                text-align: left;
+            }
+
+            td.users, td.ac-rate, td.p {
+                text-align: center;
+                white-space: normal;
+            }
+        }
+    }
+
+    @media (max-width: 999px) {
+        @include problem-table-cards;
+
+        #problem-table {
+            colgroup {
+                display: none;
+            }
+
+            td.pcode {
+                text-align: left;
+            }
+
+            td.types {
+                display: block !important;
+
+                &::before {
+                    display: block;
+                }
+            }
+        }
+    }
+
+    .problem-layout {
+        display: block !important;
+    }
+
+    .middle-content {
+        display: block !important;
+        width: 100%;
+        max-width: none;
+        margin-right: 0 !important;
+    }
+
+    .problem-list-filters > .sidebox-content {
+        padding: $space-comfy;
+    }
+
+    .problem-list-filter-form {
+        margin: 0;
+    }
+
+    .problem-list-search-bar {
+        display: grid;
+        grid-template-columns: minmax(140px, 1fr) repeat(3, auto);
+        gap: $space-sm;
+        align-items: center;
+
+        .action-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: $space-compact;
+            min-width: 0;
+            min-height: 40px;
+            padding: 0 $space-md;
+            border-radius: $radius-xl;
+            box-shadow: none;
+            font-size: 0.94em;
+            line-height: 1.2;
+        }
+    }
+
+    .problem-list-search {
+        display: block;
+        position: relative;
+        min-width: 0;
+
+        > i {
+            position: absolute;
+            top: $space-comfy;
+            left: $space-md;
+            color: $text-muted;
+        }
+
+        #search {
+            width: 100%;
+            height: 40px;
+            min-height: 40px;
+            box-sizing: border-box;
+            padding-left: 36px;
+            margin: 0;
+            text-align: left;
+            font-size: 1em;
+
+            &::placeholder {
+                color: $text-muted;
+                text-align: left;
+            }
+        }
+    }
+
+    .problem-filter-count {
+        padding: 0 $space-xs;
+        border: 1px solid currentColor;
+        border-radius: $radius-pill;
+        font-size: 0.85em;
+    }
+
+    .problem-list-filter-summary {
+        margin-top: $space-sm;
+        font-size: 0.9em;
+    }
+
+    #problem-list-filter-fields {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: $space-lg $space-spacious;
+        margin-top: $space-lg;
+
+        &[hidden] {
+            display: none;
+        }
+
+        .filter-form-group {
+            min-width: 0;
+            margin: 0;
+
+            > label, .form-label {
+                display: block;
+                margin-bottom: $space-xs;
+                color: $text-secondary;
+                font-size: 0.9rem;
+                font-weight: 600;
+                font-style: normal;
+            }
+        }
+
+        select:not(.select2-hidden-accessible), .select2-container {
+            width: 100% !important;
+            min-width: 0;
+        }
+
+        @include select2_filter.multiple-selection;
+
+        .problem-filter-checkboxes {
+            display: flex;
+            flex-wrap: wrap;
+            grid-column: 1 / -1;
+            gap: $space-md $space-spacious;
+
+            > div {
+                display: flex;
+                align-items: center;
+                gap: $space-sm;
+            }
+
+            input[type="checkbox"] {
+                flex: 0 0 auto;
+                width: 0.85rem;
+                height: 0.85rem;
+                margin: 0;
+                cursor: pointer;
+            }
+
+            label {
+                color: $text-secondary;
+                font-size: 0.9rem;
+                font-weight: 400;
+                line-height: 1.4;
+                cursor: pointer;
+            }
+        }
+    }
+
+    .problem-list-recent {
+        margin-bottom: $space-lg;
+
+        > summary {
+            cursor: pointer;
+            padding: $space-sm 0;
+        }
+
+        .sidebox {
+            margin-bottom: 0;
+
+            > h3 {
+                display: none;
+            }
+        }
+    }
+
+    @media (max-width: 1100px) {
+        #problem-list-filter-fields {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @media (max-width: 799px) {
+        .problem-list-search-bar {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+
+            .problem-list-search {
+                grid-column: 1 / -1;
+            }
+
+            .action-btn {
+                padding: $space-sm;
+                white-space: normal;
+            }
+        }
+    }
+
+    @media (max-width: 500px) {
+        #problem-list-filter-fields {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+}
+
+// Feed keeps its focused reading column and a visible desktop filter sidebar.
+.problem-feed-page {
+    .problem-feed-heading {
+        display: flex;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: $space-sm $space-md;
+        margin-bottom: $space-sm;
+
+        .problem-feed-name {
+            display: block;
+            flex: 1 1 12em;
+            min-width: 0;
+            margin: 0;
+            overflow-wrap: anywhere;
+        }
+    }
+
+    .problem-feed-editorial {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: $space-xs;
+        padding: $space-xs $space-sm;
+        border: 1px solid $border-light;
+        border-radius: $radius-md;
+        color: $link_color;
+        font-size: 0.85rem;
+        line-height: 1.4;
+        text-decoration: none;
+
+        &:hover, &:focus-visible {
+            color: $link_hover_color;
+            border-color: $link_hover_color;
+        }
+    }
+
+    .problem-feed-filters #filter-form {
+        margin: 0;
+
+        #search {
+            width: 100%;
+            min-height: 40px;
+            margin: 0;
+            text-align: left;
+            font-size: 0.9rem;
+
+            &::placeholder {
+                text-align: left;
+            }
+        }
+
+        .problem-filter-checkboxes {
+            display: flex;
+            flex-direction: column;
+            gap: $space-xs;
+            margin-top: $space-md;
+
+            > div {
+                display: flex;
+                align-items: center;
+                gap: $space-sm;
+                min-height: 30px;
+            }
+
+            input[type="checkbox"] {
+                flex: 0 0 auto;
+                width: 0.85rem;
+                height: 0.85rem;
+                margin: 0;
+                cursor: pointer;
+            }
+
+            label {
+                color: $text-secondary;
+                font-size: 0.9rem;
+                font-weight: 400;
+                line-height: 1.4;
+                cursor: pointer;
+            }
+        }
+
+        .filter-form-group {
+            margin-top: $space-md;
+            min-width: 0;
+
+            > label, .form-label {
+                display: block;
+                margin: 0 0 $space-xs;
+                color: $text-secondary;
+                font-size: 0.9rem;
+                font-weight: 600;
+                font-style: normal;
+            }
+        }
+
+        select:not(.select2-hidden-accessible), .select2-container {
+            width: 100% !important;
+            min-width: 0;
+        }
+
+        @include select2_filter.multiple-selection;
+
+        .form-submit-group {
+            display: flex;
+            flex-wrap: wrap;
+            gap: $space-sm;
+            margin-top: $space-lg;
+            padding-top: $space-md;
+
+            .action-btn {
+                display: inline-flex;
+                flex: 1 1 auto;
+                align-items: center;
+                justify-content: center;
+                gap: $space-xs;
+                min-width: 0;
+                min-height: 36px;
+                padding: $space-sm;
+                font-size: 0.85rem;
+                line-height: 1.2;
+                box-shadow: none;
+            }
         }
     }
 }

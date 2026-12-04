@@ -349,15 +349,20 @@
 {% block middle_content %}
   <center><h2>{{content_title}}</h2></center>
 
-  <div class="tabs edit-lessons-tabs">
-    <ul>
-      <li class="{{'active' if tab != 'prerequisites'}}">
-        <a href="{{url('edit_course_lessons', course.slug)}}">{{ _('LESSONS') }}</a>
-      </li>
-      <li class="{{'active' if tab == 'prerequisites'}}">
-        <a href="{{url('edit_course_lessons', course.slug)}}?tab=prerequisites">{{ _('PREREQUISITES') }}</a>
-      </li>
-    </ul>
+  <div class="course-management-header">
+    <nav class="tabs tabs-no-flex page-tabs" aria-label="{{ _('Lessons') }}">
+      <ul>
+        <li class="{{ 'active' if tab != 'prerequisites' }}">
+          <a href="{{ url('edit_course_lessons', course.slug) }}"{% if tab != 'prerequisites' %} aria-current="page"{% endif %}>{{ _('Lessons') }}</a>
+        </li>
+        <li class="{{ 'active' if tab == 'prerequisites' }}">
+          <a href="{{ url('edit_course_lessons', course.slug) }}?tab=prerequisites"{% if tab == 'prerequisites' %} aria-current="page"{% endif %}>{{ _('Prerequisites') }}</a>
+        </li>
+      </ul>
+    </nav>
+    {% if tab != 'prerequisites' %}
+      <a href="{{ url('course_lesson_create', course.slug) }}" class="action-btn small"><i class="fa fa-plus" aria-hidden="true"></i> {{ _('Add') }}</a>
+    {% endif %}
   </div>
 
   {% if tab == 'prerequisites' %}
@@ -494,9 +499,6 @@
     {# Lessons Tab #}
     <div class="edit-lessons-page order-tab">
       {% csrf_token %}
-      <div class="add-button-container" style="margin-bottom: 1em;">
-        <a href="{{ url('course_lesson_create', course.slug) }}" class="action-btn background-green large">{{ _('Add') }}</a>
-      </div>
       {% if lessons %}
         <ul id="sortable-lessons" class="sortable-list">
           {% for lesson in lessons %}

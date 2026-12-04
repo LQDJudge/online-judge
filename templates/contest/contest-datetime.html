@@ -1,5 +1,5 @@
 <div id="banner" class="contest-banner">
-  <h2 class="contest-title"><a href="{{ url('contest_view', contest.key) }}">{{ contest.name }}</a></h2>
+  <h2 class="contest-title"><a href="{{ url('contest_view', contest.key) }}">{{ contest.name }}</a>{% if page_type == 'final_ranking' %} — {{ _('Final rankings') }}{% endif %}</h2>
   <div class="contest-status">
     {%- if contest.is_in_contest(request.user) and not request.participation.live -%}
       {% if request.participation.spectate %}

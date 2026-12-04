@@ -1,65 +1,63 @@
 <script>
   $(function () {
-    $('#search-handle').replaceWith($('<select>').attr({
-      id: 'search-handle',
-      name: 'handle'
-    }));
-    var in_user_redirect = false;
-    $('#search-handle').select2({
-      placeholder: '{{ _('Search by handle...') }}',
-      ajax: {
-        url: '{{ url('user_search_select2_ajax') }}',
-        delay: 250,
-        cache: true,
-      },
-      minimumInputLength: 1,
-      escapeMarkup: function (markup) {
-        return markup;
-      },
-      templateResult: function (data, container) {
-        return $('<span>')
-          .append($('<img>', {
-            'class': 'user-search-image', src: data.gravatar_url,
-            width: 24, height: 24
-          }))
-          .append($('<span>', {'class': data.display_rank + ' user-search-name'}).text(data.text))
-          .append($('<a>', {href: '/user/' + data.text, 'class': 'user-redirect'})
-              .append($('<i>', {'class': 'fa fa-mail-forward'}))
-              .mouseover(function () {
-                in_user_redirect = true;
-              }).mouseout(function () {
-                in_user_redirect = false;
-              }));
-      },
-      templateSelection: function (data) {
-        return data.text || data.id;
-      }
-    }).on('select2:selecting', function () {
-      return !in_user_redirect;
-    }).on('select2:select', function (e) {
-      var selectedData = e.params.data;
-      var username = selectedData.text;
-
-      var $form = $(this).closest('form');
-      var $hiddenHandle = $form.find('input[name="handle"]');
-
-      if ($hiddenHandle.length === 0) {
-        $hiddenHandle = $('<input type="hidden" name="handle">');
-        $form.append($hiddenHandle);
-      }
-
-      $hiddenHandle.val(username);
-
-      $form.submit();
-    });
+    var $handle = $('.leaderboard-top-controls #search-handle');
+    if ($handle.length) {
+      var $form = $handle.closest('form');
+      var $select = $('<select>', {id: $handle.attr('id'), name: $handle.attr('name')});
+      $handle.replaceWith($select);
+      var openingProfile = false;
+      $select.select2({
+        placeholder: $handle.attr('placeholder'),
+        ajax: {
+          url: '{{ url('leaderboard_user_search') }}',
+          delay: 250,
+          cache: true,
+          data: function (params) {
+            return {
+              term: params.term,
+              page: params.page || 1,
+              friend: $form.find('[name="friend"]').val()
+            };
+          },
+          processResults: function (data) {
+            return {
+              results: data.results.map(function (result) {
+                return $.extend({}, result, {id: result.text});
+              }),
+              pagination: {more: data.more}
+            };
+          }
+        },
+        minimumInputLength: 1,
+        templateResult: function (data) {
+          if (!data.id) return data.text;
+          return $('<span>')
+            .append($('<img>', {
+              'class': 'user-search-image', src: data.gravatar_url,
+              width: 24, height: 24, alt: ''
+            }))
+            .append($('<span>', {'class': data.display_rank + ' user-search-name'}).text(data.text))
+            .append($('<a>', {href: '/user/' + encodeURIComponent(data.text), 'class': 'user-redirect', title: data.text})
+                .append($('<i>', {'class': 'fa fa-mail-forward'}))
+                .on('mouseenter', function () { openingProfile = true; })
+                .on('mouseleave', function () { openingProfile = false; }));
+        }
+      }).on('select2:selecting', function () {
+        return !openingProfile;
+      }).on('select2:select', function () {
+        $form.trigger('submit');
+      }).on('select2:close', function () {
+        openingProfile = false;
+      });
+    }
 
     // Highlight user from ?user= param
     var userParam = new URLSearchParams(window.location.search).get('user');
     if (userParam) {
-      var $user = $('#user-' + userParam);
-      if ($user.length) {
-        $user.addClass('highlight');
-        $user[0].scrollIntoView({behavior: 'smooth', block: 'center'});
+      var user = document.getElementById('user-' + userParam);
+      if (user) {
+        user.classList.add('highlight');
+        user.scrollIntoView({behavior: 'smooth', block: 'center'});
       }
     }
 

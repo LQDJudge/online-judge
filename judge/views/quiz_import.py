@@ -8,31 +8,39 @@ import logging
 import os
 import re
 import tempfile
+from uuid import UUID
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.http import Http404, JsonResponse
 from django.urls import reverse
+from django.utils.decorators import method_decorator
 from django.utils.translation import gettext as _
 from django.views import View
+from django.views.decorators.cache import never_cache
 from django.views.generic.base import TemplateResponseMixin
 
 from ai_features.quiz_import_service import normalize_quiz_question_payload
 from judge.models import Quiz, QuizQuestion, QuizQuestionAssignment
 from judge.models.quiz import MAX_QUIZ_TIME_LIMIT_MINUTES, QuizQuestionType
+from judge.tasks.quiz_import import quiz_import_task
 from judge.utils.permissions import can_use_ai_features
 from judge.utils.quiz_grading import (
     default_multiple_true_false_score_table,
     validate_multiple_true_false_score_table,
 )
 from judge.views.quiz import PendingGradingCountMixin
+from judge.views.tasks import get_task_status
 from judge.utils.views import TitleMixin
 
 logger = logging.getLogger(__name__)
 
 MAX_UPLOAD_SIZE = 50 * 1024 * 1024
 ALLOWED_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".doc", ".docx"}
+IMPORT_RESULT_TIMEOUT = 3600
 
 
 class QuizImportView(
@@ -114,17 +122,41 @@ class QuizImportUploadView(View):
 
         # Dispatch Celery task
         try:
-            from judge.tasks.quiz_import import quiz_import_task
-
             task = quiz_import_task.delay(tmp.name, request.user.id)
         except Exception:
             os.unlink(tmp.name)
             raise
 
         cache_key = f"quiz_import_task_{request.user.id}"
-        cache.set(cache_key, task.id, 3600)
+        cache.set_many(
+            {cache_key: task.id, f"quiz_import_owner_{task.id}": request.user.id},
+            IMPORT_RESULT_TIMEOUT,
+        )
 
         return JsonResponse({"success": True, "task_id": task.id})
+
+
+class QuizImportTaskStatusView(View):
+    @method_decorator(never_cache)
+    def get(self, request):
+        if not can_use_ai_features(request.user):
+            raise Http404
+
+        try:
+            task_id = str(UUID(request.GET.get("id", "")))
+        except ValueError:
+            raise Http404
+        owner_id = cache.get(f"quiz_import_owner_{task_id}")
+        if owner_id is None:
+            # Uploads already in progress only have the per-user resume key.
+            if task_id != cache.get(f"quiz_import_task_{request.user.id}"):
+                raise Http404
+        elif request.user.id != owner_id:
+            raise Http404
+
+        status = get_task_status(task_id, include_quiz_import=True)
+        status.pop("quiz_import", None)
+        return JsonResponse(status)
 
 
 class QuizImportCreateQuestionView(View):
@@ -136,7 +168,9 @@ class QuizImportCreateQuestionView(View):
 
         try:
             data = json.loads(request.body)
-        except json.JSONDecodeError:
+            if not isinstance(data, dict):
+                raise ValueError
+        except ValueError:
             return JsonResponse({"error": _("Invalid JSON")}, status=400)
 
         title = str(data.get("title", "")).strip()
@@ -228,7 +262,9 @@ class QuizImportCreateQuizView(View):
 
         try:
             data = json.loads(request.body)
-        except json.JSONDecodeError:
+            if not isinstance(data, dict):
+                raise ValueError
+        except ValueError:
             return JsonResponse({"error": _("Invalid JSON")}, status=400)
 
         code = str(data.get("code", "")).strip()
@@ -252,11 +288,6 @@ class QuizImportCreateQuizView(View):
                 },
                 status=400,
             )
-        if Quiz.objects.filter(code=code).exists():
-            return JsonResponse(
-                {"error": _("Quiz code '%(code)s' already exists") % {"code": code}},
-                status=400,
-            )
 
         try:
             time_limit = int(time_limit)
@@ -273,35 +304,49 @@ class QuizImportCreateQuizView(View):
                 status=400,
             )
 
-        # Verify all question IDs exist
         if not question_ids:
             return JsonResponse(
                 {"error": _("At least one question is required")}, status=400
             )
 
+        if not isinstance(question_ids, list) or any(
+            type(question_id) is not int or question_id <= 0
+            for question_id in question_ids
+        ):
+            return JsonResponse({"error": _("Invalid request body.")}, status=400)
+
         questions = QuizQuestion.objects.filter(pk__in=question_ids)
+        if not request.user.is_superuser:
+            profile = request.profile
+            questions = questions.filter(
+                Q(is_public=True) | Q(authors=profile) | Q(curators=profile)
+            ).distinct()
         if questions.count() != len(question_ids):
             return JsonResponse(
                 {"error": _("Some questions were not found")}, status=400
             )
 
-        quiz = Quiz.objects.create(
-            code=code,
-            title=title,
-            time_limit=time_limit,
-            shuffle_questions=shuffle_questions,
-            is_shown_answer=is_shown_answer,
-            is_public=is_public,
-        )
-        quiz.authors.add(request.profile)
-
-        # Create question assignments in order
-        for order, qid in enumerate(question_ids, start=1):
-            QuizQuestionAssignment.objects.create(
-                quiz=quiz,
-                question_id=qid,
-                order=order,
-                points=1,
+        try:
+            with transaction.atomic():
+                quiz = Quiz.objects.create(
+                    code=code,
+                    title=title,
+                    time_limit=time_limit,
+                    shuffle_questions=shuffle_questions,
+                    is_shown_answer=is_shown_answer,
+                    is_public=is_public,
+                )
+                quiz.authors.add(request.profile)
+                for order, qid in enumerate(question_ids, start=1):
+                    QuizQuestionAssignment.objects.create(
+                        quiz=quiz, question_id=qid, order=order, points=1
+                    )
+        except IntegrityError:
+            if not Quiz.objects.filter(code=code).exists():
+                raise
+            return JsonResponse(
+                {"error": _("Quiz code '%(code)s' already exists") % {"code": code}},
+                status=400,
             )
 
         return JsonResponse(

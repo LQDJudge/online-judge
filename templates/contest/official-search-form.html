@@ -1,4 +1,5 @@
-<div class="sidebox official-contest-search-box{% if selected_categories or selected_locations or year_from or year_to or selected_order %} filters-open{% endif %}">
+{% set advanced_filters_open = selected_categories or selected_locations or year_from or year_to or (not show_collection_browser and selected_order) %}
+<div class="sidebox official-contest-search-box{% if advanced_filters_open %} filters-open{% endif %}">
   <h3 class="colored-text"><i class="fa fa-search" aria-hidden="true"></i>{{ _('Search') }}</h3>
   <div class="sidebox-content">
     <form id="filter-form" method="GET">
@@ -10,7 +11,7 @@
 
       <button type="button" class="official-filter-toggle"
               aria-controls="official-advanced-filters"
-              aria-expanded="{{ 'true' if selected_categories or selected_locations or year_from or year_to or selected_order else 'false' }}">
+              aria-expanded="{{ 'true' if advanced_filters_open else 'false' }}">
         <i class="fa fa-sliders-h" aria-hidden="true"></i>
         <span>{{ _('Filters') }}</span>
         <i class="fa fa-chevron-down official-filter-chevron" aria-hidden="true"></i>
@@ -51,17 +52,17 @@
           </select>
         </div>
 
-        <div class="filter-form-group">
-          <label for="order" class="bold-text margin-label">{{ _('Order by') }}</label>
-          <select id="order" name="order">
-            <option value="">---</option>
-            {% for value, name in all_sort_options %}
-              <option value="{{value}}"{% if selected_order == value%} selected{% endif %}>
-                {{ name }}
-              </option>
-            {% endfor %}
-          </select>
-        </div>
+        {% if not show_collection_browser %}
+          <div class="filter-form-group">
+            <label for="order" class="bold-text margin-label">{{ _('Order by') }}</label>
+            <select id="order" name="order">
+              {% for value, name in all_sort_options %}
+                {% set use_automatic_order = value == default_contest_order and value != selected_order %}
+                <option value="{{ '' if use_automatic_order else value }}"{% if effective_contest_order == value %} selected{% endif %}>{{ name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        {% endif %}
       </div>
       <div class="form-submit-group">
         <button id="go" type="submit" class="action-btn">{{ _('Apply') }}</button>

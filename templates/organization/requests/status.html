@@ -1,0 +1,3 @@
+{% macro request_status(state, request_states) %}
+  <span class="organization-request-status" data-state="{{ state }}">{{ request_states[state] }}</span>
+{% endmacro %}

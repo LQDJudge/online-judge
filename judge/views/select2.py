@@ -1,3 +1,4 @@
+from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied
 from django.db.models import F, Q
 from django.http import Http404, JsonResponse
@@ -19,7 +20,10 @@ from judge.models import (
     QuizQuestion,
     CourseLesson,
 )
-from judge.utils.quiz_question_search import choice_text_search
+from judge.utils.quiz_question_search import (
+    choice_text_search,
+    question_bank_visible_questions,
+)
 
 
 def _parse_question_id_search(term):
@@ -137,6 +141,15 @@ class ContestSelect2View(Select2View):
         return q
 
 
+def user_search_result(profile, gravatar_size=32):
+    return {
+        "text": profile.username,
+        "id": profile.pk,
+        "gravatar_url": gravatar(profile, gravatar_size),
+        "display_rank": profile.get_display_rank(),
+    }
+
+
 class UserSearchSelect2View(BaseListView):
     paginate_by = 20
 
@@ -144,16 +157,7 @@ class UserSearchSelect2View(BaseListView):
         return _get_user_queryset(self.term)
 
     def get_json_result_from_object(self, pk):
-        profile = Profile(id=pk)
-        return {
-            "text": profile.username,
-            "id": pk,
-            "gravatar_url": gravatar(
-                pk,
-                self.gravatar_size,
-            ),
-            "display_rank": profile.get_display_rank(),
-        }
+        return user_search_result(Profile(id=pk), self.gravatar_size)
 
     def get(self, request, *args, **kwargs):
         self.request = request
@@ -360,6 +364,27 @@ class QuizSelect2View(Select2View):
 
     def get_name(self, obj):
         return f"{obj.code} - {obj.title}"
+
+
+class QuizQuestionAuthorSelect2View(Select2View):
+    def get_queryset(self):
+        if not self.request.user.is_authenticated:
+            raise PermissionDenied
+
+        term = self.term.strip()
+        if not term:
+            return User.objects.none()
+
+        visible_questions = question_bank_visible_questions(self.request)
+        return (
+            User.objects.filter(
+                username__icontains=term,
+                profile__authored_quiz_questions__in=visible_questions,
+            )
+            .only("username")
+            .order_by("username")
+            .distinct()
+        )
 
 
 class QuizQuestionSelect2View(Select2View):

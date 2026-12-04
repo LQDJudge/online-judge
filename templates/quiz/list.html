@@ -2,18 +2,8 @@
 {% set content_class = 'quiz-list-page' %}
 {% set middle_right_class = 'quiz-list-layout' %}
 
-{% block three_col_media %}
-{# Styles are in resources/quiz.scss - .quiz-list-page #}
-{% endblock %}
-
 {% block left_sidebar %}
   {% include "quiz/quiz-list-tabs.html" %}
-{% endblock %}
-
-{% block right_sidebar %}
-  <div class="right-sidebar quiz-list-sidebar">
-    {% include "quiz/search-form.html" %}
-  </div>
 {% endblock %}
 
 {% block middle_content %}
@@ -25,6 +15,8 @@
       <p class="text-muted">{{ _('Quizzes for') }} {{ current_contest.name }}</p>
     </div>
   {% endif %}
+
+  {% include "quiz/search-form.html" %}
 
   {% if quizzes %}
     {% for quiz in quizzes %}

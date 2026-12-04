@@ -19,7 +19,7 @@
       {% if request.user.is_authenticated and can_access %}
         {{ make_tab_item('submissions', 'fa fa-code', url('contest_submissions', contest.key), _('Submissions')) }}
       {% endif %}
-      {{ make_tab_item('ranking', 'fa fa-bar-chart', url('contest_ranking', contest.key), _('Rankings')) }}
+      {{ make_tab_item('ranking', 'fa fa-bar-chart', url('contest_ranking', contest.key) ~ (ranking_filter_query|default('')), _('Rankings')) }}
       {% if request.user.is_authenticated and can_access %}
         {{ make_tab_item('participation', 'fa fa-users', url('contest_participation_own', contest.key), _('Participation')) }}
       {% endif %}
@@ -33,7 +33,7 @@
   {% endif %}
 
   {% if show_final_ranking %}
-    {{ make_tab_item('final_ranking', 'fa fa-bar-chart', url('contest_final_ranking', contest.key), _('Final rankings')) }}
+    {{ make_tab_item('final_ranking', 'fa fa-bar-chart', url('contest_final_ranking', contest.key) ~ (ranking_filter_query|default('')), _('Final rankings')) }}
   {% endif %}
   {% if can_manage_contest_activity and (contest_has_hidden_subtasks or contest.freeze_after) %}
     {{ make_tab_item('resolver', 'fa fa-check', url('resolver', contest.key), _('Resolver'), force_new_page=True) }}

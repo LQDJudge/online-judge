@@ -35,15 +35,25 @@
             <div class="stat-label">{{ _('Responses') }}</div>
           </div>
           <div class="stat">
-            <div class="stat-value">{{ stat.correct_answers }}</div>
+            <div class="stat-value">{{ stat.skipped }}</div>
+            <div class="stat-label">{{ _('Skipped') }}</div>
+          </div>
+          {% if stat.pending %}
+            <div class="stat">
+              <div class="stat-value">{{ stat.pending }}</div>
+              <div class="stat-label">{{ _('Needs Grading') }}</div>
+            </div>
+          {% endif %}
+          <div class="stat">
+            <div class="stat-value">{{ stat.correct_answers if stat.correct_answers is not none else '-' }}</div>
             <div class="stat-label">{{ _('Correct') }}</div>
           </div>
           <div class="stat">
-            <div class="stat-value">{{ "%.1f"|format(stat.correct_rate) }}%</div>
+            <div class="stat-value">{{ ("%.1f%%"|format(stat.correct_rate)) if stat.correct_rate is not none else '-' }}</div>
             <div class="stat-label">{{ _('Correct Rate') }}</div>
           </div>
           <div class="stat">
-            <div class="stat-value">{{ "%.1f"|format(stat.avg_points) }}</div>
+            <div class="stat-value">{{ "%.1f"|format(stat.avg_points) if stat.avg_points is not none else '-' }}</div>
             <div class="stat-label">{{ _('Avg Points') }} / {{ stat.max_points }}</div>
           </div>
         </div>
@@ -79,7 +89,7 @@
                     {{ _('True') }}: {{ statement.true_count }}<br>
                     {{ _('False') }}: {{ statement.false_count }}<br>
                     {{ _('Unanswered') }}: {{ statement.unanswered_count }}<br>
-                    {{ _('Correct') }}: {{ _('True') if statement.correct_answer else _('False') }}
+                    {{ _('Correct') }}: {% if statement.correct_answer is none %}-{% elif statement.correct_answer %}{{ _('True') }}{% else %}{{ _('False') }}{% endif %}
                   </span>
                 </div>
               {% endfor %}

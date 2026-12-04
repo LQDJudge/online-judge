@@ -1,6 +1,7 @@
 import json
 from datetime import datetime, timezone as datetime_timezone
 from collections import defaultdict
+from urllib.parse import urlencode
 
 from django.core.cache import cache
 from django.conf import settings
@@ -9,6 +10,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import redirect_to_login
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
 from django.http import (
     Http404,
     HttpResponseRedirect,
@@ -40,6 +42,7 @@ from judge.models import (
     Solution,
     BestSubmission,
     ProfileModerationCase,
+    UsernameModerationCase,
 )
 from judge.models.contest import get_global_rating_range
 from judge.models.submission import (
@@ -54,7 +57,7 @@ from judge.utils.hidden_results import (
     hidden_result_best_submission_problem_ids,
     mark_hidden_result_submissions,
 )
-from judge.utils.profile_ranks import build_profile_rank_map
+from judge.utils.profile_ranks import better_rank_condition, build_profile_rank_map
 from judge.utils.problems import contest_completed_ids, user_completed_ids
 from judge.utils.unicode import utf8text
 from judge.models.profile import get_rating_rank, get_points_rank, get_contribution_rank
@@ -73,6 +76,7 @@ from judge.utils.infinite_paginator import InfinitePaginationMixin
 from judge.utils.celery import redirect_to_task_status
 
 from .contests import ContestRanking
+from .select2 import UserSearchSelect2View
 
 __all__ = [
     "UserPage",
@@ -231,6 +235,20 @@ class UserAboutPage(UserPage):
             context["rating_data_script"] = json_script(
                 rating_data, "rating-history-data"
             )
+            if not (
+                context["show_disabled_profile_only"] or context["hide_public_identity"]
+            ):
+                recent = zip(ratings[:5], rating_data[:5])
+                visible_keys = set(
+                    Contest.get_visible_contests(self.request.user)
+                    .filter(key__in=[rating["contest_key"] for rating in ratings[:5]])
+                    .values_list("key", flat=True)
+                )
+                context["recent_rated_contests"] = [
+                    entry
+                    for rating, entry in recent
+                    if rating["contest_key"] in visible_keys
+                ]
 
         context["awards"] = get_awards(self.object)
 
@@ -360,38 +378,64 @@ class UserBookMarkPage(DiggPaginatorMixin, ListView, UserPage):
     template_name = "user/user-bookmarks.html"
     context_object_name = "bookmarks"
     paginate_by = 20
+    bookmark_models = {
+        "problems": Problem,
+        "contests": Contest,
+        "editorials": Solution,
+        "posts": BlogPost,
+    }
+
+    @cached_property
+    def current_tab(self):
+        tab = self.request.GET.get("tab", "problems")
+        return tab if tab in self.bookmark_models else "problems"
+
+    @cached_property
+    def saved_bookmarks(self):
+        model = self.bookmark_models[self.current_tab]
+        return self.request.profile.bookmarked_objects.filter(
+            content_type=ContentType.objects.get_for_model(model)
+        )
+
+    def bookmark_page_url(self):
+        return f"{reverse('user_bookmark')}?tab={self.current_tab}"
 
     def get(self, request, *args, **kwargs):
-        self.current_tab = self.request.GET.get("tab", "problems")
-        self.page = int(request.GET.get("page", 1))
+        try:
+            self.page = int(request.GET.get("page", 1))
+        except ValueError:
+            return HttpResponseRedirect(self.bookmark_page_url())
+        if self.page < 1:
+            return HttpResponseRedirect(self.bookmark_page_url())
         self.user = self.object = self.get_object()
         return super(UserBookMarkPage, self).get(request, *args, **kwargs)
 
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        try:
+            object_id = int(request.POST.get("remove_object", ""))
+        except ValueError:
+            return HttpResponseBadRequest()
+        bookmark = (
+            self.saved_bookmarks.select_for_update().filter(object_id=object_id).first()
+        )
+        if bookmark:
+            bookmark.remove_bookmark(request.profile)
+        query = urlencode({"page": request.GET.get("page", "1")})
+        return HttpResponseRedirect(f"{self.bookmark_page_url()}&{query}")
+
     def get_queryset(self):
-        model = None
-        if self.current_tab == "posts":
-            model = BlogPost
-        elif self.current_tab == "contests":
-            model = Contest
-        elif self.current_tab == "editorials":
-            model = Solution
-        else:
-            model = Problem
+        model = self.bookmark_models[self.current_tab]
+        object_ids = self.saved_bookmarks.values_list("object_id", flat=True)
+        queryset = model.objects.filter(id__in=object_ids).order_by("pk")
+        if model is Solution:
+            queryset = queryset.filter(problem__isnull=False).select_related("problem")
 
-        object_ids = self.user.bookmarked_objects.filter(
-            content_type=ContentType.objects.get_for_model(model)
-        ).values_list("object_id", flat=True)
-
-        queryset = model.objects.filter(id__in=object_ids)
-        if self.current_tab == "contests":
-            queryset = queryset.prefetch_related("organizations", "tags")
-        elif self.current_tab == "editorials":
-            queryset = queryset.select_related("problem")
-
-        # Filter by accessibility with overfetching
+        # Build enough of the accessible list for pagination without loading all
+        # bookmarked objects for an ordinary page request.
         user = self.request.user
-        needed_count = min(500, self.page * self.paginate_by * 2)
-        batch_size = needed_count * 2
+        needed_count = self.page * self.paginate_by * 2
+        batch_size = 100
 
         result = []
         for i in range(0, queryset.count(), batch_size):
@@ -404,16 +448,19 @@ class UserBookMarkPage(DiggPaginatorMixin, ListView, UserPage):
 
         return result
 
+    def paginate_queryset(self, queryset, page_size):
+        paginator = self.get_paginator(queryset, page_size)
+        page = paginator.get_page(self.page)
+        return paginator, page, page.object_list, page.has_other_pages()
+
     def get_context_data(self, **kwargs):
         context = super(UserBookMarkPage, self).get_context_data(**kwargs)
 
         context["current_tab"] = self.current_tab
         context["user"] = self.user
 
-        context["page_prefix"] = (
-            self.request.path + "?tab=" + self.current_tab + "&page="
-        )
-        context["first_page_href"] = self.request.path
+        context["first_page_href"] = self.bookmark_page_url()
+        context["page_prefix"] = f"{context['first_page_href']}&page="
 
         return context
 
@@ -505,6 +552,36 @@ def edit_profile(request):
     )
 
 
+def leaderboard_profiles(request):
+    profiles = Profile.objects.filter(is_unlisted=False)
+    if request.organization:
+        profiles = profiles.filter(organizations=request.organization)
+    if request.GET.get("friend") == "true":
+        if not request.profile:
+            return profiles.none()
+        profiles = profiles.filter(id__in=request.profile.get_following_ids(True))
+    return profiles
+
+
+def visible_leaderboard_handles(queryset, viewer):
+    if viewer.is_staff or viewer.is_superuser:
+        return queryset
+    hidden_identity = UsernameModerationCase.objects.filter(
+        user_id=OuterRef("user_id"), public_identity_hidden=True
+    )
+    return queryset.filter(~Exists(hidden_identity))
+
+
+class LeaderboardUserSearch(UserSearchSelect2View):
+    def get_queryset(self):
+        return visible_leaderboard_handles(
+            leaderboard_profiles(self.request).filter(
+                user__username__icontains=self.term.strip()
+            ),
+            self.request.user,
+        ).order_by("pk")
+
+
 class UserList(QueryStringSortMixin, InfinitePaginationMixin, TitleMixin, ListView):
     model = Profile
     title = gettext_lazy("Leaderboard")
@@ -523,16 +600,23 @@ class UserList(QueryStringSortMixin, InfinitePaginationMixin, TitleMixin, ListVi
     )
     default_desc = all_sorts
     default_sort = "-performance_points"
-    filter_friend = False
+    find_user = False
 
-    def filter_friend_queryset(self, queryset):
-        friends = self.request.profile.get_following_ids(True)
-        ret = queryset.filter(id__in=friends)
-        return ret
+    @cached_property
+    def filter_friend(self):
+        return self.request.GET.get("friend") == "true"
+
+    def get(self, request, *args, **kwargs):
+        if self.filter_friend and not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
+        if self.find_user:
+            self.order = self.get_sort_order(request)
+            return self.jump_to_user()
+        return super().get(request, *args, **kwargs)
 
     def get_queryset(self):
-        queryset = (
-            Profile.objects.filter(is_unlisted=False)
+        return (
+            leaderboard_profiles(self.request)
             .order_by(self.order, "id")
             .only(
                 "id",
@@ -541,12 +625,31 @@ class UserList(QueryStringSortMixin, InfinitePaginationMixin, TitleMixin, ListVi
                 *self.all_sorts,
             )
         )
-        if self.request.organization:
-            queryset = queryset.filter(organizations=self.request.organization)
-        if (self.request.GET.get("friend") == "true") and self.request.profile:
-            queryset = self.filter_friend_queryset(queryset)
-            self.filter_friend = True
-        return queryset
+
+    def jump_to_user(self):
+        username = self.request.GET.get("handle", "").strip()
+        field = self.order.lstrip("-")
+        profiles = leaderboard_profiles(self.request)
+        target = get_object_or_404(
+            visible_leaderboard_handles(profiles, self.request.user).values(
+                "pk", field, "user__username"
+            ),
+            user__username=username,
+        )
+        better = better_rank_condition(field, target[field], self.order.startswith("-"))
+        tie = Q(**{field: target[field], "pk__lt": target["pk"]})
+        position = profiles.filter(better | tie).count()
+        page = position // self.paginate_by + 1
+        if page > self.get_infinite_pagination_max_page():
+            raise Http404()
+        query = {
+            "order": self.order,
+            "page": page,
+            "user": target["user__username"],
+        }
+        if self.filter_friend:
+            query["friend"] = "true"
+        return HttpResponseRedirect(f"{reverse('user_list')}?{urlencode(query)}")
 
     def get_context_data(self, **kwargs):
         context = super(UserList, self).get_context_data(**kwargs)
@@ -561,14 +664,20 @@ class UserList(QueryStringSortMixin, InfinitePaginationMixin, TitleMixin, ListVi
             context["users"] = [(rank_map[u.id], u) for u in context["users"]]
         else:
             context["users"] = []
-        context["first_page_href"] = "."
         context["page_type"] = "friends" if self.filter_friend else "list"
-        context.update(self.get_sort_context())
+        context["leaderboard_order"] = self.order
+        list_url = reverse("user_list")
+        context["leaderboard_tab_url"] = (
+            f"{list_url}?{urlencode({'order': self.order})}"
+        )
+        context["friends_tab_url"] = f"{context['leaderboard_tab_url']}&friend=true"
+        context.update(self.get_sort_context(first_page_path=self.request.path))
         context.update(self.get_sort_paginate_context())
         return context
 
 
 user_list_view = UserList.as_view()
+user_ranking_redirect = UserList.as_view(find_user=True)
 
 
 class FixedContestRanking(ContestRanking):
@@ -580,26 +689,6 @@ class FixedContestRanking(ContestRanking):
 
 def users(request):
     return user_list_view(request)
-
-
-def user_ranking_redirect(request):
-    try:
-        username = request.GET["handle"]
-    except KeyError:
-        raise Http404()
-    user = get_object_or_404(Profile, user__username=username)
-    rank = Profile.objects.filter(
-        is_unlisted=False, performance_points__gt=user.performance_points
-    ).count()
-    rank += Profile.objects.filter(
-        is_unlisted=False,
-        performance_points__exact=user.performance_points,
-        id__lt=user.id,
-    ).count()
-    page = rank // UserList.paginate_by
-    return HttpResponseRedirect(
-        "%s?page=%d&user=%s" % (reverse("user_list"), page + 1, username)
-    )
 
 
 class UserLogoutView(TitleMixin, TemplateView):

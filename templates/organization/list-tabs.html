@@ -1,0 +1,13 @@
+{% set list_path = url('organization_list') %}
+{% set links = tab_links if tab_links is defined else {} %}
+<div class="left-sidebar">
+  {% if request.user.is_authenticated %}
+    {{ make_tab_item('mine', 'fa fa-user', links.get('mine', list_path + '?tab=mine'), _('Mine')) }}
+  {% endif %}
+  {{ make_tab_item('community', 'fa fa-comments', links.get('community', list_path + '?tab=community'), _('Communities')) }}
+  {{ make_tab_item('public', 'fa fa-globe', links.get('public', list_path + '?tab=public'), _('Public')) }}
+  {{ make_tab_item('private', 'fa fa-lock', links.get('private', list_path + '?tab=private'), _('Private')) }}
+  {% if request.user.is_authenticated %}
+    {{ make_tab_item('blocked', 'fa fa-ban', links.get('blocked', list_path + '?tab=blocked'), _('Blocked')) }}
+  {% endif %}
+</div>

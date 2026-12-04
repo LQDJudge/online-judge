@@ -24,8 +24,12 @@ GEMINI_FLASH_BOT = "Gemini-3-Flash"
 MAX_UPLOAD_SIZE = 50 * 1024 * 1024
 
 
-@shared_task(bind=True)
-def quiz_import_task(self, file_path, user_id):
+@shared_task
+def quiz_import_task(file_path, user_id):
+    return {**extract_quiz_questions(file_path, user_id), "quiz_import": True}
+
+
+def extract_quiz_questions(file_path, user_id):
     """
     Celery task to extract quiz questions from an uploaded file using AI.
 

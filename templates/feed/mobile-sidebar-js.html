@@ -4,30 +4,48 @@
     var $toggle = $layout.find('.feed-sidebar-toggle').first();
     var $close = $layout.find('.feed-sidebar-close').first();
     var $backdrop = $layout.find('.feed-sidebar-backdrop').first();
+    var $sidebar = $layout.find('.feed-right-sidebar').first();
+    var mobile = window.matchMedia('(max-width: 799px)');
     var touchStartX = null;
     var touchStartY = null;
 
     if (!$layout.length || !$toggle.length) return;
 
-    function setSidebarOpen(isOpen) {
+    function setSidebarOpen(isOpen, restoreFocus) {
+      if ($layout.hasClass('mobile-sidebar-open') === isOpen) return;
       $layout.toggleClass('mobile-sidebar-open', isOpen);
       $('body').toggleClass('mobile-feed-sidebar-open', isOpen);
       $toggle.attr('aria-expanded', isOpen ? 'true' : 'false');
       if (isOpen) $close.trigger('focus');
+      else if (restoreFocus) $toggle.trigger('focus');
+    }
+
+    function updateDrawerLayout() {
+      if (!mobile.matches) setSidebarOpen(false, false);
+
+      if ($layout.is('.home-feed-layout, .blog-feed-layout')) {
+        var $contests = $sidebar.children('.contest-summary-card');
+        var $profile = $sidebar.children('.sidebox').has('.profile-card').first();
+        if (!$profile.length || !$contests.length) return;
+        if (mobile.matches) $contests.insertBefore($profile);
+        else $contests.insertAfter($profile);
+      }
     }
 
     $toggle.on('click', function () {
-      setSidebarOpen(!$layout.hasClass('mobile-sidebar-open'));
+      setSidebarOpen(!$layout.hasClass('mobile-sidebar-open'), true);
     });
     $close.add($backdrop).on('click', function () {
-      setSidebarOpen(false);
+      setSidebarOpen(false, true);
     });
     $(document).on('keydown.feedSidebar', function (event) {
-      if (event.key === 'Escape') setSidebarOpen(false);
+      if (event.key === 'Escape') setSidebarOpen(false, true);
     });
+    mobile.addEventListener('change', updateDrawerLayout);
+    updateDrawerLayout();
 
     document.addEventListener('touchstart', function (event) {
-      if (event.touches.length !== 1) return;
+      if (!mobile.matches || event.touches.length !== 1) return;
       var touch = event.touches[0];
       var isOpen = $layout.hasClass('mobile-sidebar-open');
       if (!isOpen && touch.clientX < window.innerWidth - 32) return;
@@ -36,17 +54,23 @@
     }, {passive: true});
 
     document.addEventListener('touchend', function (event) {
-      if (touchStartX === null || !event.changedTouches.length) return;
+      if (!mobile.matches || touchStartX === null || !event.changedTouches.length) {
+        touchStartX = touchStartY = null;
+        return;
+      }
       var touch = event.changedTouches[0];
       var deltaX = touch.clientX - touchStartX;
       var deltaY = touch.clientY - touchStartY;
       var isHorizontal = Math.abs(deltaX) > 50 && Math.abs(deltaX) > Math.abs(deltaY);
       if (isHorizontal) {
         if (!$layout.hasClass('mobile-sidebar-open') && deltaX < 0) setSidebarOpen(true);
-        else if ($layout.hasClass('mobile-sidebar-open') && deltaX > 0) setSidebarOpen(false);
+        else if ($layout.hasClass('mobile-sidebar-open') && deltaX > 0) setSidebarOpen(false, true);
       }
       touchStartX = null;
       touchStartY = null;
+    }, {passive: true});
+    document.addEventListener('touchcancel', function () {
+      touchStartX = touchStartY = null;
     }, {passive: true});
   });
 </script>

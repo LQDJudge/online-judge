@@ -125,6 +125,8 @@ $(function () {
     // State
     var questionsData = [];
     var createdQuestions = {}; // index -> {question_id, question_url}
+    var saving = false;
+    var importing = false;
     var choiceEditors = {}; // index -> ChoiceEditor instance
     var multipleTrueFalseEditors = {}; // index -> MultipleTrueFalseEditor instance
 
@@ -136,11 +138,19 @@ $(function () {
     var $summary = $('#import-summary');
     var $questions = $('#import-questions');
     var $createAllBtn = $('#import-create-all-btn');
+    var $createQuizBtn = $('#import-create-quiz-btn');
+    var $createStatus = $('#import-create-status');
 
-    // Enable upload button when file is selected
-    $fileInput.on('change', function () {
-        $uploadBtn.prop('disabled', !this.files.length);
-    });
+    function updateControls() {
+        var busy = saving || importing;
+        $fileInput.prop('disabled', busy);
+        $uploadBtn.prop('disabled', busy || !$fileInput[0].files.length);
+        $questions.find('.import-create-btn').prop('disabled', busy);
+        $createAllBtn.prop('disabled', busy || !pendingQuestions().length);
+        $createQuizBtn.prop('disabled', busy || !questionsData.length);
+    }
+
+    $fileInput.on('change', updateControls);
 
     // Live-update each card's title-prefix preview as the prefix is typed.
     $(document).on('input', '#import-title-prefix', function () {
@@ -156,7 +166,7 @@ $(function () {
     // Upload handler
     $uploadBtn.on('click', function () {
         var file = $fileInput[0].files[0];
-        if (!file) return;
+        if (saving || importing || !file) return;
 
         if (file.size > CONFIG.maxUploadSize) {
             showStatus('error', CONFIG.i18n.fileTooLarge);
@@ -166,7 +176,8 @@ $(function () {
         var formData = new FormData();
         formData.append('file', file);
 
-        $uploadBtn.prop('disabled', true);
+        importing = true;
+        updateControls();
         showStatus('analyzing', CONFIG.i18n.uploading);
 
         $.ajax({
@@ -182,14 +193,14 @@ $(function () {
                     pollTask(resp.task_id);
                 } else {
                     showStatus('error', resp.error || CONFIG.i18n.uploadFailed);
-                    $uploadBtn.prop('disabled', false);
+                    finishImport();
                 }
             },
             error: function (xhr) {
                 var msg = CONFIG.i18n.uploadFailed;
                 try { msg = JSON.parse(xhr.responseText).error || msg; } catch (e) {}
                 showStatus('error', msg);
-                $uploadBtn.prop('disabled', false);
+                finishImport();
             }
         });
     });
@@ -207,10 +218,10 @@ $(function () {
                     } else {
                         showStatus('error', resp.error || CONFIG.i18n.failed);
                     }
-                    $uploadBtn.prop('disabled', false);
+                    finishImport();
                 } else if (resp.code === 'FAILURE') {
                     showStatus('error', resp.error || CONFIG.i18n.taskFailed);
-                    $uploadBtn.prop('disabled', false);
+                    finishImport();
                 } else {
                     // WORKING or PROGRESS
                     setTimeout(function () { pollTask(taskId); }, 4000);
@@ -218,15 +229,22 @@ $(function () {
             },
             error: function () {
                 showStatus('error', CONFIG.i18n.lostConnection);
-                $uploadBtn.prop('disabled', false);
+                finishImport();
             }
         });
     }
 
     // Recover last task on page load
     if (CONFIG.lastTaskId) {
+        importing = true;
+        updateControls();
         showStatus('analyzing', CONFIG.i18n.loading);
         pollTask(CONFIG.lastTaskId);
+    }
+
+    function finishImport() {
+        importing = false;
+        updateControls();
     }
 
     // Status display
@@ -241,6 +259,12 @@ $(function () {
     function renderResults(data) {
         questionsData = data.questions || [];
         createdQuestions = {};
+        choiceEditors = {};
+        multipleTrueFalseEditors = {};
+        $questions.empty();
+        $createStatus.empty();
+        $('#quiz-create-status').empty();
+        $('#import-shared-settings, #import-quiz-section').toggle(questionsData.length > 0);
 
         if (!questionsData.length) {
             $summary.html('<div class="import-summary-box">' + escapeHtml(CONFIG.i18n.noQuestions) + '</div>');
@@ -268,7 +292,6 @@ $(function () {
         $summary.html(summaryHtml);
 
         // Render question cards
-        $questions.empty();
         $.each(questionsData, function (i, q) {
             $questions.append(renderQuestionCard(i, q));
         });
@@ -295,6 +318,8 @@ $(function () {
         html += '<i class="fa fa-plus"></i> ' + escapeHtml(CONFIG.i18n.create);
         html += '</button>';
         html += '</div>';
+
+        html += '<div class="import-question-error announcement_red" role="status"></div>';
 
         // Body (collapsed) — includes question-create-container for ChoiceEditor styles
         html += '<div class="import-question-body question-create-container">';
@@ -628,11 +653,13 @@ $(function () {
     // Create single question
     $questions.on('click', '.import-create-btn', function (e) {
         e.stopPropagation();
-        var $btn = $(this);
-        var index = $btn.data('index');
-        if (createdQuestions[index]) return;
+        var index = $(this).data('index');
+        if (saving || importing || createdQuestions[index]) return;
 
-        createQuestion(index, $btn);
+        saveQuestions([index], function () {
+            $createStatus.empty();
+            finishSaving();
+        });
     });
 
     function getQuestionData(index) {
@@ -693,93 +720,100 @@ $(function () {
         };
     }
 
-    function createQuestion(index, $btn) {
-        var data = getQuestionData(index);
-
-        $btn.prop('disabled', true).html('<i class="fa fa-spinner fa-spin"></i> ' + CONFIG.i18n.creating);
-
-        $.ajax({
-            url: CONFIG.createQuestionUrl,
-            type: 'POST',
-            contentType: 'application/json',
-            data: JSON.stringify(data),
-            headers: { 'X-CSRFToken': CONFIG.csrfToken },
-            success: function (resp) {
-                if (resp.success) {
-                    createdQuestions[index] = resp;
-                    $btn.replaceWith(
-                        '<a href="' + resp.question_url + '" class="import-created-link" target="_blank">' +
-                        '<i class="fa fa-check"></i> ' + CONFIG.i18n.created +
-                        '</a>'
-                    );
-                } else {
-                    $btn.prop('disabled', false).html('<i class="fa fa-plus"></i> ' + CONFIG.i18n.createFailed);
-                }
-            },
-            error: function (xhr) {
-                var msg = CONFIG.i18n.createFailed;
-                try { msg = JSON.parse(xhr.responseText).error || msg; } catch (e) {}
-                $btn.prop('disabled', false).html('<i class="fa fa-exclamation-triangle"></i> ' + escapeHtml(msg));
-                setTimeout(function () {
-                    $btn.html('<i class="fa fa-plus"></i> ' + escapeHtml(CONFIG.i18n.create));
-                }, 3000);
-            }
+    function pendingQuestions() {
+        return questionsData.map(function (_, index) { return index; }).filter(function (index) {
+            return !createdQuestions[index];
         });
     }
 
-    // Create all questions
-    $createAllBtn.on('click', function () {
-        var $btn = $(this);
-        var $span = $btn.find('span');
-        var uncreated = [];
+    function finishSaving() {
+        saving = false;
+        updateControls();
+    }
 
-        for (var i = 0; i < questionsData.length; i++) {
-            if (!createdQuestions[i]) uncreated.push(i);
-        }
-        if (!uncreated.length) return;
+    function requestError(xhr) {
+        return (xhr.responseJSON && xhr.responseJSON.error) || CONFIG.i18n.createFailed;
+    }
 
-        $btn.prop('disabled', true);
-        $span.text(CONFIG.i18n.creatingAll);
-
+    function saveQuestions(indices, complete, progress) {
+        saving = true;
+        updateControls();
+        var failed = false;
+        var queue = indices.map(function (index) {
+            return {index: index, data: getQuestionData(index)};
+        });
         var completed = 0;
-        var total = uncreated.length;
 
-        function createNext() {
-            if (!uncreated.length) {
-                $btn.prop('disabled', false);
-                $span.text(CONFIG.i18n.createAll);
+        function next() {
+            if (progress) progress(completed, queue.length);
+            if (completed === queue.length) {
+                complete(failed);
                 return;
             }
-            var idx = uncreated.shift();
-            var data = getQuestionData(idx);
+
+            var question = queue[completed];
+            var $card = $questions.find('.import-question-card[data-index="' + question.index + '"]');
+            var $button = $card.find('.import-create-btn');
+            var originalButton = $button.html();
+            var $error = $card.find('.import-question-error');
+            $error.empty();
+            $button.html('<i class="fa fa-spinner fa-spin"></i> ' + escapeHtml(CONFIG.i18n.creating));
+
+            function showError(message) {
+                failed = true;
+                $error.text(message);
+                $button.html(originalButton);
+            }
 
             $.ajax({
                 url: CONFIG.createQuestionUrl,
                 type: 'POST',
                 contentType: 'application/json',
-                data: JSON.stringify(data),
-                headers: { 'X-CSRFToken': CONFIG.csrfToken },
-                success: function (resp) {
-                    completed++;
-                    $span.text(CONFIG.i18n.creatingAll + ' (' + completed + '/' + total + ')');
-                    if (resp.success) {
-                        createdQuestions[idx] = resp;
-                        var $card = $('.import-question-card[data-index="' + idx + '"]');
-                        $card.find('.import-create-btn').replaceWith(
-                            '<a href="' + resp.question_url + '" class="import-created-link" target="_blank">' +
-                            '<i class="fa fa-check"></i> ' + CONFIG.i18n.created +
-                            '</a>'
-                        );
-                    }
-                    createNext();
-                },
-                error: function () {
-                    completed++;
-                    createNext();
+                data: JSON.stringify(question.data),
+                headers: { 'X-CSRFToken': CONFIG.csrfToken }
+            }).done(function (response) {
+                if (response.success) {
+                    createdQuestions[question.index] = response;
+                    $button.replaceWith(
+                        $('<a>', {
+                            href: response.question_url,
+                            class: 'import-created-link',
+                            target: '_blank',
+                            rel: 'noopener',
+                            text: CONFIG.i18n.created
+                        })
+                    );
+                } else {
+                    showError(response.error || CONFIG.i18n.createFailed);
                 }
+            }).fail(function (xhr) {
+                showError(requestError(xhr));
+            }).always(function () {
+                completed++;
+                next();
             });
         }
-        createNext();
+
+        next();
+    }
+
+    function showCreationProgress($element, completed, total) {
+        $element.text(CONFIG.i18n.creatingAll + ' (' + completed + '/' + total + ')');
+    }
+
+    $createAllBtn.on('click', function () {
+        var pending = pendingQuestions();
+        if (saving || importing || !pending.length) return;
+
+        var $label = $(this).find('span');
+        $createStatus.empty();
+        saveQuestions(pending, function (failed) {
+            $label.text(CONFIG.i18n.createAll);
+            $createStatus.text(failed ? CONFIG.i18n.fixFailedQuestions : '');
+            finishSaving();
+        }, function (completed, total) {
+            showCreationProgress($label, completed, total);
+        });
     });
 
     // Quiz section toggle
@@ -791,121 +825,66 @@ $(function () {
     });
 
     // Create quiz
-    $('#import-create-quiz-btn').on('click', function () {
-        var $btn = $(this);
+    $createQuizBtn.on('click', function () {
+        if (saving || importing || !questionsData.length) return;
         var $statusDiv = $('#quiz-create-status');
-
         var code = $('#quiz-code').val().trim();
         var title = $('#quiz-title').val().trim();
 
-        // Validate
         var errors = [];
-        if (!code) errors.push({ field: '#quiz-code', msg: CONFIG.i18n.required });
-        if (!title) errors.push({ field: '#quiz-title', msg: CONFIG.i18n.required });
-        if (code && !/^[a-z0-9]+$/.test(code)) errors.push({ field: '#quiz-code', msg: 'a-z, 0-9 only' });
+        if (!code || !/^[a-z0-9]+$/.test(code)) errors.push('#quiz-code');
+        if (!title) errors.push('#quiz-title');
 
-        $('.import-form-row input, .import-form-row textarea').removeClass('import-field-error');
+        $('.import-form-row input').removeClass('import-field-error');
+        $statusDiv.empty();
         if (errors.length) {
-            $.each(errors, function (_, e) { $(e.field).addClass('import-field-error'); });
+            $(errors.join(',')).addClass('import-field-error').first().trigger('focus');
             return;
         }
 
-        $btn.prop('disabled', true);
-        $statusDiv.html('<i class="fa fa-spinner fa-spin"></i> ' + CONFIG.i18n.creating);
+        var quiz = {
+            code: code,
+            title: title,
+            time_limit: parseInt($('#quiz-time-limit').val(), 10) || 0,
+            shuffle_questions: $('#quiz-shuffle-questions').is(':checked'),
+            is_shown_answer: $('#quiz-show-answers').is(':checked'),
+            is_public: $('#quiz-is-public').is(':checked')
+        };
+        $createStatus.empty();
 
-        // First, create any uncreated questions
-        var uncreated = [];
-        for (var i = 0; i < questionsData.length; i++) {
-            if (!createdQuestions[i]) uncreated.push(i);
-        }
-
-        function doCreateQuiz() {
-            var questionIds = [];
-            for (var i = 0; i < questionsData.length; i++) {
-                if (createdQuestions[i]) {
-                    questionIds.push(createdQuestions[i].question_id);
-                }
-            }
-
-            if (!questionIds.length) {
-                $statusDiv.html('<i class="fa fa-exclamation-triangle"></i> No questions created');
-                $btn.prop('disabled', false);
+        saveQuestions(pendingQuestions(), function (failed) {
+            if (failed) {
+                $statusDiv.text(CONFIG.i18n.fixFailedQuestions);
+                $createStatus.text(CONFIG.i18n.fixFailedQuestions);
+                finishSaving();
                 return;
             }
 
+            quiz.question_ids = questionsData.map(function (_, index) {
+                return createdQuestions[index].question_id;
+            });
+            $statusDiv.text(CONFIG.i18n.creating);
             $.ajax({
                 url: CONFIG.createQuizUrl,
                 type: 'POST',
                 contentType: 'application/json',
-                data: JSON.stringify({
-                    code: code,
-                    title: title,
-                    time_limit: parseInt($('#quiz-time-limit').val()) || 0,
-                    shuffle_questions: $('#quiz-shuffle-questions').is(':checked'),
-                    is_shown_answer: $('#quiz-show-answers').is(':checked'),
-                    is_public: $('#quiz-is-public').is(':checked'),
-                    question_ids: questionIds
-                }),
-                headers: { 'X-CSRFToken': CONFIG.csrfToken },
-                success: function (resp) {
-                    if (resp.success) {
-                        $statusDiv.html('<i class="fa fa-check-circle"></i> ' + CONFIG.i18n.quizCreated);
-                        window.location.href = resp.quiz_url;
-                    } else {
-                        $statusDiv.html('<i class="fa fa-exclamation-triangle"></i> ' + escapeHtml(resp.error));
-                        $btn.prop('disabled', false);
-                    }
-                },
-                error: function (xhr) {
-                    var msg = CONFIG.i18n.createFailed;
-                    try { msg = JSON.parse(xhr.responseText).error || msg; } catch (e) {}
-                    $statusDiv.html('<i class="fa fa-exclamation-triangle"></i> ' + escapeHtml(msg));
-                    $btn.prop('disabled', false);
+                data: JSON.stringify(quiz),
+                headers: { 'X-CSRFToken': CONFIG.csrfToken }
+            }).done(function (response) {
+                if (response.success) {
+                    $statusDiv.text(CONFIG.i18n.quizCreated);
+                    window.location.href = response.quiz_url;
+                } else {
+                    $statusDiv.text(response.error || CONFIG.i18n.createFailed);
+                    finishSaving();
                 }
+            }).fail(function (xhr) {
+                $statusDiv.text(requestError(xhr));
+                finishSaving();
             });
-        }
-
-        if (uncreated.length) {
-            // Auto-create uncreated questions first
-            var completed = 0;
-            function autoCreateNext() {
-                if (!uncreated.length) {
-                    doCreateQuiz();
-                    return;
-                }
-                var idx = uncreated.shift();
-                var data = getQuestionData(idx);
-                $.ajax({
-                    url: CONFIG.createQuestionUrl,
-                    type: 'POST',
-                    contentType: 'application/json',
-                    data: JSON.stringify(data),
-                    headers: { 'X-CSRFToken': CONFIG.csrfToken },
-                    success: function (resp) {
-                        completed++;
-                        $statusDiv.html('<i class="fa fa-spinner fa-spin"></i> ' +
-                            CONFIG.i18n.creatingAll + ' (' + completed + '/' + (completed + uncreated.length) + ')');
-                        if (resp.success) {
-                            createdQuestions[idx] = resp;
-                            var $card = $('.import-question-card[data-index="' + idx + '"]');
-                            $card.find('.import-create-btn').replaceWith(
-                                '<a href="' + resp.question_url + '" class="import-created-link" target="_blank">' +
-                                '<i class="fa fa-check"></i> ' + CONFIG.i18n.created +
-                                '</a>'
-                            );
-                        }
-                        autoCreateNext();
-                    },
-                    error: function () {
-                        completed++;
-                        autoCreateNext();
-                    }
-                });
-            }
-            autoCreateNext();
-        } else {
-            doCreateQuiz();
-        }
+        }, function (completed, total) {
+            if (total) showCreationProgress($statusDiv, completed, total);
+        });
     });
 
     // Utility functions

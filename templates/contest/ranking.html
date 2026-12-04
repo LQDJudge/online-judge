@@ -58,71 +58,6 @@
       });
     </script>
   {% endif %}
-  {% if page_type == 'ranking' or page_type == 'final_ranking' %}
-    <script type="text/javascript">
-      $.fn.ignore = function (sel) {
-        return this.clone().find(sel || '>*').remove().end();
-      };
-
-      function download_ranking_as_csv() {
-        function clean_text(text) {
-      // Remove new line and leading/trailing spaces
-          text = text.replace(/(\r\n|\n|\r)/gm, '').trim();
-      // Escape double-quote with double-double-quote
-          text = text.replace(/"/g, '""');
-
-          return '"' + text + '"';
-        }
-
-        var csv = [];
-
-        $('table#users-table thead tr').each(function () {
-          var header = [];
-          $(this).find('th').each(function () {
-            var $col = $(this);
-
-            if ($col.hasClass('rating-column')) {
-              return;
-            } else if ($col.hasClass('problem-score-col')) {
-              header.push(clean_text($col.find('.problem-code').text()));
-            } else {
-              header.push(clean_text($col.text()));
-            }
-          });
-          csv.push(header.join(','));
-        });
-
-        $('table#users-table tbody tr').each(function () {
-          var row_data = [];
-
-          $(this).find('td').each(function () {
-            var $col = $(this);
-            if ($col.hasClass('rating-column')) {
-              return;
-            } else if ($col.hasClass('user-name')) {
-              row_data.push(clean_text($col.ignore('.fullname').ignore('.school').text()));
-              row_data.push(clean_text($col.ignore('.user').ignore('.school').text()));
-              row_data.push(clean_text($col.ignore('.user').ignore('.fullname').text()));
-            } else {
-              row_data.push(clean_text($col.ignore('.solving-time').text()));
-            }
-          });
-          csv.push(row_data.join(','));
-        });
-
-        csv = csv.join('\n');
-        var filename = '{{ contest.key }}_' + moment().format('MMMM Do YYYY, h:mm:ss a'); + '.csv';
-        var link = document.createElement('a');
-        link.style.display = 'none';
-        link.setAttribute('target', '_blank');
-        link.setAttribute('href', 'data:text/csv;charset=utf-8,\uFEFF' + encodeURIComponent(csv));
-        link.setAttribute('download', filename);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      }
-    </script>
-  {% endif %}
   {% include "contest/media-js.html" %}
   {% if last_msg and EVENT_DAEMON_LOCATION %}
     {% include "event-load.html" %}
@@ -225,6 +160,7 @@
           $row.addClass('fav-row');
         }
         saveFavorites(favs);
+        if ($('#show-favorites-checkbox').is(':checked')) update_ranking({page: 1});
       });
 
       // --- Favorites filter (server-side) ---
@@ -320,7 +256,7 @@
 {% block before_table %}{% endblock %}
 
 {% block middle_content %}
-  <div class="contest-ranking-page">
+  <div class="contest-ranking-page{% if participation_tab %} contest-participation-page{% endif %}">
     {% include "contest/contest-datetime.html" %}
 
     {% if page_type == 'ranking' or page_type == 'final_ranking' %}
@@ -342,16 +278,17 @@
               <a class="action-btn small" id="my-rank-btn" href="#" data-page="{{ my_page }}">
                 <i class="fa fa-user"></i> {{ _('My rank') }}</a>
             {% endif %}
-            <a class="action-btn small"
-               href="?format=csv&friend={{ '1' if friend_only else '0' }}&virtual={{ '1' if include_virtual else '0' }}">
-              <i class="fa fa-download"></i> {{ _('CSV') }}</a>
+            {% if can_export_ranking %}
+              <a class="action-btn small" id="ranking-csv" href="{{ ranking_filter_query }}&amp;format=csv">
+                <i class="fa fa-download"></i> {{ _('CSV') }}</a>
+            {% endif %}
           </div>
         </div>
         <div class="ranking-filters-display">
           <label class="filter-option"><input id="show-schools-checkbox" type="checkbox">{{ _('Schools') }}</label>
           <label class="filter-option"><input id="show-fullnames-checkbox" type="checkbox">{{ _('Full name') }}</label>
           <label class="filter-option"><input id="show-total-score-checkbox" type="checkbox">{{ _('Score only') }}</label>
-          <label class="filter-option"><input id="show-favorites-checkbox" type="checkbox">{{ _('Favorites') }}</label>
+          <label class="filter-option"><input id="show-favorites-checkbox" type="checkbox" {{ 'checked' if favorites_only }}>{{ _('Favorites') }}</label>
           <label class="filter-option"><input id="disable-animations-checkbox" type="checkbox">{{ _('No animations') }}</label>
           {% if can_edit %}
             <label class="filter-option"><input id="show-admin-checkbox" type="checkbox">{{ _('Admin') }}</label>
@@ -364,17 +301,7 @@
     {% endif %}
 
     <div id="ranking-container">
-      <div class="ranking-table-wrapper">
-        <table id="users-table" class="table striped no-border">
-          {% include "contest/ranking-table.html" %}
-        </table>
-      </div>
-
-      {% if page_obj and page_obj.num_pages > 1 %}
-        <div id="ranking-pagination" style="margin-top:10px;">
-          {% include "list-pages.html" %}
-        </div>
-      {% endif %}
+      {% include "contest/ranking-ajax.html" %}
     </div>
 
     {% if can_edit %}

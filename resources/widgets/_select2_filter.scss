@@ -1,0 +1,43 @@
+@use "../vars" as *;
+
+@mixin multiple-selection($field-height: $control-min-height) {
+    .select2-selection--multiple {
+        display: flex;
+        align-items: center;
+        min-height: $field-height;
+        box-sizing: border-box;
+
+        .select2-selection__rendered {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: $space-xs;
+            min-height: calc($field-height - 2px);
+            width: 100%;
+            margin: 0;
+            box-sizing: border-box;
+        }
+
+        .select2-selection__choice {
+            float: none;
+            max-width: 100%;
+            margin: $space-xs 0;
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+
+        .select2-search--inline {
+            display: flex;
+            align-items: center;
+            float: none;
+            flex: 1 1 6em;
+            min-width: 0;
+            max-width: 100%;
+        }
+
+        .select2-search__field {
+            width: 100% !important;
+            margin: 0;
+        }
+    }
+}

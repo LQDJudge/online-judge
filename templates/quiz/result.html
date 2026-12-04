@@ -91,7 +91,7 @@
           class="answer-card {% if _show_correctness %}{% if answer.is_correct %}correct{% elif answer.graded_at and answer.points > 0 %}partial{% elif answer.graded_at %}incorrect{% else %}pending{% endif %}{% endif %}">
           <div class="answer-header">
             <div class="question-info">
-              <strong>{{ _('Question') }} {{ loop.index }}</strong>
+              <strong>{{ _('Question') }} {{ answer.result_question_number }}</strong>
               <span class="question-type-badge badge-{{ question.question_type }}">{{ question.get_question_type_display() }}</span>
             </div>
             {% if _show_correctness %}
@@ -259,15 +259,5 @@
 
     {% endif %}{# end not _is_result_hidden #}
 
-    {% if can_retake %}
-      <div class="retake-section">
-        <form method="post" action="{{ start_url }}">
-          {% csrf_token %}
-          <button type="submit" class="action-btn large">
-            <i class="fa fa-repeat"></i> {{ _('Retake Quiz') }}
-          </button>
-        </form>
-      </div>
-    {% endif %}
   </div>
 {% endblock %}

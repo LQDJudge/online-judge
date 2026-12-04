@@ -15,7 +15,7 @@
       uploadUrl: '{{ url("quiz_import_upload") }}',
       createQuestionUrl: '{{ url("quiz_import_create_question") }}',
       createQuizUrl: '{{ url("quiz_import_create_quiz") }}',
-      taskStatusUrl: '{{ url("task_status_ajax") }}',
+      taskStatusUrl: '{{ url("quiz_import_task_status") }}',
       csrfToken: '{{ csrf_token }}',
       previewUrl: '{{ url("blog_preview") }}',
       maxUploadSize: {{ max_upload_size }},
@@ -55,6 +55,7 @@
         creating: '{{ _("Creating...") }}',
         created: '{{ _("Created") }}',
         createFailed: '{{ _("Failed to create") }}',
+        fixFailedQuestions: {{ _("Review the questions with errors and try again.")|tojson }},
         questions: '{{ _("questions") }}',
         withAnswers: '{{ _("with answers") }}',
         noQuestions: '{{ _("No questions were extracted from the document.") }}',
@@ -135,6 +136,7 @@
         </div>
       </div>
 
+      <p id="import-create-status" class="announcement_red" role="status"></p>
       <div id="import-questions"></div>
 
       <div id="import-quiz-section" class="import-quiz-section">
@@ -175,7 +177,7 @@
               <i class="fa fa-plus"></i> {{ _("Create Quiz") }}
             </button>
           </div>
-          <div id="quiz-create-status"></div>
+          <div id="quiz-create-status" role="status"></div>
         </div>
       </div>
     </div>

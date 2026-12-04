@@ -3,6 +3,11 @@
     {% include "contest/ranking-table.html" %}
   </table>
 </div>
+{% if page_obj is defined and page_obj is not none and not page_obj.paginator.count %}
+  <p role="status">{{ _('No participants match your filters.') }}</p>
+{% elif participation_tab and not users %}
+  <p role="status">{{ _('No attempts yet.') }}</p>
+{% endif %}
 {% if page_obj and page_obj.num_pages > 1 %}
   <div id="ranking-pagination" style="margin-top:10px;">
     {% include "list-pages.html" %}

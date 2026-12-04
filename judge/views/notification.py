@@ -1,12 +1,15 @@
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count, Q
 from django.http import JsonResponse
+from django.urls import reverse
+from django.utils.functional import cached_property
 from django.utils.translation import gettext as _
 from django.views.generic import ListView, View
 
-from judge.models import Notification, Profile
+from judge.models import Notification
 from judge.models.notification import NotificationCategory, unseen_notifications_count
 from judge.utils.infinite_paginator import InfinitePaginationMixin
+from judge.utils.views import paginate_query_context
 
 __all__ = ["NotificationList", "NotificationMarkAsRead"]
 
@@ -17,40 +20,41 @@ class NotificationList(LoginRequiredMixin, InfinitePaginationMixin, ListView):
     template_name = "notification/list.html"
     paginate_by = 50
 
-    def get_queryset(self):
-        # Get filter parameters
-        category = self.request.GET.get("category", "")
-        status = self.request.GET.get("status", "")  # 'read', 'unread', or ''
-        author = self.request.GET.get("author", "")
-        search = self.request.GET.get("search", "")
+    @cached_property
+    def filters(self):
+        filters = {
+            field: self.request.GET.get(field, "").strip()
+            for field in ("category", "status", "author", "search")
+        }
+        if filters["status"] not in ("read", "unread"):
+            filters["status"] = ""
+        return filters
 
-        # Use the enhanced filtering method
+    def get_queryset(self):
+        status = self.filters["status"]
         queryset = Notification.objects.get_filtered_notifications(
             owner=self.request.profile,
-            category=category if category else None,
+            category=self.filters["category"],
             is_read=status == "read" if status else None,
-            author=(
-                Profile.objects.filter(user__username=author).first()
-                if author
-                else None
-            ),
-            search=search if search else None,
+            search=self.filters["search"],
         )
-
-        self.unseen_cnt = unseen_notifications_count(self.request.profile)
-        return queryset
+        if self.filters["author"]:
+            queryset = queryset.filter(author__user__username=self.filters["author"])
+        return queryset.order_by("-time", "-id")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["unseen_count"] = self.unseen_cnt
+        context["unseen_count"] = unseen_notifications_count(self.request.profile)
         context["title"] = _("Notifications (%d unseen)") % context["unseen_count"]
-        context["first_page_href"] = "."
-
-        # Add filter context
-        context["current_category"] = self.request.GET.get("category", "")
-        context["current_status"] = self.request.GET.get("status", "")
-        context["current_author"] = self.request.GET.get("author", "")
-        context["current_search"] = self.request.GET.get("search", "")
+        context.update(
+            paginate_query_context(self.request, path=reverse("notification"))
+        )
+        context.update(
+            {f"current_{field}": term for field, term in self.filters.items()}
+        )
+        context["page_has_unread"] = any(
+            not notification.is_read for notification in context["notifications"]
+        )
 
         # Compute all category and page-level statistics in one grouped query.
         # Categories with no notifications are filled with zero below so the
@@ -83,19 +87,23 @@ class NotificationList(LoginRequiredMixin, InfinitePaginationMixin, ListView):
 
 
 class NotificationMarkAsRead(View):
-    """AJAX view to mark specific notifications as read"""
+    """Mark selected notifications or the signed-in user's entire inbox as read."""
 
     def post(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
             return JsonResponse({"error": "Authentication required"}, status=401)
 
         notification_ids = request.POST.getlist("notification_ids[]")
-        if not notification_ids:
+        scope = request.POST.get("scope", "selected")
+        if scope not in ("selected", "all") or (scope == "all" and notification_ids):
+            return JsonResponse({"error": "Invalid notification scope"}, status=400)
+        if scope == "selected" and not notification_ids:
             return JsonResponse({"error": "No notification IDs provided"}, status=400)
 
         try:
             count = Notification.objects.mark_as_read(
-                user=request.profile, notification_ids=notification_ids
+                user=request.profile,
+                notification_ids=None if scope == "all" else notification_ids,
             )
             return JsonResponse(
                 {

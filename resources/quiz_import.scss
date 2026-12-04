@@ -133,6 +133,10 @@
     }
 
     // Question cards
+    .import-question-error:not(:empty) {
+        padding: $space-xs $space-md;
+    }
+
     .import-question-card {
         border: 1px solid $border_gray;
         border-radius: 6px;

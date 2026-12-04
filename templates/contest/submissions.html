@@ -14,47 +14,64 @@
   {% endif %}
 {% endblock %}
 
+{% block submission_filter_action %}
+  {{- request.path if contest_submission_username else url('contest_submissions', contest.key) -}}
+{% endblock %}
+
 {% block user_filter_js %}
-  var contestSubmissionsUrl = '{{ url("contest_submissions", contest.key) }}';
-  function buildContestFilterUrl() {
-  var params = new URLSearchParams();
-  var userFilter = $('#user-filter').val();
-  if (userFilter && userFilter !== 'me') {
-  params.append('user_filter', userFilter);
+  var $contestUserFilter = $('#user-filter').select2({minimumResultsForSearch: Infinity});
+  var $contestProblemFilter = $('#problem-filter').select2({minimumResultsForSearch: Infinity});
+  {% if contest_submission_username %}
+    // A participant drilldown always has a problem in its URL.
+    var $allProblems = $contestProblemFilter.find('option[value=""]');
+    var originalProblem = $contestProblemFilter.val();
+    $contestUserFilter.on('change', function () {
+    var isParticipant = this.value === 'participant';
+    $allProblems.prop('disabled', isParticipant);
+    if (isParticipant && !$contestProblemFilter.val()) {
+    $contestProblemFilter.val(originalProblem).trigger('change');
+    }
+    });
+    $('#filter-form').on('submit', function (event) {
+    if ($contestUserFilter.val() !== 'participant') {
+    this.action = '{{ url("contest_submissions", contest.key) }}';
+    return;
+    }
+    event.preventDefault();
+    var path = '{{ url("contest_user_submissions", contest.key, contest_submission_username, "__problem__") }}';
+    var params = new URLSearchParams($(this).serialize());
+    params.delete('user_filter');
+    params.delete('problem');
+    path = path.replace(/__problem__(?=\/?$)/, encodeURIComponent($contestProblemFilter.val()));
+    var query = params.toString();
+    navigateTo(query ? path + '?' + query : path);
+    });
+  {% endif %}
+  var $userSelection = $contestUserFilter.next('.select2-container').find('[role="combobox"]');
+  if ($userSelection.length) {
+  $userSelection.attr('aria-labelledby', ['user-filter-label', $userSelection.attr('aria-labelledby')].join(' ').trim());
   }
-  var problem = $('#problem-filter').val();
-  if (problem) {
-  params.append('problem', problem);
-  }
-  $('#status').val().forEach(function (v) { params.append('status', v); });
-  $('#language').val().forEach(function (v) { params.append('language', v); });
-  var qs = params.toString();
-  return qs ? contestSubmissionsUrl + '?' + qs : contestSubmissionsUrl;
-  }
-  $('#user-filter').select2({
-  minimumResultsForSearch: Infinity,
-  }).css({'visibility': 'visible'}).on('change', function () {
-  navigateTo(buildContestFilterUrl());
-  });
-  $('#problem-filter').select2({
-  minimumResultsForSearch: Infinity,
-  }).css({'visibility': 'visible'}).on('change', function () {
-  navigateTo(buildContestFilterUrl());
-  });
 {% endblock %}
 
 {% block submission_user_filter %}
   <div class="filter-form-group">
-    <select id="user-filter" style="width: 100%;">
+    <label id="user-filter-label" class="bold-text margin-label" for="user-filter">{{ _('Submitted by') }}</label>
+    <select id="user-filter" name="user_filter" aria-labelledby="user-filter-label" style="width: 100%;">
       <option value="me" {% if user_filter == 'me' %}selected{% endif %}>{{ _('My submissions') }}</option>
       <option value="all" {% if user_filter == 'all' %}selected{% endif %}>{{ _('All submissions') }}</option>
+      {% if can_filter_contest_friends %}
+        <option value="friends" {% if user_filter == 'friends' %}selected{% endif %}>{{ _('Friend submissions') }}</option>
+      {% endif %}
+      {% if contest_submission_username %}
+        <option value="participant" selected>{{ contest_submission_username }}</option>
+      {% endif %}
     </select>
   </div>
   {% if contest_problems is defined and contest_problems %}
     <div class="filter-form-group">
       <label class="bold-text margin-label" for="problem-filter"><i class="non-italics">{{ _('Problem') }}</i></label>
-      <select id="problem-filter" style="width: 100%;">
-        <option value="">{{ _('All') }}</option>
+      <select id="problem-filter" name="problem" style="width: 100%;">
+        <option value="" {{ 'disabled' if contest_submission_username }}>{{ _('All') }}</option>
         {% for p in contest_problems %}
           <option value="{{ p.code }}" {% if selected_problem == p.code %}selected{% endif %}>{{ p.translated_name(LANGUAGE_CODE) }}</option>
         {% endfor %}

@@ -5,7 +5,7 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
-from django.utils.translation import gettext as _
+from django.utils.translation import gettext as _, gettext_lazy
 from django.views.generic import UpdateView, View
 from django.views.generic.base import TemplateResponseMixin
 from django.views.generic.detail import SingleObjectMixin
@@ -24,82 +24,69 @@ from judge.views.pagevote import PageVoteDetailView
 
 class PostList(HomeFeedView):
     model = BlogPost
+    title = gettext_lazy("Posts")
     paginate_by = 4
     context_object_name = "posts"
-    feed_content_template_name = "home/feed-content.html"
+    feed_content_template_name = "blog/content.html"
     url_name = "blog_post_list"
 
     def get(self, request, *args, **kwargs):
-        # For logged-in users: cursor-based mixed feed
-        if request.user.is_authenticated:
-            only_content = request.GET.get("only_content")
-            cursor_str = request.GET.get("cursor")
-
-            self.ensure_feed_token(request)
-            feed_result = build_home_feed(request, cursor_str=cursor_str)
-
-            if only_content and self.feed_content_template_name:
-                # AJAX infinite scroll
-                context = {
-                    "feed_items": feed_result["items"],
-                    "has_next_page": feed_result["has_next_page"],
-                    "next_cursor": feed_result["next_cursor"],
-                }
-                return render(request, self.feed_content_template_name, context)
-
-            # Full page load — need sidebar context from HomeFeedView
-            self.feed_result = feed_result
-            self.page = 1
-            return super(HomeFeedView, self).get(request, *args, **kwargs)
-
-        # For logged-out users: simple post pagination (old behavior)
-        only_content = request.GET.get("only_content")
-        if only_content and request.GET.get("cursor") and not request.GET.get("page"):
+        if (
+            request.GET.get("only_content")
+            and request.GET.get("cursor")
+            and not request.GET.get("page")
+        ):
             return render(
                 request,
-                "blog/content.html",
-                {
-                    "posts": [],
-                    "has_next_page": False,
-                    "show_organization_private_icon": True,
-                },
+                self.feed_content_template_name,
+                {"posts": [], "has_next_page": False},
             )
-        if only_content:
-            self.feed_content_template_name = "blog/content.html"
         return super().get(request, *args, **kwargs)
 
     def get_queryset(self):
-        """Queryset for logged-out users (simple post pagination)."""
-        queryset = BlogPost.objects.filter(
+        return BlogPost.objects.filter(
             visible=True,
             publish_on__lte=timezone.now(),
             is_organization_private=False,
-        )
-        return queryset.order_by("-sticky", "-publish_on")
+        ).order_by("-sticky", "-publish_on", "-id")
 
     def get_context_data(self, **kwargs):
-        context = super(PostList, self).get_context_data(**kwargs)
-        context["title"] = self.title or _("Home")
+        context = super().get_context_data(**kwargs)
+        context["title"] = self.title
         context["page_type"] = "blog"
-        context["show_organization_private_icon"] = True
-
-        # For logged-in users: use pre-built feed result
-        if hasattr(self, "feed_result") and self.feed_result:
-            context["feed_items"] = self.feed_result["items"]
-            context["has_next_page"] = self.feed_result["has_next_page"]
-            context["next_cursor"] = self.feed_result["next_cursor"]
-        else:
-            # Logged-out: prefetch for blog/content.html
-            BlogPost.prefetch_organization_ids(*[post.id for post in context["posts"]])
-
+        context.update(self.get_feed_context(context["posts"]))
         return context
 
     def get_feed_context(self, object_list):
-        """For logged-out AJAX pagination only."""
-        context = {}
-        context["show_organization_private_icon"] = True
         BlogPost.prefetch_organization_ids(*[post.id for post in object_list])
-        return context
+        return {"show_organization_private_icon": True}
+
+
+class HomePostList(PostList):
+    template_name = "home.html"
+    title = gettext_lazy("Home")
+    url_name = "home"
+
+    def get(self, request, *args, **kwargs):
+        if request.user.is_authenticated:
+            self.ensure_feed_token(request)
+            self.feed_result = build_home_feed(
+                request, cursor_str=request.GET.get("cursor")
+            )
+            if request.GET.get("only_content"):
+                return render(
+                    request, "home/feed-content.html", self.get_feed_context(None)
+                )
+        return super().get(request, *args, **kwargs)
+
+    def get_feed_context(self, object_list):
+        if hasattr(self, "feed_result"):
+            return {
+                "feed_items": self.feed_result["items"],
+                "has_next_page": self.feed_result["has_next_page"],
+                "next_cursor": self.feed_result["next_cursor"],
+            }
+        return super().get_feed_context(object_list)
 
 
 class PostView(

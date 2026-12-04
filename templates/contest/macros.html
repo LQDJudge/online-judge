@@ -10,7 +10,7 @@
     {% if show_official and contest.official %}
       <span class="contest-tag contest-tag-official">
         <a href="{{ url('official_contest_list') }}?category={{ contest.official.category_id }}">
-          <i class="far fa-check-circle" aria-hidden="true"></i>{{ _('Official') }}
+          <i class="far fa-check-circle" aria-hidden="true"></i> {{ _('Official') }}
         </a>
       </span>
     {% endif %}
@@ -46,7 +46,7 @@
     {% endif %}
     {% if contest.is_rated %}
       <span class="contest-tag contest-tag-rated">
-        <i class="fa fa-bar-chart"></i> {{ _('rated') }}
+        <i class="fa fa-bar-chart"></i> {{ _('Rated') }}
       </span>
     {% endif %}
     {% for tag in contest.tags.all() %}
@@ -159,14 +159,20 @@
   {% endif %}
 {% endmacro %}
 
-{% macro contest_empty(message, now) %}
+{% macro contest_empty(message, now, search_all_url=None) %}
   <div class="contest-empty-state" role="status">
     <div class="contest-empty-icon" aria-hidden="true"><i class="fa fa-calendar-day"></i></div>
     <h2>{{ _('No contests found') }}</h2>
     <p>{{ message }}</p>
-    <a class="action-btn outlined" href="{{ url('contest_calendar', now.year, now.month) }}">
-      <i class="fa fa-calendar" aria-hidden="true"></i>{{ _('View calendar') }}
-    </a>
+    {% if search_all_url %}
+      <a class="action-btn outlined" href="{{ search_all_url }}">
+        <i class="fa fa-search" aria-hidden="true"></i>{{ _('Search all contests') }}
+      </a>
+    {% else %}
+      <a class="action-btn outlined" href="{{ url('contest_calendar', now.year, now.month) }}">
+        <i class="fa fa-calendar" aria-hidden="true"></i>{{ _('View calendar') }}
+      </a>
+    {% endif %}
   </div>
 {% endmacro %}
 

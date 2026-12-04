@@ -1,0 +1,29 @@
+<section class="sidebox problem-list-filters">
+  <div class="sidebox-content">
+    <form id="filter-form" class="problem-list-filter-form" action="{{ problem_list_path or '' }}" method="get" role="search">
+      {% if request.GET.get('order') %}<input type="hidden" name="order" value="{{ request.GET.get('order') }}">{% endif %}
+      <div class="problem-list-search-bar">
+        <label class="problem-list-search" for="search">
+          <span class="sr-only">{{ _('Search problems...') }}</span>
+          <i class="fa fa-search" aria-hidden="true"></i>
+          <input id="search" type="search" name="search" value="{{ search_query or '' }}" placeholder="{{ _('Search problems...') }}">
+        </label>
+        <button id="problem-list-filter-toggle" type="button" class="action-btn outlined" aria-expanded="false" aria-controls="problem-list-filter-fields">
+          <i class="fa fa-filter" aria-hidden="true"></i>{{ _('Filters') }}{% if problem_filter_count %} <span class="problem-filter-count">{{ problem_filter_count }}</span>{% endif %}
+        </button>
+        <button id="go" type="submit" class="action-btn"><i class="fa fa-search" aria-hidden="true"></i>{{ _('Apply') }}</button>
+        <button id="random" type="button" class="action-btn outlined"{% if problem_random_url %} data-random-url="{{ problem_random_url }}"{% endif %}><i class="fa fa-random" aria-hidden="true"></i>{{ _('Random') }}</button>
+      </div>
+      {% if problem_filter_count or search_query %}
+        <div class="problem-list-filter-summary">
+          <a href="{{ clear_problem_filters_url }}">{{ _('Clear filters') }}</a>
+        </div>
+      {% endif %}
+      <div id="problem-list-filter-fields" hidden>
+        {% with top_filters = true %}
+          {% include "problem/filter-fields.html" %}
+        {% endwith %}
+      </div>
+    </form>
+  </div>
+</section>

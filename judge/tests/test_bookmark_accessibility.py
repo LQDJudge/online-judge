@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.core.cache import cache
 from django.test import TestCase, Client
@@ -9,10 +10,12 @@ from django.utils import timezone
 from judge.models import (
     BlogPost,
     Contest,
+    ContestParticipation,
     Language,
     Problem,
     ProblemGroup,
     Profile,
+    Rating,
 )
 from judge.models.problem import Solution
 
@@ -267,3 +270,67 @@ class BookmarkAccessibilityTestCase(TestCase):
         # All items in response should be accessible (public)
         for item in response.context["bookmarks"]:
             self.assertTrue(item.is_public)
+
+    @patch("judge.views.user.UserBookMarkPage.paginate_by", 1)
+    def test_posts_pagination_and_removal_preserve_the_tab(self):
+        first = self._create_blogpost("saved-first")
+        second = self._create_blogpost("saved-second")
+        self._bookmark_object(first)
+        second_bookmark = self._bookmark_object(second)
+        page_two = f"{self.bookmark_url}?tab=posts&page=2"
+
+        response = self.client.get(page_two)
+        self.assertEqual(
+            response.context["first_page_href"], f"{self.bookmark_url}?tab=posts"
+        )
+        self.assertEqual(list(response.context["bookmarks"]), [second])
+
+        response = self.client.post(page_two, {"remove_object": second.pk}, follow=True)
+        self.assertEqual(response.context["current_tab"], "posts")
+        self.assertEqual(response.context["page_obj"].number, 1)
+        self.assertEqual(list(response.context["bookmarks"]), [first])
+        self.assertFalse(second_bookmark.is_bookmarked_by(self.profile))
+
+    def test_invalid_page_and_tab_use_a_valid_bookmark_list(self):
+        for page in ("0", "-1", "bad"):
+            with self.subTest(page=page):
+                response = self.client.get(
+                    self.bookmark_url, {"tab": "posts", "page": page}
+                )
+                self.assertRedirects(response, f"{self.bookmark_url}?tab=posts")
+        self.assertEqual(
+            self.client.get(self.bookmark_url, {"tab": "unknown"}).context[
+                "current_tab"
+            ],
+            "problems",
+        )
+
+    def test_recent_rated_contests_only_link_to_visible_contests(self):
+        self.profile.rating = 1500
+        self.profile.save(update_fields=["rating"])
+        public = self._create_contest("recent_rated_public")
+        hidden = self._create_contest("recent_rated_private", is_visible=False)
+        for contest in (public, hidden):
+            participation = ContestParticipation.objects.create(
+                contest=contest,
+                user=self.profile,
+                virtual=ContestParticipation.LIVE,
+                real_start=contest.start_time,
+            )
+            Rating.objects.create(
+                user=self.profile,
+                contest=contest,
+                participation=participation,
+                rank=3,
+                rating=1500,
+                mean=1500,
+                performance=1500,
+                last_rated=contest.end_time,
+            )
+        response = Client().get(reverse("user_page", args=[self.user.username]))
+        self.assertEqual(
+            [entry["label"] for entry in response.context["recent_rated_contests"]],
+            [public.name],
+        )
+        ranking_url = reverse("contest_ranking", args=[public.key])
+        self.assertContains(response, f'href="{ranking_url}?user={self.user.username}"')

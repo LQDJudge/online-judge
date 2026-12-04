@@ -2,16 +2,17 @@
 
 {% block body %}
   <div class="question-delete-page">
-    {% if used_in_quizzes %}
+    {% if is_used %}
       <div class="alert alert-danger">
         <i class="fa fa-exclamation-triangle"></i>
-        {{ _('Warning: This question is used in the following quizzes:') }}
-        <ul>
-          {% for quiz in used_in_quizzes %}
-            <li><a href="{{ url('quiz_detail', quiz.code) }}">{{ quiz.title }}</a></li>
-          {% endfor %}
-        </ul>
-        <p>{{ _('You must remove it from these quizzes before deleting.') }}</p>
+        {{ _('Cannot delete: This question is used in one or more quizzes. Remove it from those quizzes first.') }}
+        {% if used_in_quizzes %}
+          <ul>
+            {% for quiz in used_in_quizzes %}
+              <li><a href="{{ url('quiz_detail', quiz.code) }}">{{ quiz.title }}</a></li>
+            {% endfor %}
+          </ul>
+        {% endif %}
       </div>
     {% else %}
       <p>{{ _('Are you sure you want to delete this question?') }}</p>

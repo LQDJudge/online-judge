@@ -111,6 +111,7 @@ from judge.views.select2 import (
     UserSelect2View,
     ProblemAuthorSearchSelect2View,
     QuizSelect2View,
+    QuizQuestionAuthorSelect2View,
     QuizQuestionSelect2View,
     QuizUserSearchSelect2View,
     CourseLessonSelect2View,
@@ -264,8 +265,7 @@ urlpatterns = [
     re_path("", include("pagedown.urls")),
     re_path(
         r"^$",
-        blog.PostList.as_view(template_name="home.html", title=_("Home")),
-        kwargs={"page": 1},
+        blog.HomePostList.as_view(),
         name="home",
     ),
     re_path(
@@ -666,6 +666,11 @@ urlpatterns = [
                 re_path(
                     r"^find$", user.user_ranking_redirect, name="user_ranking_redirect"
                 ),
+                re_path(
+                    r"^search$",
+                    user.LeaderboardUserSearch.as_view(),
+                    name="leaderboard_user_search",
+                ),
             ]
         ),
     ),
@@ -993,6 +998,11 @@ urlpatterns = [
         r"^quiz/import/upload/$",
         quiz_import.QuizImportUploadView.as_view(),
         name="quiz_import_upload",
+    ),
+    re_path(
+        r"^quiz/import/status/$",
+        quiz_import.QuizImportTaskStatusView.as_view(),
+        name="quiz_import_task_status",
     ),
     re_path(
         r"^quiz/import/create-question/$",
@@ -1340,6 +1350,11 @@ urlpatterns = [
                         organization.OrganizationUsers,
                         "organization_users",
                     ),
+                ),
+                re_path(
+                    r"^/problems/random/$",
+                    organization.OrganizationRandomProblem.as_view(),
+                    name="organization_problem_random",
                 ),
                 re_path(
                     r"^/problems/",
@@ -1810,6 +1825,11 @@ urlpatterns = [
                     r"^quiz_question/$",
                     QuizQuestionSelect2View.as_view(),
                     name="quiz_question_select2",
+                ),
+                re_path(
+                    r"^quiz_question_author/$",
+                    QuizQuestionAuthorSelect2View.as_view(),
+                    name="quiz_question_author_select2",
                 ),
                 re_path(
                     r"^course_lesson/$",

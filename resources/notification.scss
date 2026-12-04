@@ -1,3 +1,5 @@
+@use "vars" as *;
+
 // Notification page styling
 .notification-page {
   /* Notification page styling */
@@ -7,49 +9,105 @@
     padding: 20px;
   }
 
-  /* Filter section styling */
   .filter-section {
-    background: #f8f9fa;
-    border: 1px solid #dee2e6;
-    border-radius: 8px;
-    padding: 20px;
-    margin-bottom: 25px;
+    margin-bottom: $space-md;
   }
 
-  .filter-form {
+  #filter-form {
     display: flex;
-    gap: 20px;
-    align-items: flex-end;
     flex-wrap: wrap;
+    align-items: flex-end;
+    gap: $space-sm $space-md;
+    margin: 0;
+
+    .filter-group > input[type="text"] {
+      margin: 0;
+    }
   }
 
   .filter-group {
     display: flex;
+    flex: 1 1 9rem;
     flex-direction: column;
-    min-width: 150px;
-  }
+    min-width: 0;
+    gap: $space-xs;
 
-  .filter-group label {
-    font-weight: 600;
-    margin-bottom: 5px;
-  }
+    &:first-child {
+      flex-basis: 13rem;
+    }
 
-  .filter-group input[type="text"] {
-    padding: 8px 12px;
-    border: 1px solid #ced4da;
-    border-radius: 4px;
-    font-size: 14px;
-    width: 200px;
+    label {
+      margin: 0;
+      padding: 0;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+
+    input[type="text"], select, .select2-container--default .select2-selection--single {
+      width: 100%;
+      height: $control-min-height;
+      min-height: $control-min-height;
+      box-sizing: border-box;
+      margin: 0;
+      padding: $space-xs $space-sm;
+      border: 1px solid $border_gray;
+      border-radius: $radius-md;
+      background: $surface-primary;
+      color: $text-primary;
+      font: inherit;
+    }
+
+    input[type="text"] {
+      text-align: left;
+
+      &::placeholder {
+        color: $text-muted;
+        text-align: left;
+        opacity: 1;
+      }
+    }
+
+    .select2-container--default .select2-selection--single {
+      padding: 0;
+
+      .select2-selection__rendered {
+        color: inherit;
+        line-height: calc($control-min-height - 2px);
+      }
+
+      .select2-selection__arrow {
+        height: calc($control-min-height - 2px);
+      }
+    }
   }
 
   .filter-actions {
     display: flex;
-    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-sm;
+    min-height: $control-min-height;
   }
 
-  /* Action buttons styling */
+  .filter-actions .action-btn, .action-section .action-btn {
+    margin: 0;
+  }
+
+  .filter-actions .action-btn {
+    box-sizing: border-box;
+    height: $control-min-height;
+  }
+
   .action-section {
-    margin-bottom: 20px;
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: $space-sm;
+    margin-bottom: $space-md;
+  }
+
+  .notification-pagination {
+    margin-top: $space-lg;
   }
 
   .button {
@@ -153,19 +211,6 @@
 
   /* Responsive design */
   @media (max-width: 768px) {
-    .filter-form {
-      flex-direction: column;
-      align-items: stretch;
-    }
-
-    .filter-group {
-      min-width: auto;
-    }
-
-    .filter-group input[type="text"] {
-      width: 100%;
-    }
-
     .notification-table {
       font-size: 14px;
     }
@@ -178,21 +223,5 @@
     .notification-content {
       max-width: 250px;
     }
-  }
-
-  /* Select2 customization */
-  .select2-container--default .select2-selection--single {
-    height: 38px;
-    border: 1px solid #ced4da;
-    border-radius: 4px;
-  }
-
-  .select2-container--default .select2-selection--single .select2-selection__rendered {
-    line-height: 36px;
-    padding-left: 12px;
-  }
-
-  .select2-container--default .select2-selection--single .select2-selection__arrow {
-    height: 36px;
   }
 }

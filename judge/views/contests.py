@@ -24,16 +24,15 @@ from django.db import IntegrityError, transaction
 from django.db.models import (
     Case,
     Count,
-    FloatField,
-    IntegerField,
+    F,
     Max,
     Min,
     Prefetch,
     Q,
-    Value,
     When,
+    Window,
 )
-from django.db.models.expressions import CombinedExpression
+from django.db.models.functions import RowNumber
 from django.http import (
     Http404,
     HttpResponse,
@@ -46,6 +45,7 @@ from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.utils.html import format_html, escape, json_script
+from django.utils.http import urlencode
 from django.utils.safestring import mark_safe
 from django.utils.timezone import make_aware
 from django.utils.translation import gettext as _, gettext_lazy, ngettext
@@ -86,6 +86,7 @@ from judge.models import (
     Problem,
     Profile,
     Quiz,
+    QuizAttempt,
     Submission,
     ContestProblemClarification,
     ContestsSummary,
@@ -117,7 +118,11 @@ from judge.utils.hidden_results import (
 )
 from judge.utils.history import RevisionDiffMixin
 from judge.utils.opengraph import generate_opengraph
-from judge.utils.problems import _get_result_data
+from judge.utils.problems import (
+    _get_result_data,
+    contest_attempted_ids,
+    contest_completed_ids,
+)
 from judge.views.problem import SolvedProblemMixin
 from judge.utils.stats import get_bar_chart, get_pie_chart, get_histogram
 from judge.utils.diggpaginator import DiggPaginator
@@ -204,6 +209,7 @@ class ContestList(
     all_sorts = frozenset(("name", "user_count", "start_time"))
     default_desc = frozenset(("name", "user_count"))
     context_object_name = "contests"
+    contest_list_path = None
     include_official_live = True
     prefetch_list_metadata = True
     prefetch_organization_metadata = True
@@ -237,6 +243,23 @@ class ContestList(
         if self.GET_with_session(request, "show_only_rated_contests"):
             self.show_only_rated_contests = 1
 
+        self.org_query = []
+        if request.GET.get("orgs") and request.profile:
+            try:
+                self.org_query = list(map(int, request.GET.getlist("orgs")))
+                if not request.user.is_superuser:
+                    member_org_ids = set(
+                        request.profile.organizations.values_list("id", flat=True)
+                    )
+                    self.org_query = [
+                        org_id for org_id in self.org_query if org_id in member_org_ids
+                    ]
+            except ValueError:
+                pass
+
+        # An explicit group takes precedence over the hide filter in shared URLs.
+        if self.org_query:
+            self.hide_organization_contests = 0
         if request.GET.get("filters") == "1":
             request.session["hide_organization_contests"] = bool(
                 self.hide_organization_contests
@@ -245,29 +268,16 @@ class ContestList(
                 self.show_only_rated_contests
             )
 
-        self.org_query = []
-        if request.GET.get("orgs") and request.profile:
-            try:
-                self.org_query = list(map(int, request.GET.getlist("orgs")))
-                if not request.user.is_superuser:
-                    self.org_query = [
-                        i
-                        for i in self.org_query
-                        if i
-                        in set(
-                            request.profile.organizations.values_list("id", flat=True)
-                        )
-                    ]
-            except ValueError:
-                pass
-
     def get(self, request, *args, **kwargs):
         tab_priority = ("active", "current", "future", "past")
         requested_tab = self.request.GET.get("tab")
         fallback_tab = "active" if self.request.user.is_authenticated else "current"
-        self.current_tab = (
-            requested_tab if requested_tab in tab_priority else fallback_tab
+        if requested_tab == "active" and not request.user.is_authenticated:
+            requested_tab = None
+        self.requested_status_tab = (
+            requested_tab if requested_tab in tab_priority else None
         )
+        self.current_tab = self.requested_status_tab or fallback_tab
         self.setup_contest_list(request)
 
         return super(ContestList, self).get(request, *args, **kwargs)
@@ -575,17 +585,12 @@ class ContestList(
             available_tabs = [
                 tab for tab in tab_priority if self.tab_counts.get(tab, 0) > 0
             ]
-            if self.current_tab not in available_tabs:
-                fallback_tab = (
-                    "active" if self.request.user.is_authenticated else "current"
-                )
-                self.current_tab = available_tabs[0] if available_tabs else fallback_tab
+            if not self.requested_status_tab and available_tabs:
+                self.current_tab = available_tabs[0]
             if self.current_tab != original_tab:
                 requested_order = self.request.GET.get("order", "")
                 if requested_order.lstrip("-") not in self.all_sorts:
-                    self.order = (
-                        "start_time" if self.current_tab == "future" else "-start_time"
-                    )
+                    self.order = self.get_default_sort_order(self.request)
 
         if self.current_tab == "past":
             return self._get_past_contests_queryset()
@@ -604,11 +609,22 @@ class ContestList(
         tab_counts = getattr(self, "tab_counts", None)
         if tab_counts is None:
             tab_counts = self._get_tab_counts()
+        context["has_contest_filters"] = bool(
+            self.contest_query.strip()
+            or self.hide_organization_contests
+            or self.show_only_rated_contests
+            or (
+                not self.contest_list_path
+                and self.org_query
+                and self.request.GET.get("orgs")
+            )
+        )
         context["active_count"] = tab_counts["active"]
         context["current_count"] = tab_counts["current"]
         context["future_count"] = tab_counts["future"]
         context["past_count"] = tab_counts["past"]
         context["now"] = self._now
+        context["contest_list_path"] = self.contest_list_path
         context["first_page_href"] = "."
         context["contest_query"] = self.contest_query
         context["org_query"] = self.org_query
@@ -632,8 +648,29 @@ class ContestList(
             ("user_count", _("User count (asc.)")),
             ("-user_count", _("User count (desc.)")),
         ]
-        context.update(self.get_sort_context())
-        context.update(self.get_sort_paginate_context())
+        if hasattr(self, "requested_status_tab"):
+            query = self.request.GET.copy()
+            query.pop("page", None)
+            list_url = self.contest_list_path or reverse("contest_list")
+            tab_links = {}
+            for tab in ("active", "current", "future", "past"):
+                query["tab"] = tab
+                tab_links[tab] = f"{list_url}?{query.urlencode()}"
+            context["contest_status_tab_links"] = tab_links
+
+            default_order = self.get_default_sort_order(self.request)
+            if default_order == "-relevance":
+                context["all_sort_options"].insert(0, ("-relevance", _("Relevance")))
+            context["default_contest_order"] = default_order
+            context["effective_contest_order"] = self.order
+            if self.contest_list_path:
+                first_page = tab_links[self.current_tab]
+                context.update(
+                    first_page_href=first_page, page_prefix=f"{first_page}&page="
+                )
+        context.update(self.get_sort_context(first_page_path=self.contest_list_path))
+        if not self.contest_list_path:
+            context.update(self.get_sort_paginate_context())
         return self._add_contest_card_context(context)
 
 
@@ -670,6 +707,27 @@ class ContestMixin(object):
     @cached_property
     def can_access(self):
         return self.object.is_accessible_by(self.request.user)
+
+    @cached_property
+    def active_participation(self):
+        if self.request.in_contest:
+            participation = self.request.participation
+            if participation.contest_id == self.object.id:
+                return participation
+        return None
+
+    @cached_property
+    def can_view_problemset(self):
+        contest = self.object
+        return (
+            self.request.user.is_superuser
+            or self.is_editor
+            or self.is_tester
+            or (
+                contest.can_join
+                and (contest.ended or self.active_participation is not None)
+            )
+        )
 
     def should_bypass_access_check(self, contest):
         return False
@@ -932,77 +990,73 @@ class ContestDetail(
         return context
 
 
-class ContestProblems(ContestMixin, SolvedProblemMixin, TitleMixin, DetailView):
+class ContestProblems(ContestMixin, TitleMixin, DetailView):
     template_name = "contest/problems.html"
 
     def get_title(self):
         return _("Problems in %s") % self.object.name
-
-    @cached_property
-    def profile(self):
-        if not self.request.user.is_authenticated:
-            return None
-        return self.request.profile
 
     def get_context_data(self, **kwargs):
         if not self.object.can_see_problems(self.request.user):
             raise Http404()
         context = super().get_context_data(**kwargs)
         contest = self.object
-        contest_problem_ids = get_contest_problem_ids(contest.id)
+        entries = get_contest_problems(contest)
+        contest_problems = [entry for entry in entries if entry.problem_id]
+        contest_quizzes = [entry for entry in entries if entry.quiz_id]
         Problem.prefetch_cache_i18n_name(
-            self.request.LANGUAGE_CODE, *contest_problem_ids
+            self.request.LANGUAGE_CODE,
+            *(entry.problem_id for entry in contest_problems),
         )
-        context["contest_problems"] = Problem.get_cached_instances(*contest_problem_ids)
-        context["problems"] = context["contest_problems"]
-
-        # Quizzes
-        contest_quizzes = (
-            ContestProblem.objects.filter(contest=contest, quiz__isnull=False)
-            .select_related("quiz")
-            .order_by("order")
-        )
+        context["contest_problems"] = contest_problems
+        context["contest_item_indices"] = {
+            entry.id: index for index, entry in enumerate(entries)
+        }
         context["contest_quizzes"] = contest_quizzes
         context["result_hidden_contest_quiz_ids"] = set(
             cq.id for cq in contest_quizzes if cq.is_result_hidden
         )
 
         # User's quiz attempt data for display
-        is_in_contest = contest.is_in_contest(self.request.user)
-        if self.profile and is_in_contest and self.request.in_contest:
-            from judge.models.quiz import QuizAttempt
-
-            quiz_user_data = {}
-            for cq in contest_quizzes:
-                attempts = QuizAttempt.objects.filter(
-                    quiz=cq.quiz,
-                    user=self.profile,
-                    contest_participation=self.request.participation,
+        participation = self.active_participation
+        if participation is not None and contest_quizzes:
+            quiz_points = {entry.quiz_id: entry.points for entry in contest_quizzes}
+            best_attempts = (
+                QuizAttempt.objects.filter(
+                    quiz_id__in=quiz_points,
+                    user=self.request.profile,
+                    contest_participation=participation,
                     is_submitted=True,
                 )
-                best = attempts.order_by("-score").first()
+                .annotate(
+                    attempt_count=Window(Count("id"), partition_by="quiz_id"),
+                    rank=Window(
+                        RowNumber(),
+                        partition_by="quiz_id",
+                        order_by=[F("score").desc(nulls_last=True), F("id").asc()],
+                    ),
+                )
+                .filter(rank=1)
+                .order_by()
+            )
+            quiz_user_data = {}
+            for best in best_attempts:
                 contest_score = None
-                if best and best.score is not None and best.max_score:
+                if best.score is not None and best.max_score:
                     contest_score = (
-                        float(best.score) / float(best.max_score) * cq.points
+                        float(best.score)
+                        / float(best.max_score)
+                        * quiz_points[best.quiz_id]
                     )
-                quiz_user_data[cq.quiz.id] = {
+                quiz_user_data[best.quiz_id] = {
                     "best_score": contest_score,
-                    "best_attempt_id": best.id if best else None,
-                    "attempt_count": attempts.count(),
+                    "best_attempt_id": best.id,
+                    "attempt_count": best.attempt_count,
                 }
             context["quiz_user_data"] = quiz_user_data
 
-        # Determine if user is actively in this contest (live or virtual)
-        context["is_in_contest"] = is_in_contest
-        context["current_contest"] = (
-            self.request.participation.contest
-            if (
-                self.request.in_contest
-                and self.request.participation.contest_id == contest.id
-            )
-            else None
-        )
+        context["is_in_contest"] = participation is not None
+        context["can_view_problemset"] = self.can_view_problemset
 
         context["has_hidden_subtasks"] = contest.format.has_hidden_subtasks
         context["hide_contest_scoreboard"] = contest.scoreboard_visibility in (
@@ -1014,15 +1068,9 @@ class ContestProblems(ContestMixin, SolvedProblemMixin, TitleMixin, DetailView):
             contest, self.request.user
         )
 
-        if self.profile:
-            if is_in_contest:
-                context["completed_problem_ids"] = self.get_completed_problems()
-                context["attempted_problems"] = self.get_attempted_problems()
-            else:
-                from judge.utils.problems import user_attempted_ids, user_completed_ids
-
-                context["completed_problem_ids"] = user_completed_ids(self.profile)
-                context["attempted_problems"] = user_attempted_ids(self.profile)
+        if participation is not None and not contest.format.has_hidden_subtasks:
+            context["completed_problem_ids"] = contest_completed_ids(participation)
+            context["attempted_problems"] = contest_attempted_ids(participation)
 
         # Clarifications
         if contest.use_clarifications and context["can_view_clarifications"]:
@@ -1181,14 +1229,24 @@ class ContestJoin(LoginRequiredMixin, ContestMixin, BaseDetailView):
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()
+        form = (
+            ContestAccessCodeForm(request.POST)
+            if "access_code" in request.POST
+            else None
+        )
+        access_code = (
+            form.cleaned_data["access_code"]
+            if form is not None and form.is_valid()
+            else None
+        )
         try:
-            return self.join_contest(request)
+            return self.join_contest(request, access_code)
         except ContestAccessDenied:
-            if request.POST.get("access_code"):
-                return self.ask_for_access_code(ContestAccessCodeForm(request.POST))
-            else:
-                return HttpResponseRedirect(request.path)
+            if form is not None:
+                return self.ask_for_access_code(form)
+            return HttpResponseRedirect(request.path)
 
+    @transaction.atomic
     def join_contest(self, request, access_code=None):
         contest = self.object
 
@@ -1200,8 +1258,6 @@ class ContestJoin(LoginRequiredMixin, ContestMixin, BaseDetailView):
             )
 
         profile = request.profile
-        if profile.current_contest is not None:
-            profile.remove_contest()
 
         if (
             not request.user.is_superuser
@@ -1221,33 +1277,21 @@ class ContestJoin(LoginRequiredMixin, ContestMixin, BaseDetailView):
             and contest.access_code
             and access_code != contest.access_code
         )
-        if contest.ended:
-            if requires_access_code:
-                raise ContestAccessDenied()
+        if contest.ended and requires_access_code:
+            raise ContestAccessDenied()
 
-            while True:
-                virtual_id = max(
-                    (
-                        ContestParticipation.objects.filter(
-                            contest=contest, user=profile
-                        ).aggregate(virtual_id=Max("virtual"))["virtual_id"]
-                        or 0
-                    )
-                    + 1,
-                    1,
-                )
-                try:
-                    participation = ContestParticipation.objects.create(
-                        contest=contest,
-                        user=profile,
-                        virtual=virtual_id,
-                        real_start=timezone.now(),
-                    )
-                # There is obviously a race condition here, so we keep trying until we win the race.
-                except IntegrityError:
-                    pass
-                else:
-                    break
+        # Serialize this user's joins so concurrent virtual starts allocate distinct IDs.
+        Profile.objects.select_for_update().only("id").get(pk=profile.pk)
+        if contest.ended:
+            last_virtual_id = ContestParticipation.objects.filter(
+                contest=contest, user=profile, virtual__gt=0
+            ).aggregate(last_virtual_id=Max("virtual"))["last_virtual_id"]
+            participation = ContestParticipation.objects.create(
+                contest=contest,
+                user=profile,
+                virtual=(last_virtual_id or 0) + 1,
+                real_start=timezone.now(),
+            )
         else:
             SPECTATE = ContestParticipation.SPECTATE
             LIVE = ContestParticipation.LIVE
@@ -1277,30 +1321,21 @@ class ContestJoin(LoginRequiredMixin, ContestMixin, BaseDetailView):
                     )[0]
 
         profile.current_contest = participation
-        profile.save()
+        profile.save(update_fields=["current_contest"])
         contest._updating_stats_only = True
         contest.update_user_count()
         return HttpResponseRedirect(reverse("contest_problems", args=(contest.key,)))
 
     def ask_for_access_code(self, form=None):
         contest = self.object
-        wrong_code = False
-        if form:
-            if form.is_valid():
-                if form.cleaned_data["access_code"] == contest.access_code:
-                    return self.join_contest(
-                        self.request, form.cleaned_data["access_code"]
-                    )
-                wrong_code = True
-        else:
-            form = ContestAccessCodeForm()
         return render(
             self.request,
             "contest/access_code.html",
             {
-                "form": form,
-                "wrong_code": wrong_code,
+                "form": form if form is not None else ContestAccessCodeForm(),
+                "wrong_code": form is not None and form.is_valid(),
                 "title": _('Enter access code for "%s"') % contest.name,
+                "virtual_duration": contest.virtual_duration if contest.ended else None,
             },
         )
 
@@ -1328,7 +1363,7 @@ class ContestLeave(LoginRequiredMixin, ContestMixin, BaseDetailView):
 ContestDay = namedtuple("ContestDay", "date weekday is_pad is_today starts ends oneday")
 
 
-class ContestCalendar(TitleMixin, ContestListMixin, TemplateView):
+class ContestCalendar(TitleMixin, TemplateView):
     firstweekday = SUNDAY
     weekday_classes = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
     template_name = "contest/calendar.html"
@@ -1341,7 +1376,7 @@ class ContestCalendar(TitleMixin, ContestListMixin, TemplateView):
             raise ImproperlyConfigured(
                 _("ContestCalendar requires integer year and month")
             )
-        self.today = timezone.now().date()
+        self.today = timezone.localdate()
         return self.render()
 
     def render(self):
@@ -1350,7 +1385,10 @@ class ContestCalendar(TitleMixin, ContestListMixin, TemplateView):
 
     def get_contest_data(self, start, end):
         end += timedelta(days=1)
-        contests = self.get_queryset().filter(
+        visible_contests = Contest.get_visible_contests(
+            self.request.user, show_own_contests_only=True
+        )
+        contests = visible_contests.filter(
             Q(start_time__gte=start, start_time__lt=end)
             | Q(end_time__gte=start, end_time__lt=end)
         )
@@ -1402,23 +1440,28 @@ class ContestCalendar(TitleMixin, ContestListMixin, TemplateView):
             }
 
         dates = Contest.objects.aggregate(min=Min("start_time"), max=Max("end_time"))
-        min_month = (self.today.year, self.today.month)
+        current_month = self.today.year, self.today.month
+        min_month = max_month = current_month
         if dates["min"] is not None:
-            min_month = dates["min"].year, dates["min"].month
-        max_month = (self.today.year, self.today.month)
+            earliest = timezone.localtime(dates["min"])
+            min_month = min((earliest.year, earliest.month), current_month)
         if dates["max"] is not None:
-            max_month = max(
-                (dates["max"].year, dates["max"].month),
-                (self.today.year, self.today.month),
-            )
+            latest = timezone.localtime(dates["max"])
+            max_month = max((latest.year, latest.month), current_month)
 
         month = (self.year, self.month)
         if month < min_month or month > max_month:
             # 404 is valid because it merely declares the lack of existence, without any reason
             raise Http404()
 
-        context["now"] = timezone.now()
-        context["calendar"] = self.get_table()
+        context["now"] = self.today
+        calendar = self.get_table()
+        context["calendar"] = calendar
+        context["month_has_events"] = any(
+            not day.is_pad and (day.starts or day.oneday or day.ends)
+            for week in calendar
+            for day in week
+        )
         context["curr_month"] = date(self.year, self.month, 1)
 
         if month > min_month:
@@ -1469,105 +1512,89 @@ class ContestStats(TitleMixin, ContestMixin, DetailView):
             raise Http404()
 
         hidden_problem_ids = hidden_result_problem_ids(self.object, self.request.user)
-        queryset = Submission.objects.filter(contest_object=self.object)
-        if hidden_problem_ids:
-            queryset = queryset.exclude(problem_id__in=hidden_problem_ids)
-
-        ac_count = Count(
-            Case(When(result="AC", then=Value(1)), output_field=IntegerField())
-        )
-        ac_rate = CombinedExpression(
-            ac_count / Count("problem"), "*", Value(100.0), output_field=FloatField()
-        )
-
-        status_count_queryset = list(
-            queryset.values("problem__code", "result")
-            .annotate(count=Count("result"))
-            .values_list("problem__code", "result", "count"),
-        )
-        labels, codes = [], []
-        contest_problems = self.object.contest_problems.order_by("order")
+        contest_problems = self.object.contest_problems.filter(
+            problem_id__isnull=False
+        ).order_by("order", "id")
         if hidden_problem_ids:
             contest_problems = contest_problems.exclude(
                 problem_id__in=hidden_problem_ids
             )
-        contest_problems = contest_problems.values_list(
-            "problem__name", "problem__code"
+        problem_rows = list(contest_problems.values_list("problem_id", "problem__name"))
+        problem_indices = {
+            problem_id: index for index, (problem_id, _) in enumerate(problem_rows)
+        }
+        labels = [label for _, label in problem_rows]
+        queryset = Submission.objects.filter(
+            contest_object=self.object, problem_id__in=problem_indices
         )
-        if contest_problems:
-            labels, codes = zip(*contest_problems)
-        num_problems = len(labels)
-        status_counts = [[] for i in range(num_problems)]
-        for problem_code, result, count in status_count_queryset:
-            if problem_code in codes:
-                status_counts[codes.index(problem_code)].append((result, count))
-
-        result_data = defaultdict(partial(list, [0] * num_problems))
-        for i in range(num_problems):
-            for category in _get_result_data(defaultdict(int, status_counts[i]))[
-                "categories"
-            ]:
-                result_data[category["code"]][i] = category["count"]
-
-        problem_points = [[] for _ in range(num_problems)]
-        point_count_queryset = list(
-            queryset.values(
-                "problem__code", "contest__points", "contest__problem__points"
-            )
-            .annotate(count=Count("contest__points"))
-            .order_by("problem__code", "contest__points")
-            .values_list(
-                "problem__code", "contest__points", "contest__problem__points", "count"
-            )
+        judged_filter = (
+            Q(result__isnull=False)
+            & ~Q(result="")
+            & ~Q(status__in=Submission.IN_PROGRESS_GRADING_STATUS)
         )
-        counter = [[0 for _ in range(self.POINT_BIN + 1)] for _ in range(num_problems)]
-        for problem_code, point, max_point, count in point_count_queryset:
-            if (point == None) or (problem_code not in codes):
-                continue
-            problem_idx = codes.index(problem_code)
-            if max_point > 0:
-                bin_idx = math.floor(point * self.POINT_BIN / max_point)
-            else:
-                bin_idx = 0
-            bin_idx = max(min(bin_idx, self.POINT_BIN), 0)
-            counter[problem_idx][bin_idx] += count
-        for i in range(num_problems):
-            problem_points[i] = [
-                (j * 100 / self.POINT_BIN, counter[i][j])
-                for j in range(len(counter[i]))
-            ]
-
-        language_count_rows = list(
+        language_rows = list(
             queryset.values("language_id")
-            .annotate(count=Count("language_id"))
-            .filter(count__gt=0)
-            .order_by("-count")
-            .values_list("language_id", "count")
+            .annotate(
+                total=Count("pk"),
+                judged=Count("pk", filter=judged_filter),
+                accepted=Count("pk", filter=judged_filter & Q(result="AC")),
+            )
+            .order_by("-total", "language_id")
+            .values_list("language_id", "total", "judged", "accepted")
         )
-        language_ac_rate_rows = list(
-            queryset.values("language_id")
-            .annotate(ac_rate=ac_rate)
-            .filter(ac_rate__gt=0)
-            .values_list("language_id", "ac_rate")
-        )
+        if not language_rows:
+            return context
+
         language_names = dict(
             Language.objects.filter(
-                id__in={
-                    language_id
-                    for language_id, _ in language_count_rows + language_ac_rate_rows
-                }
+                id__in=[row[0] for row in language_rows]
             ).values_list("id", "name")
         )
         language_count = [
-            (language_names[language_id], count)
-            for language_id, count in language_count_rows
-            if language_id in language_names
+            (language_names[language_id], total)
+            for language_id, total, _, _ in language_rows
         ]
         language_ac_rate = [
-            (language_names[language_id], rate)
-            for language_id, rate in language_ac_rate_rows
-            if language_id in language_names
+            (language_names[language_id], 100 * accepted / judged)
+            for language_id, _, judged, accepted in language_rows
+            if judged
         ]
+        context["has_judged_submissions"] = bool(language_ac_rate)
+
+        judged_submissions = queryset.filter(judged_filter)
+        status_counts = [defaultdict(int) for _ in labels]
+        for problem_id, result, count in (
+            judged_submissions.values("problem_id", "result")
+            .annotate(count=Count("pk"))
+            .values_list("problem_id", "result", "count")
+        ):
+            status_counts[problem_indices[problem_id]][result] = count
+
+        result_data = defaultdict(partial(list, [0] * len(labels)))
+        problem_ac_rate = []
+        for index, counts in enumerate(status_counts):
+            result = _get_result_data(counts)
+            if result["total"]:
+                problem_ac_rate.append(
+                    (labels[index], 100 * counts["AC"] / result["total"])
+                )
+            for category in result["categories"]:
+                result_data[category["code"]][index] = category["count"]
+
+        point_bins = [[0] * (self.POINT_BIN + 1) for _ in labels]
+        for problem_id, points, max_points, count in (
+            judged_submissions.filter(contest__points__isnull=False)
+            .values("problem_id", "contest__points", "contest__problem__points")
+            .annotate(count=Count("pk"))
+            .values_list(
+                "problem_id", "contest__points", "contest__problem__points", "count"
+            )
+        ):
+            index = (
+                math.floor(points * self.POINT_BIN / max_points) if max_points else 0
+            )
+            bin_index = max(0, min(index, self.POINT_BIN))
+            point_bins[problem_indices[problem_id]][bin_index] += count
 
         stats = {
             "problem_status_count": {
@@ -1583,14 +1610,15 @@ class ContestStats(TitleMixin, ContestMixin, DetailView):
                     for name, data in result_data.items()
                 ],
             },
-            "problem_ac_rate": get_bar_chart(
-                queryset.values("contest__problem__order", "problem__name")
-                .annotate(ac_rate=ac_rate)
-                .order_by("contest__problem__order")
-                .values_list("problem__name", "ac_rate"),
-            ),
+            "problem_ac_rate": get_bar_chart(problem_ac_rate),
             "problem_point": [
-                get_histogram(problem_points[i]) for i in range(num_problems)
+                get_histogram(
+                    [
+                        (index * 100 / self.POINT_BIN, count)
+                        for index, count in enumerate(bins)
+                    ]
+                )
+                for bins in point_bins
             ],
             "language_count": get_pie_chart(language_count),
             "language_ac_rate": get_bar_chart(language_ac_rate),
@@ -1623,7 +1651,9 @@ def get_ranking_queryset(contest, queryset=None, show_final=False):
 
 def get_contest_problems(contest):
     """Fetch contest problems. Problem data accessed via cache (no JOIN)."""
-    problems = list(contest.contest_problems.select_related("quiz").order_by("order"))
+    problems = list(
+        contest.contest_problems.select_related("quiz").order_by("order", "id")
+    )
     # Pre-populate Django's FK cache from CacheableModel cache,
     # so contest_problem.problem.code hits cache instead of DB
     problem_ids = [cp.problem_id for cp in problems if cp.problem_id]
@@ -1889,7 +1919,7 @@ class ContestRanking(ContestRankingBase):
         if self.friend_only:
             followings = set(self.request.profile.get_following_ids(True))
             rows = [r for r in rows if r[1] in followings]
-        if self.favorite_ids:
+        if self.favorite_ids is not None:
             fav_set = set(self.favorite_ids)
             rows = [r for r in rows if r[1] in fav_set]
         return rows
@@ -1988,9 +2018,10 @@ class ContestRanking(ContestRankingBase):
         self.highlight_username = None
 
         # Parse favorite user IDs (max 50, from localStorage via JS)
-        self.favorite_ids = []
-        fav_param = self.request.GET.get("favorites", "")
-        if fav_param:
+        self.favorite_ids = None
+        fav_param = self.request.GET.get("favorites")
+        if fav_param is not None:
+            self.favorite_ids = []
             for x in fav_param.split(",")[:50]:
                 try:
                     self.favorite_ids.append(int(x))
@@ -2064,6 +2095,17 @@ class ContestRanking(ContestRankingBase):
         if not self.ajax_only:
             context["include_virtual"] = self.include_virtual
             context["friend_only"] = self.friend_only
+            context["favorites_only"] = self.favorite_ids is not None
+            context["can_export_ranking"] = self.page_obj is not None
+            filters = {
+                "friend": int(self.friend_only),
+                "virtual": int(self.include_virtual),
+            }
+            if self.search_query:
+                filters["search"] = self.search_query
+            if self.favorite_ids is not None:
+                filters["favorites"] = ",".join(map(str, self.favorite_ids))
+            context["ranking_filter_query"] = "?" + urlencode(filters)
             context["last_msg"] = event.last()
         return context
 
@@ -2072,16 +2114,19 @@ class ContestFinalRanking(LoginRequiredMixin, ContestRanking):
     page_type = "final_ranking"
     show_final = True
 
-    def get_ranking_list(self):
-        if not self.object.can_manage_activity_by(self.request.user):
+    def get_title(self):
+        return _("%(contest)s Final rankings") % {"contest": self.object.name}
+
+    def get_object(self, queryset=None):
+        contest = super().get_object(queryset)
+        if not contest.can_manage_activity_by(self.request.user):
             raise Http404()
-        has_hidden = (
-            self.object.format.has_hidden_subtasks
-            or self.object.contest_problems.filter(is_result_hidden=True).exists()
-        )
-        if not has_hidden:
+        if not (
+            contest.format.has_hidden_subtasks
+            or contest.contest_problems.filter(is_result_hidden=True).exists()
+        ):
             raise Http404()
-        return super().get_ranking_list()
+        return contest
 
 
 class ContestParticipationList(LoginRequiredMixin, ContestRankingBase):
@@ -2111,19 +2156,29 @@ class ContestParticipationList(LoginRequiredMixin, ContestRankingBase):
         profiles = build_ranking_profiles(contest, problems, qs)
 
         live_link = format_html(
-            '<a href="{2}#!{1}">{0}</a>',
-            _("Live"),
-            self.profile.username,
+            '<a href="{}?{}">{}</a>',
             reverse("contest_ranking", args=[contest.key]),
+            urlencode({"user": self.profile.username, "virtual": 0}),
+            _("Live"),
         )
-        users = ((user.participation.virtual or live_link, user) for user in profiles)
+        users = [
+            (
+                (
+                    _("Virtual %(number)s") % {"number": user.participation.virtual}
+                    if user.participation.virtual
+                    else live_link
+                ),
+                user,
+            )
+            for user in profiles
+        ]
         return users, problems
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["has_rating"] = False
         context["now"] = timezone.now()
-        context["rank_header"] = _("Participation")
+        context["rank_header"] = _("Attempt")
         context["participation_tab"] = True
         return context
 
@@ -2532,6 +2587,12 @@ class ContestsSummaryView(DiggPaginatorMixin, ListView):
         )
         context["page_suffix"] = ""
 
+        school_query = query.copy()
+        school_query.pop("school", None)
+        school_query = school_query.urlencode()
+        context["summary_school_href"] = (
+            "?" + (school_query + "&" if school_query else "") + "school="
+        )
         context["summary_sort"] = self.summary_sort
         columns = {"rank": _("Rank"), "points": _("Points"), "school": _("School")}
         columns.update(
@@ -2707,6 +2768,11 @@ class OfficialContestList(ContestList):
             ("official_participant_count", _("Participant count (asc.)")),
             ("-official_participant_count", _("Participant count (desc.)")),
         ]
+        default_order = self.get_default_sort_order(self.request)
+        if default_order == "-relevance":
+            context["all_sort_options"].insert(0, ("-relevance", _("Relevance")))
+        context["default_contest_order"] = default_order
+        context["effective_contest_order"] = self.order
 
         return context
 
@@ -2782,61 +2848,31 @@ class ContestProblemset(ContestMixin, TitleMixin, DetailView):
 
     def get(self, request, *args, **kwargs):
         self.object = self.get_object()
-        contest = self.object
-
-        # Superusers, editors and testers can always see the problemset
-        if request.user.is_superuser or self.is_editor or self.is_tester:
-            return super().get(request, *args, **kwargs)
-
-        # If contest hasn't started yet (can_join is False when start_time > now), deny access
-        if not contest.can_join:
-            return generic_message(
-                request,
-                _("Problemset not available"),
-                _(
-                    "The contest has not started yet. Please wait until the contest begins."
-                ),
+        if self.can_view_problemset:
+            return self.render_to_response(self.get_context_data(object=self.object))
+        message = (
+            _("You must join the contest to view the problemset.")
+            if self.object.can_join
+            else _(
+                "The contest has not started yet. Please wait until the contest begins."
             )
-
-        # If contest has ended, allow access to everyone
-        if contest.ended:
-            return super().get(request, *args, **kwargs)
-
-        # Contest is ongoing - check if user is currently in the contest with contest mode on
-        # This properly handles windowed contests and respects the "In contest"/"Out contest" toggle
-        is_in_this_contest = (
-            getattr(request, "in_contest", False)
-            and getattr(request, "participation", None) is not None
-            and request.participation.contest == contest
         )
-        if not is_in_this_contest:
-            return generic_message(
-                request,
-                _("Problemset not available"),
-                _("You must join the contest to view the problemset."),
-            )
-
-        return super().get(request, *args, **kwargs)
+        return generic_message(request, _("Problemset not available"), message)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
 
-        # Get all contest problems with their details
-        # Filter out quiz-only entries (where problem_id is None)
-        contest_problems = list(
-            self.object.contest_problems.filter(problem_id__isnull=False)
-            .select_related("problem", "problem__data_files")
-            .order_by("order")
-        )
-
-        # Get contest problem IDs for prefetching
-        contest_problem_ids = [cp.problem_id for cp in contest_problems]
+        entries = self.object.contest_problems.select_related(
+            "problem", "problem__data_files"
+        ).order_by("order", "id")
+        contest_problems = [
+            (index, entry) for index, entry in enumerate(entries) if entry.problem_id
+        ]
         Problem.prefetch_cache_i18n_name(
-            self.request.LANGUAGE_CODE, *contest_problem_ids
+            self.request.LANGUAGE_CODE,
+            *(entry.problem_id for _, entry in contest_problems),
         )
-
         context["contest_problems"] = contest_problems
-        context["problems"] = [cp.problem for cp in contest_problems]
         return context
 
 

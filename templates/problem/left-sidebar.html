@@ -1,7 +1,7 @@
-{% set query_string = request.GET.urlencode() %}
+{% set query_string = problem_view_query_string %}
 {% set problem_feed_url = url('problem_feed') %}
 {% set problem_list_url = url('problem_list') %}
-{% if search_query %}
+{% if query_string %}
   {% set problem_feed_url = problem_feed_url + '?' + query_string %}
   {% set problem_list_url = problem_list_url + '?' + query_string %}
 {% endif %}

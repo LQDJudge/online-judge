@@ -9,10 +9,10 @@
 {% endblock %}
 
 {% block left_sidebar %}
-  {% include "user/user-left-sidebar.html" %}
+  {% include "organization/list-tabs.html" %}
 {% endblock %}
 
 {% block middle_content %}
-  <center><h2>{{title}}</h2></center>
+  <center><h2>{{ title }}</h2></center>
   {% include "organization/form.html" %}
 {% endblock %}

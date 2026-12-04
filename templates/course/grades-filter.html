@@ -5,13 +5,13 @@
         <label for="grade-search">{{ _('Search') }}</label>
         <div class="grades-search-input course-filter-input">
           <i class="fa fa-search" aria-hidden="true"></i>
-          <input id="grade-search" type="search" name="search" placeholder="{{ _('Username or name') }}" value="{{ search_query or '' }}">
+          <input id="grade-search" type="search" name="search" placeholder="{{ _('Search') }}" value="{{ search_query or '' }}">
         </div>
       </div>
       {% if organizations is defined and organizations %}
         <div class="grades-group-field course-filter-field">
-          <label for="search-org">{{ _('Group') }}</label>
-          <select id="search-org" name="orgs" multiple>
+          <label id="grades-group-label" for="search-org">{{ _('Group') }}</label>
+          <select id="search-org" name="orgs" data-placeholder="{{ _('Groups') }}..." multiple>
             {% for org in organizations %}
               <option value="{{ org.id }}"{% if org.id in (org_query or []) %} selected{% endif %}>{{ org.name }}</option>
             {% endfor %}

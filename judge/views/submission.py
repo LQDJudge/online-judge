@@ -1,5 +1,6 @@
 from collections import defaultdict
 from operator import attrgetter
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -457,12 +458,7 @@ class SubmissionsListBase(DiggPaginatorMixin, TitleMixin, ListView):
             )
         if self.in_contest:
             queryset = queryset.filter(contest_object=self.contest)
-            if not self.contest.can_see_full_scoreboard(self.request.user):
-                queryset = queryset.filter(user=self.request.profile)
-            if (
-                self.contest.format.has_hidden_subtasks
-                and not self.contest.can_manage_activity_by(self.request.user)
-            ):
+            if not self.can_see_other_contest_submissions:
                 queryset = queryset.filter(user=self.request.profile)
             if self.contest.freeze_after and not self.include_frozen:
                 queryset = queryset.exclude(
@@ -546,6 +542,13 @@ class SubmissionsListBase(DiggPaginatorMixin, TitleMixin, ListView):
             and not self.contest.can_manage_activity_by(self.request.user)
         )
 
+    @cached_property
+    def can_see_other_contest_submissions(self):
+        return (
+            not self.in_hidden_subtasks_contest()
+            and self.contest.can_see_full_scoreboard(self.request.user)
+        )
+
     def modify_attrs(self, submission):
         # Used to modify submission's info in contest with hidden subtasks
         batches = group_test_cases(
@@ -578,6 +581,9 @@ class SubmissionsListBase(DiggPaginatorMixin, TitleMixin, ListView):
         context["hide_contest_in_row"] = self.hide_contest_in_row()
 
         context["in_hidden_subtasks_contest"] = self.in_hidden_subtasks_contest()
+        context["can_filter_contest_friends"] = (
+            self.in_contest and self.can_see_other_contest_submissions
+        )
         if context["in_hidden_subtasks_contest"]:
             for submission in context["submissions"]:
                 self.modify_attrs(submission)
@@ -749,10 +755,13 @@ class ProblemSubmissionsBase(SubmissionsListBase):
         return _("All submissions for %s") % self.problem_name
 
     def get_content_title(self):
-        return format_html(
-            'All submissions for <a href="{1}">{0}</a>',
-            self.problem_name,
+        problem_link = format_html(
+            '<a href="{}">{}</a>',
             reverse("problem_detail", args=[self.problem.code]),
+            self.problem_name,
+        )
+        return mark_safe(
+            escape(_("Submissions for %(problem)s")) % {"problem": problem_link}
         )
 
     def access_check_contest(self, request):
@@ -798,6 +807,13 @@ class ProblemSubmissionsBase(SubmissionsListBase):
             context["last_msg"] = event.last()
         context["best_submissions_link"] = reverse(
             "ranked_submissions", kwargs={"problem": self.problem.code}
+        )
+        filter_query = urlencode(
+            {"status": self.selected_statuses, "language": self.selected_languages_key},
+            doseq=True,
+        )
+        context["problem_submissions_filter_suffix"] = (
+            f"?{filter_query}" if filter_query else ""
         )
         context["problem_result_hidden"] = (
             self.request.in_contest
@@ -852,14 +868,8 @@ class UserProblemSubmissions(ConditionalUserTabMixin, UserMixin, ProblemSubmissi
         }
 
     def get_content_title(self):
-        if self.request.user.is_authenticated and self.request.profile == self.profile:
-            return format_html(
-                """My submissions for <a href="{3}">{2}</a>""",
-                self.username,
-                reverse("user_page", args=[self.username]),
-                self.problem_name,
-                reverse("problem_detail", args=[self.problem.code]),
-            )
+        if self.is_own:
+            return super().get_content_title()
         return format_html(
             """<a href="{1}">{0}</a>'s submissions for <a href="{3}">{2}</a>""",
             self.username,
@@ -954,6 +964,7 @@ class AllSubmissions(InfinitePaginationMixin, GeneralSubmissions):
             )
             .order_by("id")
             .values_list("id", flat=True)
+            .distinct()
         )
         return editable_contest_ids
 
@@ -1030,7 +1041,12 @@ class ContestSubmissions(
 
     @cached_property
     def user_filter(self):
-        return self.request.GET.get("user_filter", "me")
+        selected = self.request.GET.get("user_filter")
+        if selected == "all":
+            return selected
+        if selected == "friends" and self.can_see_other_contest_submissions:
+            return selected
+        return "me"
 
     @cached_property
     def selected_problem(self):
@@ -1047,6 +1063,10 @@ class ContestSubmissions(
         queryset = super().get_queryset()
         if self.user_filter == "me":
             queryset = queryset.filter(user=self.request.profile)
+        elif self.user_filter == "friends":
+            queryset = queryset.filter(
+                user_id__in=self.request.profile.get_following_ids(True)
+            )
         if self.selected_problem:
             queryset = queryset.filter(problem=self.selected_problem)
         return queryset
@@ -1123,7 +1143,9 @@ class UserContestSubmissions(ForceContestMixin, UserProblemSubmissions):
         context["can_edit"] = self.contest.can_manage_activity_by(self.request.user)
         context["can_access"] = self.contest.is_accessible_by(self.request.user)
         context["now"] = timezone.now()
-        context["user_filter"] = "me"
+        context["user_filter"] = "me" if self.is_own else "participant"
+        if not self.is_own:
+            context["contest_submission_username"] = self.username
         contest_problem_ids = get_contest_problem_ids(self.contest.id)
         Problem.prefetch_cache_i18n_name(
             self.request.LANGUAGE_CODE, *contest_problem_ids
@@ -1135,6 +1157,14 @@ class UserContestSubmissions(ForceContestMixin, UserProblemSubmissions):
 
 class UserContestSubmissionsAjax(UserContestSubmissions):
     template_name = "submission/user-ajax.html"
+
+    def access_check(self, request):
+        if self.participation.contest_id != self.contest.id:
+            raise Http404()
+        return super().access_check(request)
+
+    def get_queryset(self):
+        return super().get_queryset().filter(contest__participation=self.participation)
 
     def contest_time(self, s):
         return None

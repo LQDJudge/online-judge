@@ -1,141 +1,105 @@
 {% extends "organization/home-base.html" %}
 
-{% block org_js %}
-  <script>
-    $(function() {
-      $('.moderation-log-table').on('click', '.toggle-text', function(e) {
-        e.preventDefault();
-        var $this = $(this);
-        var $container = $this.closest('.expandable-text');
-        var $short = $container.find('.text-short');
-        var $full = $container.find('.text-full');
-
-        if ($full.is(':visible')) {
-          $full.hide();
-          $short.show();
-          $this.text('{{ _("...More") }}');
-        } else {
-          $short.hide();
-          $full.show();
-          $this.text('{{ _("Less") }}');
-        }
-      });
-    });
-  </script>
-{% endblock %}
-
-{% macro expandable(short_text, full_text) %}
-  {% if full_text|length > 80 %}
-    {% set display_text = short_text[:-3] if short_text.endswith('...') else short_text %}
-    <span class="expandable-text">
-      <span class="text-short gray">{{ display_text }}</span>
-      <span class="text-full gray">{{ full_text }}</span>
-      <a class="toggle-text">{{ _("...More") }}</a>
-    </span>
+{% macro expandable(text) %}
+  {% if text|length > 80 %}
+    <details class="moderation-log-note">
+      <summary>
+        <span class="moderation-log-preview">{{ text|truncate(80, true, '…', 0) }}</span>
+        <span class="moderation-log-collapse">{{ _('Less') }}</span>
+      </summary>
+      <div>{{ text }}</div>
+    </details>
   {% else %}
-    <span class="gray">{{ full_text }}</span>
+    {{ text }}
   {% endif %}
 {% endmacro %}
 
+{% block middle_title %}
+  <div class="page-heading organization-review-header moderation-log-header">
+    <h2>{{ title }}</h2>
+    <form class="moderation-log-filter" method="get">
+      <label for="moderation-action">{{ _('Action') }}</label>
+      <select id="moderation-action" name="action">
+        <option value="">{{ _('All') }}</option>
+        {% for action, label in action_choices %}
+          <option value="{{ action }}"{% if selected_action == action %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button class="action-btn small" type="submit">{{ _('Apply') }}</button>
+    </form>
+  </div>
+{% endblock %}
+
 {% block middle_content %}
   {% if logs %}
-    <div class="moderation-log-table">
+    <div class="moderation-log-table" tabindex="0" role="region" aria-label="{{ title }}">
       <table class="table striped">
         <thead>
           <tr>
-            <th>{{ _('Time') }}</th>
-            <th>{{ _('Moderator') }}</th>
-            <th>{{ _('Action') }}</th>
-            <th>{{ _('Content') }}</th>
-            <th>{{ _('Preview') }}</th>
-            <th>{{ _('Reason') }}</th>
+            <th scope="col">{{ _('Time') }}</th>
+            <th scope="col">{{ _('Moderator') }}</th>
+            <th scope="col">{{ _('Action') }}</th>
+            <th scope="col">{{ _('Content') }}</th>
+            <th scope="col">{{ _('Preview') }}</th>
+            <th scope="col">{{ _('Reason') }}</th>
           </tr>
         </thead>
         <tbody>
           {% for log in logs %}
+            {% set content_obj = log.content_object %}
             <tr>
-              <td title="{{ log.created_at }}">
-                {{ relative_time(log.created_at) }}
+              <td>
+                <time class="moderation-log-time" datetime="{{ log.created_at|date('c') }}">
+                  {{ log.created_at|date('SHORT_DATE_FORMAT') }}
+                  <small>{{ log.created_at|date('TIME_FORMAT') }}</small>
+                </time>
               </td>
               <td>
                 {% if log.is_automated %}
-                  <span class="badge background-blue white" style="padding: 2px 6px; border-radius: 3px;">
-                    <i class="fa fa-robot"></i> {{ _('LLM') }}
-                  </span>
-                {% elif log.moderator %}
-                  {{ link_user(log.moderator) }}
+                  <span class="moderation-log-status"><i class="fa fa-robot" aria-hidden="true"></i> {{ _('LLM') }}</span>
+                {% elif log.moderator_id %}
+                  {{ link_user(log.moderator_id) }}
                 {% else %}
-                  <span class="gray">{{ _('Unknown') }}</span>
+                  {{ _('Unknown') }}
                 {% endif %}
               </td>
               <td>
-                {% if log.action == 'hide_comment' %}
-                  <span class="badge background-red white" style="padding: 2px 6px; border-radius: 3px;">
-                    <i class="fa fa-eye-slash"></i> {{ _('Hide') }}
-                  </span>
-                {% elif log.action == 'unhide_comment' %}
-                  <span class="badge background-green white" style="padding: 2px 6px; border-radius: 3px;">
-                    <i class="fa fa-eye"></i> {{ _('Unhide') }}
-                  </span>
-                {% elif log.action == 'keep_comment' %}
-                  <span class="badge background-green white" style="padding: 2px 6px; border-radius: 3px;">
-                    <i class="fa fa-check"></i> {{ _('Keep') }}
-                  </span>
-                {% elif log.action == 'approve_post' %}
-                  <span class="badge background-green white" style="padding: 2px 6px; border-radius: 3px;">
-                    <i class="fa fa-check"></i> {{ _('Approve') }}
-                  </span>
-                {% elif log.action == 'reject_post' %}
-                  <span class="badge background-red white" style="padding: 2px 6px; border-radius: 3px;">
-                    <i class="fa fa-times"></i> {{ _('Reject') }}
-                  </span>
-                {% elif log.action == 'skip' %}
-                  <span class="badge background-gray white" style="padding: 2px 6px; border-radius: 3px;">
-                    <i class="fa fa-forward"></i> {{ _('Skipped') }}
-                  </span>
-                {% else %}
-                  {{ log.get_action_display() }}
-                {% endif %}
+                {% set tone = 'negative' if log.action in ('hide_comment', 'reject_post') else ('positive' if log.action in ('unhide_comment', 'keep_comment', 'approve_post') else 'neutral') %}
+                <span class="moderation-log-status" data-tone="{{ tone }}">{{ log.get_action_display() }}</span>
               </td>
               <td>
-                {% set content_obj = log.content_object %}
-                {% if content_obj %}
-                  {% if log.content_type.model == 'comment' %}
-                    <a href="{{ content_obj.get_absolute_url() }}">
-                      {{ _('Comment') }} #{{ log.object_id }}
-                    </a>
-                    {% if content_obj.author %}
-                      {{ _('by') }} {{ link_user(content_obj.author) }}
-                    {% endif %}
-                  {% elif log.content_type.model == 'blogpost' %}
-                    <a href="{{ content_obj.get_absolute_url() }}">{{ content_obj.title[:50] }}</a>
+                {% if content_obj and log.content_type.model == 'comment' %}
+                  {% if content_obj.link %}
+                    <a href="{{ content_obj.get_absolute_url() }}">{{ _('Comment') }} #{{ log.object_id }}</a>
                   {% else %}
-                    {{ log.content_type.model }} #{{ log.object_id }}
+                    {{ _('Comment') }} #{{ log.object_id }}
+                  {% endif %}
+                  {{ _('by') }} {{ link_user(content_obj.author_id) }}
+                {% elif content_obj and log.content_type.model == 'blogpost' %}
+                  {% if content_obj.visible %}
+                    <a href="{{ content_obj.get_absolute_url() }}">{{ content_obj.title }}</a>
+                  {% else %}
+                    <a href="{{ url('edit_organization_blog', organization.id, organization.slug, content_obj.id) }}">{{ content_obj.title }}</a>
                   {% endif %}
                 {% else %}
-                  <span class="gray">{{ log.content_type.model }} #{{ log.object_id }} ({{ _('deleted') }})</span>
+                  {{ log.content_type.model }} #{{ log.object_id }}{% if not content_obj %} ({{ _('deleted') }}){% endif %}
                 {% endif %}
               </td>
               <td>
-                {% set content_obj = log.content_object %}
-                {% if content_obj %}
-                  {% if log.content_type.model == 'comment' and content_obj.body %}
-                    {{ expandable(content_obj.body|truncate(80, True), content_obj.body[:500]) }}
-                  {% elif log.content_type.model == 'blogpost' and content_obj.content %}
-                    {% set stripped = content_obj.content|striptags %}
-                    {{ expandable(stripped|truncate(80, True), stripped[:500]) }}
-                  {% else %}
-                    <span class="gray">-</span>
-                  {% endif %}
+                {% if content_obj and log.content_type.model == 'comment' and content_obj.body %}
+                  {{ expandable(content_obj.body[:500]) }}
+                {% elif content_obj and log.content_type.model == 'blogpost' and content_obj.content %}
+                  {% set preview = content_obj.content|striptags %}
+                  {{ expandable(preview[:500]) }}
                 {% else %}
-                  <span class="gray">-</span>
+                  <span class="gray">—</span>
                 {% endif %}
               </td>
               <td>
                 {% if log.reason %}
-                  {{ expandable(log.reason[:80], log.reason) }}
+                  {{ expandable(log.reason) }}
                 {% else %}
-                  <span class="gray">-</span>
+                  <span class="gray">—</span>
                 {% endif %}
               </td>
             </tr>
@@ -143,12 +107,12 @@
         </tbody>
       </table>
     </div>
-
-    {% include "list-pages.html" %}
+    {% if page_obj.has_other_pages() %}
+      {% include "list-pages.html" %}
+    {% endif %}
   {% else %}
-    <div class="empty-message">
-      <i class="fa fa-check-circle gray" style="font-size: 3em;"></i>
-      <p>{{ _('No moderation actions recorded yet.') }}</p>
-    </div>
+    <p class="edit-form-surface">
+      {{ _('No results found.') if selected_action else _('No moderation actions recorded yet.') }}
+    </p>
   {% endif %}
 {% endblock %}

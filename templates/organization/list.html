@@ -6,95 +6,71 @@
 {% block js_media %}
   <script type="text/javascript">
     $(document).ready(function () {
-      $('#community-tab').attr('href', changeTabParameter('community'));
-      $('#mine-tab').attr('href', changeTabParameter('mine'));
-      $('#public-tab').attr('href', changeTabParameter('public'));
-      $('#private-tab').attr('href', changeTabParameter('private'));
-      $('#blocked-tab').attr('href', changeTabParameter('blocked'));
       registerNavigation();
 
-      var $form = $('form#filter-form');
-
-      $form.on('submit', function(e) {
-        e.preventDefault();
-        submitFormWithParams($form, "GET");
-      });
-
-      $('#order').select2();
+      $('#order').select2({width: '100%'});
+      {% include "widgets/select2-filter-labels.js" %}
     });
   </script>
   {% block contest_list_js %}{% endblock %}
 {% endblock %}
 
 {% block left_sidebar %}
-  <div class="left-sidebar">
-    {% if request.user.is_authenticated %}
-      {{ make_tab_item('mine', 'fa fa-user', request.path + '?tab=mine', _('Mine')) }}
-    {% endif %}
-    {{ make_tab_item('community', 'fa fa-comments', request.path + '?tab=community', _('Communities')) }}
-    {{ make_tab_item('public', 'fa fa-globe', request.path + '?tab=public', _('Public')) }}
-    {{ make_tab_item('private', 'fa fa-lock', request.path + '?tab=private', _('Private')) }}
-    {% if request.user.is_authenticated %}
-      {{ make_tab_item('blocked', 'fa fa-ban', request.path + '?tab=blocked', _('Blocked')) }}
-    {% endif %}
-  </div>
-{% endblock %}
-
-{% block right_sidebar %}
-  <div class="right-sidebar organizations-right-sidebar">
-    {% include "organization/search-form.html" %}
-  </div>
+  {% include "organization/list-tabs.html" %}
 {% endblock %}
 
 {% macro org_list(queryset, tab) %}
   {% if queryset %}
+    {% set is_open_tab = tab in ('public', 'community') %}
     <div class="organization-container">
       {% for org in queryset %}
         <div class="organization-card" role="link" tabindex="0"
              onclick="if (!event.target.closest('a, button, form')) location.href='{{ org.get_absolute_url() }}';"
-             onkeydown="if (event.key === 'Enter') location.href='{{ org.get_absolute_url() }}';">
+             onkeydown="if (event.target === this && event.key === 'Enter') location.href='{{ org.get_absolute_url() }}';">
           {% if org.organization_image %}
-            <img class="org-logo" loading="lazy" src="{{ org.organization_image.url }}" alt="{{ org.name }}"
+            <img class="org-logo" loading="lazy" src="{{ org.organization_image.url }}" alt=""
                  onerror="this.onerror=null;this.src='{{ static('icons/icon.svg') }}';">
           {% else %}
-            <img class="org-logo" loading="lazy" src="{{ static('icons/icon.svg') }}" alt="{{ org.name }}"
+            <img class="org-logo" loading="lazy" src="{{ static('icons/icon.svg') }}" alt=""
                  onerror="this.onerror=null;this.src='{{ static('icons/logo.svg') }}';">
           {% endif %}
           <div class="org-details">
             <span class="organization-card-name">
               <a href="{{ org.get_absolute_url() }}">{{ org.name }}</a>
-              {% if tab == 'mine' and org.is_official_school %}
-                <span class="official-school-badge">
-                  <i class="fa fa-university" aria-hidden="true"></i>
-                  {{ _('Official school') }}
-                </span>
-              {% endif %}
-              {% if org.is_community %}
-                <span class="community-badge" title="{{ _('Community') }}">
-                  <i class="fa fa-comments"></i>
-                </span>
-              {% endif %}
             </span>
+            <div>
+              <span class="organization-type-badge{% if org.is_official_school %} official-school-badge{% endif %}">
+                {% if org.is_official_school %}
+                  <i class="fa fa-school" aria-hidden="true"></i>
+                  {{ _('Official school') }}
+                {% elif org.is_community %}
+                  <i class="fa fa-comments" aria-hidden="true"></i>
+                  {{ _('Community') }}
+                {% else %}
+                  <i class="fa fa-users" aria-hidden="true"></i>
+                  {{ _('Group') }}
+                {% endif %}
+              </span>
+            </div>
             <span class="organization-card-members"><i>{{ org.member_count }} {{ _('members') }}</i>
-              {% if request.profile and org.id in request.profile.get_admin_organization_ids() %}
-                <i class="fa fa-crown gold" title="{{ _('You are an admin of this organization') }}"></i>
+              {% if org.id in admin_organization_ids %}
+                <span class="organization-admin-icon" role="img" tabindex="0" aria-label="{{ _('Admin') }}">
+                  <i class="fa fa-crown gold" aria-hidden="true"></i>
+                  <span class="sidebox background-white organization-admin-tooltip" aria-hidden="true">{{ _('Admin') }}</span>
+                </span>
               {% endif %}
             </span>
           </div>
-          {% if tab == 'mine' %}
+          {% if tab == 'mine' or (is_open_tab and request.profile and org.id in request.profile.get_organization_ids()) %}
             <div class="action-btn organization-card-action">{{ _('View') }}</div>
-          {% elif tab == 'public' or tab == 'community' %}
-            {% if request.profile and org.id in request.profile.get_organization_ids() %}
-              <div class="action-btn organization-card-action">{{ _('View') }}</div>
-            {% else %}
-              <form method="post" action="{{ url('join_organization', org.id, org.slug) }}">
-                {% csrf_token %}
-                <button type="submit" class="action-btn organization-card-action">{{ _('Join') }}</button>
-              </form>
-            {% endif %}
+          {% elif is_open_tab %}
+            <form method="post" action="{{ url('join_organization', org.id, org.slug) }}">
+              {% csrf_token %}
+              <button type="submit" class="action-btn organization-card-action">{{ _('Join') }}</button>
+            </form>
           {% elif tab == 'private' %}
             <a href="{{ url('request_organization', org.id, org.slug) }}"
-               class="action-btn organization-card-action">{{ _('Request membership') }}</a>
+               class="action-btn organization-card-action organization-request-action">{{ _('Request membership') }}</a>
           {% else %}
             <form method="post" action="{{ url('unblock_organization', org.id, org.slug) }}">
               {% csrf_token %}
@@ -111,43 +87,20 @@
 {% endmacro %}
 
 {% block middle_content %}
-  {% if current_tab == 'community' %}
-    {% if organizations %}
-      {{ org_list(organizations, 'community') }}
-    {% else %}
-      <i> {{ _('There are no communities yet.') }} </i>
-    {% endif %}
-  {% endif %}
-
-  {% if current_tab == 'mine' %}
-    {% if organizations %}
-      {{ org_list(organizations, 'mine') }}
-    {% else %}
-      <i> {{ _('You have not joined any group yet.') }} </i>
-    {% endif %}
-  {% endif %}
-
-  {% if current_tab == 'public' %}
-    {% if organizations %}
-      {{ org_list(organizations, 'public') }}
-    {% else %}
-      <i> {{ _('There is no public group.') }} </i>
-    {% endif %}
-  {% endif %}
-
-  {% if current_tab == 'private' %}
-    {% if organizations %}
-      {{ org_list(organizations, 'private') }}
-    {% else %}
-      <i> {{ _('There is no private group.') }} </i>
-    {% endif %}
-  {% endif %}
-
-  {% if current_tab == 'blocked' %}
-    {% if organizations %}
-      {{ org_list(organizations, 'blocked') }}
-    {% else %}
-      <i> {{ _('There is no blocked group.') }} </i>
-    {% endif %}
+  {% include "organization/search-form.html" %}
+  {% if organizations %}
+    {{ org_list(organizations, current_tab) }}
+  {% elif organization_query %}
+    <p>{{ _('No groups match your search.') }}</p>
+  {% elif current_tab == 'community' %}
+    <p>{{ _('There are no communities yet.') }}</p>
+  {% elif current_tab == 'mine' %}
+    <p>{{ _('You have not joined any group yet.') }}</p>
+  {% elif current_tab == 'public' %}
+    <p>{{ _('There is no public group.') }}</p>
+  {% elif current_tab == 'private' %}
+    <p>{{ _('There is no private group.') }}</p>
+  {% elif current_tab == 'blocked' %}
+    <p>{{ _('There is no blocked group.') }}</p>
   {% endif %}
 {% endblock %}

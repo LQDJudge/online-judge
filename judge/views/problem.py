@@ -79,6 +79,7 @@ from judge.utils.diggpaginator import DiggPaginator
 from judge.utils.public_visibility import is_site_public
 from judge.utils.hidden_results import (
     hidden_result_best_submission_problem_ids,
+    hidden_result_problem_ids,
     is_problem_result_hidden,
     mark_hidden_result_submissions,
 )
@@ -102,6 +103,7 @@ from judge.utils.views import (
     SingleObjectFormView,
     TitleMixin,
     generic_message,
+    paginate_query_context,
 )
 from judge.views.pagevote import PageVoteDetailView
 from judge.views.bookmark import BookMarkDetailView
@@ -240,8 +242,9 @@ class SolvedProblemMixin(object):
                 for problem_id, data in result.items()
                 if problem_id not in hidden_problem_ids
             }
-        if queryset_ids:
-            result = {i: v for i, v in result.items() if i in queryset_ids}
+        if queryset_ids is not None:
+            problem_ids = set(queryset_ids)
+            result = {i: v for i, v in result.items() if i in problem_ids}
         result = list(result.values())
         result = sorted(result, key=lambda d: -d["last_submission"])
         if limit:
@@ -586,8 +589,9 @@ class ProblemList(QueryStringSortMixin, TitleMixin, SolvedProblemMixin, ListView
     model = Problem
     title = gettext_lazy("Problems")
     context_object_name = "problems"
-    template_name = "problem/list.html"
+    template_name = "problem/list-top.html"
     paginate_by = 50
+    problem_list_path = None
     sql_sort = frozenset(("date", "points", "ac_rate", "user_count", "code"))
     manual_sort = frozenset(("name", "group", "solved"))
     all_sorts = sql_sort | manual_sort
@@ -619,11 +623,11 @@ class ProblemList(QueryStringSortMixin, TitleMixin, SolvedProblemMixin, ListView
     def sort_queryset(self, queryset):
         sort_key = self.order.lstrip("-")
         if sort_key in self.sql_sort:
-            queryset = queryset.order_by(self.order)
+            queryset = queryset.order_by(self.order, "id")
         elif sort_key == "name":
-            queryset = queryset.order_by(self.order)
+            queryset = queryset.order_by(self.order, "id")
         elif sort_key == "group":
-            queryset = queryset.order_by(self.order + "__name")
+            queryset = queryset.order_by(self.order + "__name", "id")
         elif sort_key == "solved":
             if self.request.user.is_authenticated:
                 solved = self.get_completed_problems()
@@ -636,7 +640,7 @@ class ProblemList(QueryStringSortMixin, TitleMixin, SolvedProblemMixin, ListView
                         return 0
                     return -1
 
-                queryset = list(queryset)
+                queryset = list(queryset.order_by("id"))
                 queryset.sort(
                     key=_solved_sort_order, reverse=self.order.startswith("-")
                 )
@@ -655,7 +659,7 @@ class ProblemList(QueryStringSortMixin, TitleMixin, SolvedProblemMixin, ListView
             self.profile.current_contest.contest.contest_problems.filter(
                 problem_id__isnull=False
             )
-            .order_by("order")
+            .order_by("order", "id")
             .values_list("problem_id", flat=True)
         )
 
@@ -668,23 +672,29 @@ class ProblemList(QueryStringSortMixin, TitleMixin, SolvedProblemMixin, ListView
             if i in self.profile.organizations.values_list("id", flat=True)
         ][:3]
 
+    def get_organization_scope(self):
+        if not self.org_query and self.request.organization:
+            self.org_query = [self.request.organization.id]
+        if self.org_query:
+            self.org_query = self.get_org_query(self.org_query)
+            return self.org_query
+        return None
+
     def get_normal_queryset(self):
         queryset = Problem.get_visible_problems(self.request.user, for_listing=True)
         if self.profile is not None and self.hide_solved:
             solved_problems = self.get_completed_problems()
             queryset = queryset.exclude(id__in=solved_problems)
-        if not self.org_query and self.request.organization:
-            self.org_query = [self.request.organization.id]
-        if self.org_query:
-            self.org_query = self.get_org_query(self.org_query)
+        organization_scope = self.get_organization_scope()
+        if organization_scope is not None:
             contest_problems = (
-                Contest.objects.filter(organizations__in=self.org_query)
+                Contest.objects.filter(organizations__in=organization_scope)
                 .select_related("problems")
                 .values_list("contest_problems__problem__id")
                 .distinct()
             )
             queryset = queryset.filter(
-                Q(organizations__in=self.org_query) | Q(id__in=contest_problems)
+                Q(organizations__in=organization_scope) | Q(id__in=contest_problems)
             )
         if self.author_query:
             queryset = queryset.filter(authors__in=self.author_query)
@@ -740,27 +750,32 @@ class ProblemList(QueryStringSortMixin, TitleMixin, SolvedProblemMixin, ListView
             0 if self.in_contest else int(self.show_solved_only)
         )
 
-        if self.request.profile:
+        if self.request.profile and not self.problem_list_path:
             context["organizations"] = self.request.profile.get_organizations()
         context["category"] = self.category
         context["categories"] = get_all_problem_groups()
-        if self.show_types:
+        if self.show_types or self.selected_types:
             context["selected_types"] = self.selected_types
             context["problem_types"] = get_all_problem_types()
         context["has_fts"] = settings.ENABLE_FTS
         context["org_query"] = self.org_query
-        context["author_query"] = Profile.objects.filter(id__in=self.author_query)
+        context["author_query"] = Profile.get_cached_instances(*self.author_query)
         context["search_query"] = self.search_query
         context["completed_problem_ids"] = self.get_completed_problems()
         context["attempted_problems"] = self.get_attempted_problems()
-        if self.org_query:
+        if self.org_query or self.problem_list_path:
             context["last_attempted_problems"] = self.get_latest_attempted_problems(
                 15, context["problems"]
             )
         context["page_type"] = "list"
-        context.update(self.get_sort_paginate_context())
+        context["problem_list_path"] = self.problem_list_path
+        context.update(
+            paginate_query_context(self.request, path=self.problem_list_path)
+        )
         if not self.in_contest:
-            context.update(self.get_sort_context())
+            context.update(
+                self.get_sort_context(first_page_path=self.problem_list_path)
+            )
             (
                 context["point_start"],
                 context["point_end"],
@@ -789,16 +804,31 @@ class ProblemList(QueryStringSortMixin, TitleMixin, SolvedProblemMixin, ListView
             if participation.contest.can_manage_activity_by(self.request.user):
                 context["can_edit_contest"] = True
 
-            # Get contest quizzes
-            contest_quiz_entries = (
-                participation.contest.contest_problems.filter(quiz__isnull=False)
-                .select_related("quiz")
-                .order_by("order")
-            )
-            context["contest_quizzes"] = contest_quiz_entries
-            context["has_contest_quizzes"] = contest_quiz_entries.exists()
-
         context["has_show_editorial_option"] = True
+
+        context["problem_filter_count"] = (
+            len(self.selected_types)
+            + len(self.author_query)
+            + len(self.org_query)
+            + int(self.category is not None)
+            + int(self.point_start is not None)
+            + int(self.point_end is not None)
+            + int(self.hide_solved and self.request.user.is_authenticated)
+        )
+        clear_filters = self.request.GET.copy()
+        for key in list(clear_filters):
+            if key not in {"order", "show_types", "show_editorial"}:
+                del clear_filters[key]
+        clear_filters["hide_solved"] = "0"
+        clear_filters["show_solved_only"] = "0"
+        context["clear_problem_filters_url"] = (
+            (self.problem_list_path or self.request.path)
+            + "?"
+            + clear_filters.urlencode()
+        )
+        view_filters = self.request.GET.copy()
+        view_filters.pop("page", None)
+        context["problem_view_query_string"] = view_filters.urlencode()
 
         Problem.prefetch_cache_has_public_editorial(*context["problems"])
         if context["show_types"]:
@@ -809,6 +839,28 @@ class ProblemList(QueryStringSortMixin, TitleMixin, SolvedProblemMixin, ListView
         )
 
         context["problems"] = Problem.get_cached_instances(*context["problems"])
+
+        if self.in_contest:
+            contest = self.contest
+            entries = list(
+                contest.contest_problems.select_related("quiz").order_by("order", "id")
+            )
+            page_problems = {problem.id: problem for problem in context["problems"]}
+            contest_problems = []
+            for entry in entries:
+                if entry.problem_id in page_problems:
+                    entry.problem = page_problems[entry.problem_id]
+                    contest_problems.append(entry)
+            context["contest"] = contest
+            context["contest_problems"] = contest_problems
+            context["contest_item_indices"] = {
+                entry.id: index for index, entry in enumerate(entries)
+            }
+            context["contest_quizzes"] = [entry for entry in entries if entry.quiz_id]
+            context["has_contest_quizzes"] = bool(context["contest_quizzes"])
+            context["result_hidden_problem_ids"] = hidden_result_problem_ids(
+                contest, self.request.user
+            )
 
         return context
 
@@ -967,11 +1019,16 @@ class ProblemFeed(ProblemList, FeedView):
 
     def get_feed_context(self, object_list):
         Problem.prefetch_cache_description(self.request.LANGUAGE_CODE, *object_list)
+        if self.show_editorial:
+            Problem.prefetch_cache_has_public_editorial(*object_list)
+        if self.show_types:
+            Problem.prefetch_cache_types_name(*object_list)
 
         return {
             "completed_problem_ids": self.get_completed_problems(),
             "attempted_problems": self.get_attempted_problems(),
             "show_types": self.show_types,
+            "show_editorial": self.show_editorial,
             "problems": Problem.get_cached_instances(*object_list),
         }
 
@@ -980,7 +1037,6 @@ class ProblemFeed(ProblemList, FeedView):
         context["page_type"] = "feed"
         context["title"] = self.title
         context["feed_type"] = self.feed_type
-        context["has_show_editorial_option"] = False
 
         problem_ids = [problem.id for problem in context["problems"]]
         Problem.prefetch_cache_description(self.request.LANGUAGE_CODE, *problem_ids)
@@ -1024,33 +1080,19 @@ class RandomProblem(ProblemList):
         except ProgrammingError as e:
             return generic_message(request, "FTS syntax error", e.args[1], status=400)
 
-        if not count:
-            query_string = request.META.get("QUERY_STRING", "")
-            return HttpResponseRedirect(
-                "%s%s%s"
-                % (
-                    reverse("problem_list"),
-                    query_string and "?",
-                    query_string,
-                )
-            )
+        if count:
+            try:
+                problem = Problem.objects.get(pk=problem_ids[randrange(count)])
+                return HttpResponseRedirect(problem.get_absolute_url())
+            except (IndexError, Problem.DoesNotExist):
+                # The result set can change between counting and fetching.
+                pass
 
-        # Get a random problem ID and fetch the Problem object
-        random_problem_id = problem_ids[randrange(count)]
-        try:
-            problem = Problem.objects.get(id=random_problem_id)
-            return HttpResponseRedirect(problem.get_absolute_url())
-        except Problem.DoesNotExist:
-            # Fallback to problem list if the problem was deleted between queries
-            query_string = request.META.get("QUERY_STRING", "")
-            return HttpResponseRedirect(
-                "%s%s%s"
-                % (
-                    reverse("problem_list"),
-                    query_string and "?",
-                    query_string,
-                )
-            )
+        filters = request.GET.copy()
+        filters.pop("page", None)
+        query = filters.urlencode()
+        list_path = self.problem_list_path or reverse("problem_list")
+        return HttpResponseRedirect(f"{list_path}?{query}" if query else list_path)
 
 
 user_logger = logging.getLogger("judge.user")

@@ -26,6 +26,22 @@
   {% include "user/user-left-sidebar.html" %}
 {% endblock %}
 
+{% block users_top_controls %}
+  <div class="leaderboard-top-controls">
+    {% if page_obj and page_obj.num_pages > 1 %}
+      {% include "list-pages.html" %}
+    {% endif %}
+    <form id="search-form" action="{{ url('user_ranking_redirect') }}" method="get">
+      <input type="hidden" name="order" value="{{ leaderboard_order }}">
+      {% if page_type == 'friends' %}<input type="hidden" name="friend" value="true">{% endif %}
+      <label class="sr-only" for="search-handle">{{ _('Search by handle...') }}</label>
+      <input type="text" id="search-handle" name="handle" required
+             placeholder="{{ _('Search by handle...') }}">
+      <noscript><button type="submit" class="action-btn small">{{ _('Search') }}</button></noscript>
+    </form>
+  </div>
+{% endblock %}
+
 {% block users_table %}
   {% include "user/users-table.html" %}
 {% endblock %}

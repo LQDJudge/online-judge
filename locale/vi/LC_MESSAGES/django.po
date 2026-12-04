@@ -7981,6 +7981,10 @@ msgstr "%s Thành viên"
 msgid "All submissions in <a href=\"{1}\">{0}</a>"
 msgstr "Bài nộp trong <a href=\"{1}\">{0}</a>"
 
+#, python-format
+msgid "Contest submissions in %(group)s"
+msgstr "Bài nộp trong các kỳ thi của %(group)s"
+
 #: judge/views/organization.py:964 judge/views/submission.py:1022
 msgid "Submissions in"
 msgstr "Bài nộp trong"
@@ -8865,12 +8869,17 @@ msgid "Question updated successfully."
 msgstr "Đã cập nhật câu hỏi thành công."
 
 #: judge/views/quiz.py:638
-msgid ""
-"The answer key or score table changed. Existing attempt scores were not "
-"regraded."
+msgid "The scoring rules changed. Existing attempt scores were not regraded."
 msgstr ""
-"Đáp án hoặc bảng điểm đã thay đổi. Điểm của các lượt làm bài trước đó chưa "
+"Quy tắc chấm điểm đã thay đổi. Điểm của các lượt làm bài trước đó chưa "
 "được chấm lại."
+
+msgid ""
+"Signed-in users can view public questions, including their answers and "
+"explanation."
+msgstr ""
+"Người dùng đã đăng nhập có thể xem câu hỏi công khai, bao gồm đáp án và "
+"lời giải thích."
 
 #: judge/views/quiz.py:692
 #, python-format
@@ -11393,8 +11402,8 @@ msgid "private"
 msgstr "riêng tư"
 
 #: templates/contest/macros.html:49
-msgid "rated"
-msgstr "rated"
+msgid "Rated"
+msgstr "Tính rating"
 
 #: templates/contest/macros.html:68 templates/contest/macros.html:75
 #: templates/course/course.html:98 templates/quiz/list.html:87
@@ -12047,7 +12056,7 @@ msgid "Filter"
 msgstr "Lọc"
 
 #: templates/contest/search-form.html:22
-msgid "Hide organization & course contests"
+msgid "Hide group & course contests"
 msgstr "Ẩn các kỳ thi của nhóm và khóa học"
 
 #: templates/contest/search-form.html:27
@@ -12211,6 +12220,10 @@ msgstr "BÀI HỌC"
 #: templates/course/edit_lesson.html:358
 msgid "PREREQUISITES"
 msgstr "ĐIỀU KIỆN"
+
+#: templates/course/edit_lesson.html:359
+msgid "Prerequisites"
+msgstr "Điều kiện tiên quyết"
 
 #: templates/course/edit_lesson.html:368
 msgid ""
@@ -14101,6 +14114,9 @@ msgstr "Tìm kiếm trong nội dung"
 msgid "Mark All as Read"
 msgstr "Đánh dấu tất cả là đã đọc"
 
+msgid "Mark page as read"
+msgstr "Đánh dấu thông báo trên trang là đã đọc"
+
 #: templates/notification/list.html:124
 msgid "No notifications found"
 msgstr "Không tìm thấy thông báo nào"
@@ -14343,6 +14359,9 @@ msgstr "Tham gia nhóm"
 #: templates/organization/home.html:96
 msgid "Request to Join"
 msgstr "Yêu cầu tham gia"
+
+msgid "Request pending"
+msgstr "Yêu cầu đang chờ duyệt"
 
 #: templates/organization/home.html:110
 msgid "Login to Join"
@@ -16815,7 +16834,7 @@ msgid ""
 "those quizzes first."
 msgstr ""
 "Không thể xóa: Câu hỏi này đang được sử dụng trong một hoặc nhiều bài kiểm "
-"tra. Hãy xóa câu hỏi khỏi các câu hỏi lý thuyết đó trước."
+"tra. Hãy gỡ câu hỏi khỏi các bài kiểm tra đó trước."
 
 #: templates/quiz/question_bank/detail.html:20
 msgid ""
@@ -21701,3 +21720,106 @@ msgstr "Kích hoạt tài khoản"
 
 msgid "Skipped because the profile self-description changed before moderation completed."
 msgstr "Đã bỏ qua vì phần giới thiệu hồ sơ thay đổi trước khi kiểm duyệt hoàn tất."
+
+#: templates/problem/list-search-form.html:19
+msgid "Clear filters"
+msgstr "Xóa bộ lọc"
+
+#: templates/submission/list.html
+msgid "Submitted by"
+msgstr "Người nộp"
+
+#: templates/submission/list.html
+msgid "Unable to load statistics. Try again."
+msgstr "Không thể tải thống kê. Vui lòng thử lại."
+
+#: templates/contest/status-tabs.html:6
+msgid "My active"
+msgstr "Đang tham gia"
+
+#: templates/contest/list.html
+msgid "No contests match your filters."
+msgstr "Không có kỳ thi phù hợp với bộ lọc."
+
+#: judge/views/contests.py
+msgid "Relevance"
+msgstr "Mức độ liên quan"
+
+#: templates/contest/search-form.html
+msgid "Search recommendations..."
+msgstr "Tìm kỳ thi đề xuất..."
+
+#: templates/contest/search-form.html
+msgid "Rated only"
+msgstr "Chỉ kỳ thi tính rating"
+
+#: templates/contest/recommended_list.html
+msgid "No recommendations match your filters."
+msgstr "Không có kỳ thi đề xuất phù hợp với bộ lọc."
+
+#: templates/contest/macros.html
+msgid "Search all contests"
+msgstr "Tìm trong tất cả kỳ thi"
+
+msgid "Review the questions with errors and try again."
+msgstr "Hãy kiểm tra các câu hỏi bị lỗi rồi thử lại."
+
+msgid "No groups match your search."
+msgstr "Không tìm thấy nhóm nào phù hợp."
+
+msgid "Enrollment closed"
+msgstr "Đã đóng đăng ký"
+
+msgid "Join course"
+msgstr "Tham gia khóa học"
+
+msgid "No submissions match these filters."
+msgstr "Không có bài nộp nào khớp với bộ lọc này."
+
+msgid "Submissions for %(problem)s"
+msgstr "Bài nộp cho %(problem)s"
+
+#, python-format
+msgid "%(contest)s Final rankings"
+msgstr "BXH chung cuộc của %(contest)s"
+
+msgid "No participants match your filters."
+msgstr "Không có thí sinh nào phù hợp với bộ lọc."
+
+msgid "Start virtual attempt"
+msgstr "Bắt đầu thi ảo"
+
+#, python-format
+msgid "Virtual %(number)s"
+msgstr "Thi ảo %(number)s"
+
+msgid "Live and virtual"
+msgstr "Thi chính thức và thi ảo"
+
+msgid "No judged submissions yet."
+msgstr "Chưa có bài nộp nào được chấm."
+
+msgid "No programming submissions to show."
+msgstr "Không có bài nộp lập trình để hiển thị."
+
+#, python-format
+msgid "Contest — %(name)s"
+msgstr "Kỳ thi — %(name)s"
+
+#, python-format
+msgid "Lesson — %(name)s"
+msgstr "Bài học — %(name)s"
+
+msgid "Invalid question changes."
+msgstr "Các thay đổi câu hỏi không hợp lệ."
+
+msgid "Some selected questions are no longer available."
+msgstr "Một số câu hỏi đã chọn không còn khả dụng."
+
+#: templates/user/user-about.html:202
+msgid "Recent rated contests"
+msgstr "Các kỳ thi tính rating gần đây"
+
+#: templates/user/user-bookmarks.html:44
+msgid "Remove bookmark"
+msgstr "Bỏ lưu"

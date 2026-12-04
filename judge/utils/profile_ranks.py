@@ -1,6 +1,14 @@
 from django.db.models import Count, Q
 
 
+def better_rank_condition(field, value, descending):
+    if value is None:
+        return Q(**{f"{field}__isnull": False}) if descending else Q(pk__isnull=True)
+    if descending:
+        return Q(**{f"{field}__gt": value})
+    return Q(**{f"{field}__lt": value}) | Q(**{f"{field}__isnull": True})
+
+
 def build_profile_rank_map(
     queryset, profiles, order, allowed_sorts, combine_counts=False
 ):
@@ -21,14 +29,7 @@ def build_profile_rank_map(
         if value in conditions_by_value:
             continue
 
-        if value is None:
-            condition = Q(**{f"{field}__isnull": False}) if desc else Q(pk__isnull=True)
-        elif desc:
-            condition = Q(**{f"{field}__gt": value})
-        else:
-            condition = Q(**{f"{field}__lt": value}) | Q(**{f"{field}__isnull": True})
-
-        conditions_by_value[value] = condition
+        conditions_by_value[value] = better_rank_condition(field, value, desc)
 
     if combine_counts:
         aliases_by_value = {

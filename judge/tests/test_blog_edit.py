@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.test import Client, TestCase
@@ -78,6 +79,8 @@ class BlogEditBase(TestCase):
 
 
 class BlogListFeedTests(TestCase):
+    fixtures = ["language_small"]
+
     def _make_post(self, title, minutes_old=0):
         return BlogPost.objects.create(
             title=title,
@@ -107,6 +110,9 @@ class BlogListFeedTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Post 4")
+        response = self.client.get(reverse("home"), {"only_content": "1", "page": "2"})
+        self.assertContains(response, "Post 4")
+        self.assertNotContains(response, "Post 0")
 
     def test_anonymous_ajax_cursor_without_page_stops_loading(self):
         self._make_post("Should not be duplicated")
@@ -124,6 +130,36 @@ class BlogListFeedTests(TestCase):
         self.assertNotContains(response, "Should not be duplicated")
         self.assertContains(response, 'class="has_next"')
         self.assertContains(response, 'value="0"')
+
+    def test_signed_in_blog_pages_use_posts_and_home_keeps_the_mixed_feed(self):
+        user = User.objects.create_user("blog_reader")
+        Profile.objects.get_or_create(
+            user=user, defaults={"language": Language.objects.first()}
+        )
+        self.client.force_login(user)
+        for index in range(5):
+            self._make_post(f"Post {index}", minutes_old=index)
+
+        blog_url = reverse("blog_post_list")
+        home_url = reverse("home")
+        feed = {"items": [], "next_cursor": "home-cursor", "has_next_page": True}
+        with patch("judge.views.blog.build_home_feed", return_value=feed) as mixed_feed:
+            blog_page = self.client.get(blog_url)
+            self.assertEqual(blog_page.context["feed_content_url"], blog_url)
+            self.assertContains(blog_page, "Post 0")
+            self.assertNotContains(blog_page, "Post 4")
+            blog_next = self.client.get(blog_url, {"only_content": "1", "page": "2"})
+            self.assertContains(blog_next, "Post 4")
+            self.assertNotContains(blog_next, "Post 0")
+            mixed_feed.assert_not_called()
+
+            home_page = self.client.get(home_url)
+            self.assertEqual(home_page.context["feed_content_url"], home_url)
+            home_next = self.client.get(
+                home_url, {"only_content": "1", "cursor": "home-cursor"}
+            )
+            self.assertContains(home_next, 'class="next-cursor"')
+            self.assertEqual(mixed_feed.call_args.kwargs["cursor_str"], "home-cursor")
 
 
 class BlogEditPermissionTests(BlogEditBase):

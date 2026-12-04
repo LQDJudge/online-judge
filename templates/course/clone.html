@@ -1,12 +1,17 @@
-{% extends "base.html" %}
+{% extends "course/base.html" %}
 
-{% block media %}
+{% block left_sidebar %}
+  {% with lesson_nav_current = 'location' %}
+    {% include "course/lesson-sidebar.html" %}
+  {% endwith %}
+{% endblock %}
+
+{% block two_col_media %}
   <style>
     #lesson-clone-panel {
-      position: relative;
-      margin: 5em auto auto -10em;
-      top: 40%;
-      left: 50%;
+      width: 100%;
+      max-width: 650px;
+      box-sizing: border-box;
     }
 
     #lesson-title-container {
@@ -40,19 +45,20 @@
   </script>
 {% endblock %}
 
-{% block body %}
+{% block middle_content %}
+  <h2>{{ title }}</h2>
   <form id="lesson-clone-panel" action="" method="post" class="form-area">
     {% csrf_token %}
 
     <div>
-      <label class="inline-header grayed">{{ _('Enter a new title for the cloned lesson:') }}</label>
+      <label class="inline-header grayed" for="{{ form.title.id_for_label }}">{{ _('Enter a new title for the cloned lesson:') }}</label>
     </div>
     <div id="lesson-title-container">
       <span class="fullwidth">{{ form.title }}</span>
     </div>
 
     <div style="margin-top: 1em;">
-      <label class="inline-header grayed">{{ _('Select target course:') }}</label>
+      <label class="inline-header grayed" for="{{ form.course.id_for_label }}">{{ _('Select target course:') }}</label>
     </div>
     <div id="lesson-course-container" style="margin-top: 0.3em;">
       {{ form.course }}

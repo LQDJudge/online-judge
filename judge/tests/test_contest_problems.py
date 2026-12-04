@@ -1,0 +1,199 @@
+from datetime import timedelta
+
+from django.conf import settings
+from django.contrib.auth.models import User
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from bs4 import BeautifulSoup
+
+from judge.models import (
+    BestSubmission,
+    Contest,
+    ContestParticipation,
+    ContestProblem,
+    ContestSubmission,
+    Language,
+    Problem,
+    ProblemGroup,
+    Profile,
+    Quiz,
+    QuizAttempt,
+    Submission,
+)
+from judge.utils.problems import contest_attempted_ids, contest_completed_ids
+
+
+class ContestProblemsTest(TestCase):
+    fixtures = ["language_small"]
+
+    def setUp(self):
+        self.language = Language.objects.first()
+        user = User.objects.create_user("contest_problems_viewer")
+        self.profile, _ = Profile.objects.get_or_create(
+            user=user, defaults={"language": self.language}
+        )
+        self.client.force_login(user)
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+        now = timezone.now()
+        self.contest = Contest.objects.create(
+            key="contestproblems",
+            name="Contest Problems",
+            start_time=now - timedelta(hours=1),
+            end_time=now + timedelta(hours=1),
+            is_visible=True,
+        )
+        self.problem = Problem.objects.create(
+            code="contestproblem",
+            name="Contest problem",
+            group=ProblemGroup.objects.create(name="cpg", full_name="Test problems"),
+            time_limit=1,
+            memory_limit=65536,
+            points=100,
+            is_public=True,
+        )
+        self.entry = ContestProblem.objects.create(
+            contest=self.contest,
+            problem=self.problem,
+            order=5,
+            points=40,
+            partial=False,
+        )
+
+    def _page(self, name):
+        response = self.client.get(reverse(name, args=[self.contest.key]))
+        self.assertEqual(response.status_code, 200)
+        return BeautifulSoup(response.content, "html.parser")
+
+    def _join(self):
+        participation = ContestParticipation.objects.create(
+            contest=self.contest, user=self.profile, real_start=self.contest.start_time
+        )
+        self.profile.current_contest = participation
+        self.profile.save(update_fields=["current_contest"])
+        return participation
+
+    def test_progress_and_link_use_the_current_contest(self):
+        practice = Submission.objects.create(
+            user=self.profile,
+            problem=self.problem,
+            language=self.language,
+            status="D",
+            result="AC",
+        )
+        BestSubmission.objects.update_or_create(
+            user=self.profile,
+            problem=self.problem,
+            defaults={"submission": practice, "points": 100, "case_total": 100},
+        )
+        participation = self._join()
+        self.assertIsNotNone(
+            self._page("contest_problems").select_one('td[solved="-1"]')
+        )
+
+        submission = Submission.objects.create(
+            user=self.profile,
+            problem=self.problem,
+            language=self.language,
+            contest_object=self.contest,
+            status="D",
+            result="AC",
+        )
+        ContestSubmission.objects.create(
+            submission=submission,
+            problem=self.entry,
+            participation=participation,
+            points=self.entry.points,
+        )
+        contest_completed_ids.dirty(participation)
+        contest_attempted_ids.dirty(participation)
+        solved = self._page("contest_problems").select_one('td[solved="1"] a')
+        self.assertEqual(
+            solved["href"],
+            reverse(
+                "contest_user_submissions",
+                args=[self.contest.key, self.profile.username, self.problem.code],
+            ),
+        )
+
+        self.entry.is_result_hidden = True
+        self.entry.save(update_fields=["is_result_hidden"])
+        hidden = self._page("contest_problems")
+        self.assertIsNone(hidden.select_one('td[solved="1"]'))
+        self.assertIsNotNone(hidden.select_one("#contest-problems .fa-eye-slash"))
+
+    def test_points_and_problemset_follow_contest_state(self):
+        before_join = self._page("contest_problems")
+        self.assertEqual(
+            before_join.select("#contest-problems tbody td")[2].get_text(strip=True),
+            "40",
+        )
+        self.assertIsNone(before_join.select_one("#pdf_button"))
+        self.assertIn(
+            "You must join the contest to view the problemset.",
+            before_join.get_text(),
+        )
+
+        self._join()
+        active = self._page("contest_problems")
+        self.assertEqual(active.select_one("td.p").get_text(strip=True), "40")
+        self.assertIsNotNone(active.select_one("#pdf_button"))
+        self.assertIsNotNone(
+            self._page("contest_problemset").select_one(".problem-section")
+        )
+
+        self.contest.end_time = timezone.now() - timedelta(minutes=1)
+        self.contest.save(update_fields=["end_time"])
+        ended = self._page("contest_problems")
+        self.assertEqual(
+            ended.select("#contest-problems tbody td")[2].get_text(strip=True), "40"
+        )
+        self.assertIsNotNone(ended.select_one("#pdf_button"))
+
+    def test_mixed_contest_labels_and_quiz_attempts(self):
+        quiz = Quiz.objects.create(code="labelquiz", title="Label quiz")
+        ContestProblem.objects.create(
+            contest=self.contest, quiz=quiz, order=2, points=25, max_submissions=4
+        )
+        participation = self._join()
+        for score in (2, 8):
+            QuizAttempt.objects.create(
+                user=self.profile,
+                quiz=quiz,
+                contest_participation=participation,
+                is_submitted=True,
+                score=score,
+                max_score=10,
+            )
+
+        problems = self._page("contest_problems")
+        self.assertEqual(
+            problems.select_one("#contest-quizzes td.problem-order").get_text(
+                strip=True
+            ),
+            "1",
+        )
+        self.assertEqual(
+            problems.select_one("#contest-quizzes td.quiz-attempts").get_text(
+                strip=True
+            ),
+            "2 / 4",
+        )
+        self.assertEqual(
+            problems.select_one("#contest-quizzes td.quiz-points a").get_text(
+                strip=True
+            ),
+            "20.0",
+        )
+        label = problems.select_one("#contest-problems td.problem-order").get_text(
+            strip=True
+        )
+        problemset_label = self._page("contest_problemset").select_one(
+            "td.problem-label"
+        )
+        self.assertEqual(label, problemset_label.get_text(strip=True))
+        ranking = self._page("contest_ranking")
+        ranking_label = ranking.select_one("th.problem-score-col:last-child a")
+        self.assertEqual(label, ranking_label.find(string=True).strip())
+        self.assertEqual(label, "2")
