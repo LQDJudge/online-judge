@@ -112,15 +112,13 @@
 {% endblock %}
 
 {% block middle_content %}
-  <center>
+  <div class="page-heading course-management-header">
     <h2>{{content_title}}</h2>
-  </center>
+    <a href="{{ url('add_course_contest', course.slug) }}" class="action-btn small"><i class="fa fa-plus" aria-hidden="true"></i> {{ _('Add') }}</a>
+  </div>
 
   <div class="edit-lessons-page order-tab">
     {% csrf_token %}
-    <div class="add-button-container" style="margin-bottom: 1em;">
-      <a href="{{url('add_course_contest', course.slug)}}" class="action-btn background-green large">{{ _('Add') }}</a>
-    </div>
     {% if course_contests %}
       <ul id="sortable-contests" class="sortable-list">
         {% for cc in course_contests %}

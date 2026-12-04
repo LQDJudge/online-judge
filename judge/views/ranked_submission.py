@@ -38,18 +38,6 @@ class RankedSubmissions(InfinitePaginationMixin, ProblemSubmissions):
     def get_title(self):
         return _("Best solutions for %s") % self.problem_name
 
-    def get_content_title(self):
-        return mark_safe(
-            escape(_("Best solutions for %s"))
-            % (
-                format_html(
-                    '<a href="{1}">{0}</a>',
-                    self.problem_name,
-                    reverse("problem_detail", args=[self.problem.code]),
-                ),
-            )
-        )
-
     def _get_result_data(self, queryset=None):
         if queryset is None:
             if self.in_contest:

@@ -1,5 +1,5 @@
 {% extends "three-column-content.html" %}
-{% set middle_right_class = 'feed-drawer-layout blog-feed-layout' %}
+{% set middle_right_class = middle_right_class or 'feed-drawer-layout blog-feed-layout no-left-sidebar' %}
 {% block three_col_media %}
   {% include "blog/media-css.html" %}
   <style>
@@ -40,16 +40,22 @@
   {% include "blog/content.html" %}
 {% endblock %}
 
+{% block before_middle_content %}
+  {% set sidebar_prefix = feed_sidebar_prefix or 'blog' %}
+  <div class="feed-sidebar-actions">
+    <button id="{{ sidebar_prefix }}-sidebar-toggle" class="feed-sidebar-toggle" type="button"
+            aria-controls="{{ sidebar_prefix }}-feed-sidebar" aria-expanded="false">
+      <i class="fa fa-th-large" aria-hidden="true"></i> {{ _('Overview') }}
+    </button>
+  </div>
+{% endblock %}
+
 {% block right_sidebar %}
-  <button id="blog-sidebar-toggle" class="feed-sidebar-toggle" type="button"
-          aria-controls="blog-feed-sidebar" aria-expanded="false"
-          aria-label="{{ _('Open sidebar') }}" title="{{ _('Open sidebar') }}">
-    <i class="fa fa-chevron-left" aria-hidden="true"></i>
-  </button>
-  <button id="blog-sidebar-backdrop" class="feed-sidebar-backdrop" type="button"
-          aria-label="{{ _('Close sidebar') }}"></button>
-  <aside id="blog-feed-sidebar" class="right-sidebar feed-right-sidebar">
-    <button class="feed-sidebar-close" type="button">
+  {% set sidebar_prefix = feed_sidebar_prefix or 'blog' %}
+  <button id="{{ sidebar_prefix }}-sidebar-backdrop" class="feed-sidebar-backdrop" type="button"
+          tabindex="-1" aria-label="{{ _('Close sidebar') }}"></button>
+  <aside id="{{ sidebar_prefix }}-feed-sidebar" class="right-sidebar feed-right-sidebar">
+    <button id="{{ sidebar_prefix }}-sidebar-close" class="feed-sidebar-close" type="button">
       <i class="fa fa-chevron-right" aria-hidden="true"></i>{{ _('Close sidebar') }}
     </button>
     {% include 'profile-table.html' %}

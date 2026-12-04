@@ -1,30 +1,39 @@
-<div class="sidebox contest-list-filter{% if hide_organization_contests or show_only_rated_contests or org_query or selected_order %} filters-open{% endif %}">
+{% set is_recommended = page_type == 'for_you' %}
+{% set uses_status_tabs = page_type == 'list' or contest_list_path %}
+{% set has_advanced_filters = hide_organization_contests or show_only_rated_contests or (org_query and not contest_list_path) or selected_order %}
+<div class="sidebox contest-list-filter{% if is_recommended or has_advanced_filters %} filters-open{% endif %}">
   <h3 class="colored-text"><i class="fa fa-search" aria-hidden="true"></i>{{ _('Search') }}</h3>
   <div class="sidebox-content">
-    <form id="filter-form" method="GET">
+    <form id="filter-form" method="GET"{% if uses_status_tabs %} action="{{ contest_list_path or url('contest_list') }}"{% endif %}>
       <input type="hidden" name="filters" value="1">
+      {% if uses_status_tabs %}
+        <input type="hidden" name="tab" value="{{ current_tab }}">
+      {% endif %}
       <div>
-        <label class="sr-only" for="search-contest">{{ _('Search') }}</label>
+        {% set search_label = _('Search recommendations...') if is_recommended else _('Search contests...') %}
+        <label class="sr-only" for="search-contest">{{ search_label }}</label>
         <input id="search-contest" type="text" name="contest" value="{{ contest_query or '' }}"
-               placeholder="{{ _('Search contests...') }}">
+               placeholder="{{ search_label }}">
       </div>
-      <button type="button" class="contest-filter-toggle"
-              aria-controls="contest-advanced-filters"
-              aria-expanded="{{ 'true' if hide_organization_contests or show_only_rated_contests or org_query or selected_order else 'false' }}">
-        <i class="fa fa-sliders-h" aria-hidden="true"></i>
-        <span>{{ _('Filter') }}</span>
-        <i class="fa fa-chevron-down contest-filter-chevron" aria-hidden="true"></i>
-      </button>
+      {% if not is_recommended %}
+        <button type="button" class="contest-filter-toggle"
+                aria-controls="contest-advanced-filters"
+                aria-expanded="{{ 'true' if has_advanced_filters else 'false' }}">
+          <i class="fa fa-sliders-h" aria-hidden="true"></i>
+          <span>{{ _('Filter') }}</span>
+          <i class="fa fa-chevron-down contest-filter-chevron" aria-hidden="true"></i>
+        </button>
+      {% endif %}
       <div id="contest-advanced-filters" class="contest-advanced-filters">
         {% if organizations %}
           <label class="contest-checkbox-row" for="hide_organization_contests">
             <input id="hide_organization_contests" type="checkbox" name="hide_organization_contests" value="1" {% if hide_organization_contests %}checked{% endif %}>
-            <span>{{ _('Hide organization & course contests') }}</span>
+            <span>{{ _('Hide group & course contests') }}</span>
           </label>
         {% endif %}
         <label class="contest-checkbox-row" for="show_only_rated_contests">
           <input id="show_only_rated_contests" type="checkbox" name="show_only_rated_contests" value="1" {% if show_only_rated_contests %}checked{% endif %}>
-          <span>{{ _('Show only rated contests') }}</span>
+          <span>{{ _('Rated only') }}</span>
         </label>
         {% if organizations %}
           <div class="filter-form-group">
@@ -42,11 +51,11 @@
           <div class="filter-form-group">
             <label for="order" class="bold-text margin-label">{{ _('Order by') }}</label>
             <select id="order" name="order">
-              <option value="">---</option>
+              {% set current_order = effective_contest_order if uses_status_tabs else selected_order %}
+              {% if not uses_status_tabs %}<option value="">---</option>{% endif %}
               {% for value, name in all_sort_options %}
-                <option value="{{value}}"{% if selected_order == value%} selected{% endif %}>
-                  {{ name }}
-                </option>
+                {% set use_automatic_order = uses_status_tabs and value == default_contest_order and selected_order != value %}
+                <option value="{{ '' if use_automatic_order else value }}"{% if current_order == value %} selected{% endif %}>{{ name }}</option>
               {% endfor %}
             </select>
           </div>
@@ -55,7 +64,7 @@
       <div class="form-submit-group">
         <button id="go" type="submit" class="action-btn">{{ _('Apply') }}</button>
         {% if create_url %}
-          <a href="{{ create_url }}" class="action-btn"><i class="fa fa-plus"></i> {{ _('Create') }}</a>
+          <a href="{{ create_url }}" class="action-btn outlined"><i class="fa fa-plus"></i> {{ _('Create') }}</a>
         {% endif %}
       </div>
     </form>

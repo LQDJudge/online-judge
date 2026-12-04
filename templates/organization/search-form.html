@@ -1,31 +1,27 @@
-<div class="sidebox organization-search-box">
-  <h3 class="colored-text"><i class="fa fa-search" aria-hidden="true"></i>{{ _('Search') }}</h3>
+<section class="sidebox organization-search-box table-top-filters organization-list-filters" aria-label="{{ _('Search groups...') }}">
   <div class="sidebox-content">
-    <form id="filter-form" method="GET">
-      <div>
-        <label class="sr-only" for="search-organization">{{ _('Search') }}</label>
-        <input id="search-organization" type="text" name="organization" value="{{ organization_query or '' }}"
-               placeholder="{{ _('Search groups...') }}">
-      </div>
-      <div class="organization-sort-control">
-        <label for="order" class="bold-text margin-label">{{ _('Order by') }}</label>
-        <select id="order" name="order">
-          {% for value, name in all_sort_options %}
-            <option value="{{value}}"{% if selected_order == value%} selected{% endif %}>
-              {{ name }}
-            </option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="form-submit-group">
-        <button id="go" type="submit" class="action-btn">{{ _('Search') }}</button>
-      </div>
-      <div class="organization-create-row">
-        <a class="organization-create-link" href="{{ url('organization_add') }}">
-          <i class="fa fa-plus-circle" aria-hidden="true"></i>
-          <span>{{ _('Create group') }}</span>
+    <form id="filter-form" method="get" role="search">
+      <input type="hidden" name="tab" value="{{ current_tab }}">
+      <div class="table-top-filter-bar">
+        <label for="search-organization" class="table-top-filter-search">
+          <span class="sr-only">{{ _('Search groups...') }}</span>
+          <i class="fa fa-search" aria-hidden="true"></i>
+          <input id="search-organization" type="search" name="organization" value="{{ organization_query or '' }}"
+                 placeholder="{{ _('Search groups...') }}">
+        </label>
+        <div class="filter-form-group">
+          <label for="order" class="sr-only">{{ _('Order by') }}</label>
+          <select id="order" name="order">
+            {% for value, name in all_sort_options %}
+              <option value="{{ value }}"{% if selected_order == value %} selected{% endif %}>{{ name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <button id="go" type="submit" class="action-btn">{{ _('Apply') }}</button>
+        <a class="action-btn outlined" href="{{ url('organization_add') }}">
+          <i class="fa fa-plus" aria-hidden="true"></i>{{ _('Create group') }}
         </a>
       </div>
     </form>
   </div>
-</div>
+</section>

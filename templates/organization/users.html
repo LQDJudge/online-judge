@@ -44,4 +44,28 @@
   {% include "organization/org-left-sidebar.html" %}
 {% endblock %}
 
+{% block users_top_controls %}
+  {% include "messages.html" %}
+  <section class="sidebox table-top-filters organization-roster-filters" aria-label="{{ _('Search members') }}">
+    <div class="sidebox-content">
+      <form id="filter-form" action="{{ roster_url }}" method="get" role="search">
+        <input type="hidden" name="order" value="{{ selected_order }}">
+        <div class="table-top-filter-bar">
+          <label for="member-search" class="table-top-filter-search">
+            <span class="sr-only">{{ _('Search members') }}</span>
+            <i class="fa fa-search" aria-hidden="true"></i>
+            <input id="member-search" type="search" name="search" value="{{ search }}" placeholder="{{ _('Username') }}">
+          </label>
+          <button type="submit" class="action-btn">{{ _('Search') }}</button>
+          {% if add_members_url %}
+            <a class="action-btn outlined" href="{{ add_members_url }}">
+              <i class="fa fa-plus" aria-hidden="true"></i>{{ _('Add members') }}
+            </a>
+          {% endif %}
+        </div>
+      </form>
+    </div>
+  </section>
+{% endblock %}
+
 {% block users_table %}{% include "organization/users-table.html" %}{% endblock %}

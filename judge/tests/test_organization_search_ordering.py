@@ -31,17 +31,18 @@ class OrganizationSearchOrderingTests(SimpleTestCase):
             # SimpleTestCase also ensures building the result never queries the DB.
             return view.get_queryset()
 
-    def assert_stable_ordering(self, queryset, order):
+    def assert_stable_ordering(self, queryset, order, *, communities_first=True):
         compiler = queryset.query.get_compiler(using=queryset.db)
         ordering = [sql for _, (sql, _, _) in compiler.get_order_by()]
-        self.assertEqual(len(ordering), 3)
-        self.assertIn("is_community", ordering[0])
-        self.assertTrue(ordering[0].endswith(" DESC"))
+        if communities_first:
+            self.assertIn("is_community", ordering[0])
+            self.assertTrue(ordering.pop(0).endswith(" DESC"))
+        self.assertEqual(len(ordering), 2)
         self.assertTrue(
-            ordering[1].endswith(" DESC" if order.startswith("-") else " ASC")
+            ordering[0].endswith(" DESC" if order.startswith("-") else " ASC")
         )
-        self.assertIn("id", ordering[2])
-        self.assertTrue(ordering[2].endswith(" ASC"))
+        self.assertIn("id", ordering[1])
+        self.assertTrue(ordering[1].endswith(" ASC"))
 
     def test_search_and_browsing_have_stable_ordering_on_public_tabs(self):
         for tab in ("community", "public", "private"):
@@ -53,9 +54,11 @@ class OrganizationSearchOrderingTests(SimpleTestCase):
 
     def test_personal_tabs_and_last_visit_have_stable_ordering(self):
         for tab in ("community", "public", "private", "mine", "blocked"):
-            for order in ("last_visit", "-last_visit", "-member_count"):
+            for order in ("name", "last_visit", "-last_visit", "-member_count"):
                 with self.subTest(tab=tab, order=order):
                     queryset = self.get_queryset(
                         tab, order, profile=Profile(id=1, language_id=1)
                     )
-                    self.assert_stable_ordering(queryset, order)
+                    self.assert_stable_ordering(
+                        queryset, order, communities_first=tab != "mine"
+                    )

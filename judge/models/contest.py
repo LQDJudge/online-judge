@@ -520,6 +520,10 @@ class Contest(models.Model, PageVotable, Bookmarkable):
     def contest_window_length(self):
         return self.end_time - self.start_time
 
+    @property
+    def virtual_duration(self):
+        return self.time_limit or self.contest_window_length
+
     @cached_property
     def _now(self):
         # This ensures that all methods talk about the same now.
@@ -930,10 +934,7 @@ class ContestParticipation(models.Model):
         if self.spectate:
             return contest.end_time
         if self.virtual:
-            if contest.time_limit:
-                return self.real_start + contest.time_limit
-            else:
-                return self.real_start + (contest.end_time - contest.start_time)
+            return self.real_start + contest.virtual_duration
         return (
             contest.end_time
             if contest.time_limit is None

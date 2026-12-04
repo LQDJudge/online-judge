@@ -30,7 +30,11 @@
 {% endblock %}
 
 {% block left_sidebar %}
-  {% include "course/list_left_sidebar.html" %}
+  {% if form.organization %}
+    {% include "organization/org-left-sidebar.html" %}
+  {% else %}
+    {% include "course/list_left_sidebar.html" %}
+  {% endif %}
 {% endblock %}
 
 {% block middle_content %}
@@ -68,7 +72,8 @@
 
       <div class="form-actions">
         <input type="submit" value="{{ _('Create Course') }}" class="action-btn">
-        <a href="{{ url('course_list') }}" class="action-btn">
+        {% set group = form.organization %}
+        <a href="{{ url('organization_courses', group.id, group.slug) if group else url('course_list') }}" class="action-btn">
           {{ _('Cancel') }}
         </a>
       </div>

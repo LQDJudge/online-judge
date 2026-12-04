@@ -1,8 +1,18 @@
 from django.test import TestCase, Client
 from django.contrib.auth.models import User
 from django.urls import reverse
+from django.utils import timezone
 
-from judge.models import Organization, Profile, Language, Notification
+from bs4 import BeautifulSoup
+
+from judge.models import (
+    BlogPost,
+    Language,
+    Notification,
+    Organization,
+    OrganizationRequest,
+    Profile,
+)
 
 
 class OrganizationBlogNotificationTestCase(TestCase):
@@ -73,6 +83,46 @@ class OrganizationBlogNotificationTestCase(TestCase):
         )
 
         self.client = Client()
+
+    def test_group_queue_matches_reviewer_permissions_and_keeps_request_count(self):
+        self.organization.is_open = False
+        self.organization.save(update_fields=["is_open"])
+        post = BlogPost.objects.create(
+            title="Draft for review",
+            slug="draft-for-review",
+            content="Draft content",
+            publish_on=timezone.now(),
+        )
+        post.authors.add(self.member_profile)
+        post.organizations.add(self.organization)
+        for member in (self.mod_profile, self.mod_profile2):
+            OrganizationRequest.objects.create(
+                organization=self.organization, user=member, state="P", reason=""
+            )
+        root = User.objects.create_user(username="blog_queue_root", is_superuser=True)
+        Profile.objects.get_or_create(user=root, defaults={"language": self.language})
+        args = [self.organization.pk, self.organization.slug]
+        queue = reverse("organization_pending_blogs", args=args)
+        edit = reverse("edit_organization_blog", args=[*args, post.pk])
+
+        for reviewer in (self.admin_user, self.mod_user, root):
+            with self.subTest(username=reviewer.username):
+                self.client.force_login(reviewer)
+                response = self.client.get(queue)
+                page = BeautifulSoup(response.content, "html.parser")
+                self.assertEqual(page.select_one(".blog-box .title a")["href"], edit)
+                self.assertIsNotNone(page.select_one("a[onclick*='approvePost']"))
+                self.assertEqual(self.client.get(edit).status_code, 200)
+                self.assertEqual(response.context_data["pending_blog_count"], 1)
+                if reviewer != self.mod_user:
+                    self.assertEqual(response.context_data["pending_count"], 2)
+
+        self.client.force_login(self.member_user)
+        page = BeautifulSoup(self.client.get(queue).content, "html.parser")
+        self.assertEqual(
+            page.select_one(".blog-box .title a")["href"], post.get_absolute_url()
+        )
+        self.assertIsNone(page.select_one("a[onclick*='approvePost']"))
 
     def test_admin_receives_notification_on_new_blog(self):
         """Test that admins receive notification when a new blog post is created"""

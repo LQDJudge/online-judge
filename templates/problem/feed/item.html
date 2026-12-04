@@ -9,16 +9,23 @@
     </div>
   {% endif %}
 {% endwith %}
-<h3 class="problem-feed-name">
-  <a href="{{ url('problem_detail', problem.code) }}">
-    {{ problem.translated_name(LANGUAGE_CODE) }}
-  </a>
-  {% if completed_problem_ids is defined and problem.id in completed_problem_ids %}
-    <i class="solved-problem-color fa fa-check-circle"></i>
-  {% elif attempted_problems is defined and problem.id in attempted_problems %}
-    <i class="attempted-problem-color fa fa-minus-circle"></i>
+<div class="problem-feed-heading">
+  <h3 class="problem-feed-name">
+    <a href="{{ url('problem_detail', problem.code) }}">
+      {{ problem.translated_name(LANGUAGE_CODE) }}
+    </a>
+    {% if completed_problem_ids is defined and problem.id in completed_problem_ids %}
+      <i class="solved-problem-color fa fa-check-circle"></i>
+    {% elif attempted_problems is defined and problem.id in attempted_problems %}
+      <i class="attempted-problem-color fa fa-minus-circle"></i>
+    {% endif %}
+  </h3>
+  {% if show_editorial and problem.has_public_editorial() %}
+    <a class="problem-feed-editorial" href="{{ url('problem_editorial', problem.code) }}">
+      <i class="fa fa-book-open" aria-hidden="true"></i>{{ _('Editorial') }}
+    </a>
   {% endif %}
-</h3>
+</div>
 {% if show_types is defined and show_types %}
   <div class="problem-feed-types">
     <i class="fa fa-tag"></i>

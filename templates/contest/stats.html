@@ -6,34 +6,33 @@
 {% endblock %}
 
 {% block js_media %}
-  {{ stats_script }}
-  <script type="text/javascript">
-    window.stats = JSON.parse(document.getElementById('contest-stats-data').textContent);
-  </script>
-  {% compress js %}
-    {% include "stats/media-js.html" %}
-    <script type="text/javascript">
-      $(function () {
-        draw_stacked_bar_chart(window.stats.problem_status_count, $('#problem-status-count'));
-        draw_bar_chart(window.stats.problem_ac_rate, $('#problem-ac-rate'));
-        pts_hist = draw_histogram(window.stats.problem_point[0], $('#problem-point'));
-        draw_pie_chart(window.stats.language_count, $('#language-count'));
-        draw_bar_chart(window.stats.language_ac_rate, $('#language-ac-rate'));
+  {% if stats_script %}
+    {{ stats_script }}
+    {% compress js %}
+      {% include "stats/media-js.html" %}
+      <script type="text/javascript">
+        $(function () {
+          var stats = JSON.parse(document.getElementById('contest-stats-data').textContent);
+          draw_pie_chart(stats.language_count, $('#language-count'));
 
-        $('#problem-point-select').change(function() {
-          pts_hist.destroy();
-          problem = $(this).val();
-          pts_hist = draw_histogram(window.stats.problem_point[problem],
-            $('#problem-point'));
-        })
+          if (stats.language_ac_rate.labels.length) {
+            draw_stacked_bar_chart(stats.problem_status_count, $('#problem-status-count'));
+            draw_bar_chart(stats.problem_ac_rate, $('#problem-ac-rate'));
+            draw_bar_chart(stats.language_ac_rate, $('#language-ac-rate'));
 
-        $('#problem-point-select').select2({
-          width: '10em',
+            var $problemPoint = $('#problem-point');
+            var histogram = draw_histogram(stats.problem_point[0], $problemPoint);
+            $('#problem-point-select').select2({
+              width: '10em',
+            }).on('change', function () {
+              histogram.destroy();
+              histogram = draw_histogram(stats.problem_point[this.value], $problemPoint);
+            });
+          }
         });
-      });
-
-    </script>
-  {% endcompress %}
+      </script>
+    {% endcompress %}
+  {% endif %}
   {% include "contest/media-js.html" %}
 {% endblock %}
 
@@ -46,39 +45,52 @@
 {% endblock %}
 
 {% block middle_content %}
-  <h3>{{ _('Problem Status Distribution') }}</h3>
-  <div id="problem-status-count" class="chart">
-    <canvas></canvas>
-  </div>
+  {% if stats_script %}
+    {% if has_judged_submissions %}
+      <h3>{{ _('Problem Status Distribution') }}</h3>
+      <div id="problem-status-count" class="chart">
+        <canvas></canvas>
+      </div>
 
-  <h3>{{ _('Problem AC Rate') }}</h3>
-  <div id="problem-ac-rate" class="chart">
-    <canvas></canvas>
-  </div>
+      <h3>{{ _('Problem AC Rate') }}</h3>
+      <div id="problem-ac-rate" class="chart">
+        <canvas></canvas>
+      </div>
 
-  <h3>
-    {{ _('Problem Point Distribution') }}:
-    <select id="problem-point-select">
-      {% for name in problems %}
-        <option value="{{ loop.index0 }}" class="point-dropdown">
-          {{ name }}
-        </option>
-      {% endfor %}
-    </select>
-  </h3>
+      <h3>
+        <label for="problem-point-select">{{ _('Problem Point Distribution') }}</label>
+        <select id="problem-point-select">
+          {% for name in problems %}
+            <option value="{{ loop.index0 }}" class="point-dropdown">
+              {{ name }}
+            </option>
+          {% endfor %}
+        </select>
+      </h3>
 
-  <div id="problem-point" class="chart">
-    <canvas></canvas>
-  </div>
+      <div id="problem-point" class="chart">
+        <canvas></canvas>
+      </div>
+    {% else %}
+      <p>{{ _('No judged submissions yet.') }}</p>
+    {% endif %}
 
-  <h3>{{ _('Submissions by Language') }}</h3>
-  <div id="language-count" class="chart">
-    <canvas width="400" height="300"></canvas>
-    <ul class="legend"></ul>
-  </div>
+    <h3>
+      {{ _('Submissions by Language') }}
+      <small class="gray">({{ _('Live and virtual') }})</small>
+    </h3>
+    <div id="language-count" class="chart">
+      <canvas width="400" height="300"></canvas>
+      <ul class="legend"></ul>
+    </div>
 
-  <h3>{{ _('Language AC Rate') }}</h3>
-  <div id="language-ac-rate" class="chart">
-    <canvas></canvas>
-  </div>
+    {% if has_judged_submissions %}
+      <h3>{{ _('Language AC Rate') }}</h3>
+      <div id="language-ac-rate" class="chart">
+        <canvas></canvas>
+      </div>
+    {% endif %}
+  {% else %}
+    <p>{{ _('No programming submissions to show.') }}</p>
+  {% endif %}
 {% endblock %}

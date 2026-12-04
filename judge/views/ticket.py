@@ -609,7 +609,11 @@ class TicketListDataAjax(TicketMixin, SingleObjectMixin, View):
         return JsonResponse(
             {
                 "row": get_template("ticket/row.html").render(
-                    {"ticket": ticket}, request
+                    {
+                        "ticket": ticket,
+                        "can_edit_all": request.user.has_perm("judge.change_ticket"),
+                    },
+                    request,
                 ),
                 "notification": {
                     "title": _("New Ticket: %s") % ticket.title,

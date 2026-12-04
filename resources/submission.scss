@@ -1,3 +1,5 @@
+@use "vars" as *;
+
 .info-float {
     position: sticky;
     top: 60px;
@@ -375,5 +377,92 @@ label[for="language"], label[for="status"] {
             padding-right: 0.2em;
             font-size: 1.2em;
         }
+    }
+}
+
+.submission-list-page {
+    .submission-filters #filter-form {
+        margin: 0;
+
+        .filter-form-group {
+            margin: 0 0 $space-md;
+            min-width: 0;
+
+            > label {
+                display: block;
+                margin-bottom: $space-xs;
+                color: $text-secondary;
+                font-size: 0.9rem;
+                font-weight: 600;
+            }
+        }
+
+        select:not(.select2-hidden-accessible), .select2-container {
+            width: 100% !important;
+            min-width: 0;
+        }
+
+        .select2-selection--multiple {
+            display: flex;
+            align-items: center;
+            min-height: $control-min-height;
+
+            .select2-selection__rendered {
+                display: flex;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: $space-xs;
+                width: 100%;
+                min-height: calc($control-min-height - 2px);
+                box-sizing: border-box;
+            }
+
+            .select2-selection__choice {
+                float: none;
+                max-width: 100%;
+                margin: $space-xs 0;
+                white-space: normal;
+                overflow-wrap: anywhere;
+            }
+
+            .select2-search--inline {
+                display: flex;
+                align-items: center;
+                flex: 1 1 6em;
+                min-width: 0;
+                max-width: 100%;
+            }
+
+            .select2-search__field {
+                width: 100% !important;
+                margin: 0;
+            }
+        }
+
+        .form-submit-group {
+            margin-top: $space-lg;
+
+            .action-btn {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: $space-xs;
+                min-height: 36px;
+                padding: $space-sm $space-md;
+                font-size: 0.9rem;
+                box-shadow: none;
+            }
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        #submission-stats-loading .fa-spin {
+            animation: none;
+        }
+    }
+
+    #submission-stats-error {
+        color: $announcement_red;
+        font-size: 0.9rem;
     }
 }

@@ -1,5 +1,6 @@
 // Quiz System Styles
 @use "vars" as *;
+@use "widgets/select2_filter";
 @use "sass:color";
 @use "sass:list";
 
@@ -181,12 +182,11 @@ form.quiz-join-pseudotab {
 
 // Quiz List Page
 .quiz-list-page {
-  .quiz-list-layout {
-    align-items: flex-start;
-  }
-
-  .middle-content {
+  .quiz-list-layout > .middle-content {
+    flex: 1;
     min-width: 0;
+    max-width: none;
+    margin-right: 0 !important;
   }
 
   .quiz-contest-context {
@@ -212,7 +212,7 @@ form.quiz-join-pseudotab {
     min-width: 0;
     margin-bottom: $space-md;
     padding: $space-lg $space-spacious;
-    align-items: center;
+    align-items: start;
     gap: $space-spacious;
     box-sizing: border-box;
     border: 1px solid $border-light;
@@ -323,26 +323,74 @@ form.quiz-join-pseudotab {
   }
 
   .quiz-search-box {
-    margin: 0;
-    overflow: hidden;
-
     .sidebox-content {
-      padding: $space-md;
+      padding: $space-comfy;
     }
 
-    form {
+    #filter-form {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: $space-sm;
       margin: 0;
     }
-  }
 
-  .quiz-create-link {
-    justify-content: center;
-  }
+    .quiz-search-field {
+      position: relative;
+      flex: 1 1 auto;
+      min-width: 0;
 
-  .quiz-search-box .form-submit-group .action-btn {
-    min-height: 34px;
-    padding: $space-xs $space-md;
-    font-size: 0.85rem;
+      > i {
+        position: absolute;
+        top: 50%;
+        left: $space-md;
+        transform: translateY(-50%);
+        color: $text-muted;
+        pointer-events: none;
+      }
+    }
+
+    #search-quiz {
+      box-sizing: border-box;
+      width: 100%;
+      min-height: 40px;
+      height: 40px;
+      margin: 0;
+      padding-left: 36px;
+      text-align: left;
+
+      &::placeholder {
+        color: $text-muted;
+        text-align: left;
+      }
+    }
+
+    #filter-form > .action-btn {
+      box-sizing: border-box;
+      display: inline-flex;
+      flex: 0 0 auto;
+      align-items: center;
+      justify-content: center;
+      gap: $space-compact;
+      min-width: 0;
+      min-height: 40px;
+      margin: 0;
+      padding: 0 $space-md;
+      border-radius: $radius-xl;
+      box-shadow: none;
+      font-size: 0.94em;
+      line-height: 1.2;
+    }
+
+    @media (max-width: 480px) {
+      #filter-form {
+        flex-wrap: wrap;
+      }
+
+      .quiz-search-field {
+        flex-basis: 100%;
+      }
+    }
   }
 
   .no-quizzes {
@@ -381,27 +429,6 @@ form.quiz-join-pseudotab {
 
 @media (max-width: 799px) {
   .quiz-list-page {
-    .quiz-list-layout {
-      display: flex !important;
-      flex-direction: column;
-
-      .middle-content {
-        order: 1;
-        width: 100%;
-        max-width: none;
-        margin-right: 0 !important;
-      }
-
-      > .quiz-list-sidebar {
-        order: 0;
-        display: block !important;
-        width: 100%;
-        max-width: none;
-        margin: 0 0 $space-lg;
-        padding: 0;
-      }
-    }
-
     .quiz-list-card {
       grid-template-columns: 1fr;
       padding: $space-md;
@@ -432,15 +459,7 @@ form.quiz-join-pseudotab {
       margin-left: auto;
     }
 
-    .quiz-search-box h3 {
-      display: none;
-    }
 
-    .quiz-search-box .sidebox-content {
-      border: 0;
-      padding: 0;
-      background: transparent;
-    }
   }
 }
 
@@ -959,14 +978,6 @@ form.quiz-join-pseudotab {
         margin-top: 0.5rem;
       }
     }
-  }
-
-  .retake-section {
-    text-align: center;
-    padding: 2rem;
-    margin-top: 2rem;
-    background: white;
-    border-radius: 4px;
   }
 }
 
@@ -4002,12 +4013,75 @@ form.quiz-join-pseudotab {
 // =====================================================
 // Question Bank List Page
 // =====================================================
-.question-bank-list-page {
-  #search-question {
-    width: 100%;
-    height: 2.3em;
+.grading-dashboard-layout > .middle-content,
+.question-bank-list-layout > .middle-content {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+  margin-right: 0 !important;
+}
+
+.table-top-filters.grading-dashboard-filters #filter-form .table-top-filter-bar {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1fr) auto;
+
+  @media (max-width: 950px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  @media (max-width: 420px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.table-top-filters.grading-dashboard-filters.quiz-scoped-grading-filters #filter-form .table-top-filter-bar {
+  @media (min-width: 951px) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  }
+}
+
+.table-top-filters.question-bank-filters #filter-form {
+  .table-top-filter-bar {
+    grid-template-columns: minmax(0, 1fr) repeat(3, auto);
+  }
+
+  .table-top-filter-search {
+    grid-column: auto;
+  }
+
+  #table-top-extra-filters:not([hidden]) {
+    display: grid;
+    align-items: start;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: $space-sm;
+    max-width: none;
+
+    @include select2_filter.multiple-selection(40px);
+  }
+
+  @media (max-width: 620px) {
+    .table-top-filter-bar {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+
+      > .action-btn {
+        padding-inline: $space-xs;
+      }
+    }
+
+    .table-top-filter-search {
+      grid-column: 1 / -1;
+    }
+
+    #table-top-extra-filters:not([hidden]) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+
+      > :last-child {
+        grid-column: 1 / -1;
+      }
+    }
+  }
+}
+
+.question-bank-list-page {
   .question-table {
 
     td,
@@ -4081,6 +4155,47 @@ form.quiz-join-pseudotab {
 
     .empty-icon {
       color: #666;
+    }
+  }
+}
+
+@media (max-width: 799px) {
+  .question-bank-list-page .question-table {
+    width: 100%;
+    table-layout: fixed;
+    font-size: 0.82rem;
+
+    th, td, th a {
+      padding: $space-xs;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+
+    .question-visibility { width: 1.75rem; }
+    .question-id { width: 2.5rem; white-space: normal; }
+    td.question-title { width: auto; padding-left: $space-xs; }
+    .question-type { width: 23%; }
+    .question-tags { width: 15%; }
+    .question-actions { width: 2.5rem; text-align: center; }
+
+    .question-type-badge {
+      display: inline-block;
+      padding-inline: $space-xs;
+      font-size: 0.72rem;
+      white-space: normal;
+    }
+
+    .tag {
+      max-width: 100%;
+      box-sizing: border-box;
+      margin-inline: 0;
+      padding-inline: $space-xs;
+      font-size: 0.72rem;
+    }
+
+    .question-actions .btn {
+      min-width: 1.75rem;
+      padding: $space-xs;
     }
   }
 }
@@ -4269,50 +4384,5 @@ form.quiz-join-pseudotab {
     .action-btn {
       padding: 0.5em 1em;
     }
-  }
-}
-
-// =====================================================
-// Quiz Grade Tab Page
-// =====================================================
-.quiz-grade-page {
-  h2 {
-    margin-top: 0;
-    margin-bottom: 1em;
-
-    i {
-      margin-right: 0.3em;
-    }
-  }
-
-  .grade-filters {
-    margin-bottom: 1.5em;
-    padding: 1em;
-    background: $background_light_gray;
-    border-radius: 8px;
-
-    .inline-form {
-      display: flex;
-      align-items: center;
-      gap: 1em;
-      flex-wrap: wrap;
-    }
-
-    .filter-group {
-      display: flex;
-      align-items: center;
-      gap: 0.5em;
-
-      label {
-        font-weight: 600;
-        white-space: nowrap;
-      }
-    }
-  }
-
-  .attempt-number {
-    color: $widget_black;
-    opacity: 0.6;
-    font-size: 0.9em;
   }
 }

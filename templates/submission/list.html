@@ -1,4 +1,5 @@
 {% extends "three-column-content.html" %}
+{% block page_container_class %}{{ super() }} submission-list-page{% endblock %}
 
 {% set has_hidden_subtasks = contest is defined and contest and contest.format.has_hidden_subtasks %}
 
@@ -50,6 +51,13 @@
     <script src="{{ static('libs/chart.js/Chart.js') }}"></script>
     <script type="text/javascript">
       var chart = null;
+
+      function submissionStatsUrl(statsNode) {
+        var url = new URL(statsNode.dataset.statsPath, window.location.origin);
+        url.searchParams.delete('page');
+        url.searchParams.set('results', '1');
+        return url.toString();
+      }
 
       function stats_graph(raw_data) {
         var colors = window.results_colors_json;
@@ -114,21 +122,22 @@
           matcher: idAndTextMatcher,
         }).css({'visibility': 'visible'});
 
+        {% include "widgets/select2-filter-labels.js" %}
+
         {% block user_filter_js %}
           var userSubmissionsUrlTemplate = '{{ user_submissions_url_template }}';
           function buildFilterUrl(baseUrl) {
-            var params = new URLSearchParams();
-            $('#status').val().forEach(function (v) { params.append('status', v); });
-            $('#language').val().forEach(function (v) { params.append('language', v); });
-            var qs = params.toString();
-            return qs ? baseUrl + '?' + qs : baseUrl;
+            var url = new URL(baseUrl, window.location.origin);
+            $('#status').val().forEach(function (v) { url.searchParams.append('status', v); });
+            $('#language').val().forEach(function (v) { url.searchParams.append('language', v); });
+            return url.pathname + url.search;
           }
           var $userFilter = $('#user-filter');
           var localOptions = [];
           $userFilter.find('option').each(function () {
             localOptions.push({id: $(this).val(), text: $(this).text().trim()});
           });
-          var userSearchUrl = '{{ url("user_search_select2_ajax") }}';
+          var userSearchUrl = '{{ submission_user_search_url or url("user_search_select2_ajax") }}';
           $userFilter.select2({
             ajax: {
               transport: function (params, success, failure) {
@@ -149,7 +158,7 @@
             },
             escapeMarkup: function (m) { return m; },
             templateResult: function (data) {
-              if (data.loading || !data.gravatar_url) return data.text;
+              if (data.loading || !data.gravatar_url) return $('<span>').text(data.text);
               return $('<span>')
                 .append($('<img>', {'class': 'user-search-image', src: data.gravatar_url, width: 24, height: 24}))
                 .append($('<span>', {'class': data.display_rank + ' user-search-name'}).text(data.text));
@@ -159,27 +168,39 @@
             var data = e.params.data;
             var url;
             if (data.gravatar_url) {
-              url = userSubmissionsUrlTemplate.replace('__username__', data.text);
+              url = userSubmissionsUrlTemplate.replace('__username__', encodeURIComponent(data.text));
             } else {
               url = data.id;
             }
             navigateTo(buildFilterUrl(url));
           });
+          var $userSelection = $userFilter.next('.select2-container').find('[role="combobox"]');
+          if ($userSelection.length) {
+            var selectedValueLabel = $userSelection.attr('aria-labelledby');
+            $userSelection.attr('aria-labelledby', ['user-filter-label', selectedValueLabel].join(' ').trim());
+          }
         {% endblock %}
       });
 
       // Draw the statistics graph.
       {% if can_show_result_data %}
         $(function () {
-          let currentUrl = window.location.href;
-          let separator = currentUrl.includes('?') ? '&' : '?';
-          let newUrl = currentUrl + separator + 'results=1';
-          $.get(newUrl, function(data) {
-            window.results_json = data.results_json;
-            window.results_colors_json = data.results_colors_json;
-            if (window.results_json !== null) {
-              stats_graph(window.results_json);
+          var statsNode = document.getElementById('statistics-table');
+          if (!statsNode) return;
+          $.getJSON(submissionStatsUrl(statsNode)).done(function(data) {
+            if (!statsNode.isConnected) return;
+            $('#submission-stats-loading').prop('hidden', true);
+            if (!data.results_json) {
+              $('#submission-stats-error').prop('hidden', false);
+              return;
             }
+            window.results_colors_json = data.results_colors_json;
+            $('#submission-stats-content').prop('hidden', false);
+            stats_graph(data.results_json);
+          }).fail(function() {
+            if (!statsNode.isConnected) return;
+            $('#submission-stats-loading').prop('hidden', true);
+            $('#submission-stats-error').prop('hidden', false);
           });
         });
       {% endif %}
@@ -220,6 +241,7 @@
             if (!inserted)
               row.appendTo(table);
 
+            table.siblings('#submission-empty-state').prop('hidden', true);
             register_time(row.find('.time-with-rel'));
             if (table.children('.submission-row').length > row_limit)
               table.children('.submission-row').last().remove();
@@ -312,11 +334,10 @@
           var stats_update_interval = {{ stats_update_interval|default(0) * 1000 }};
 
           function update_stats() {
-            if (Date.now() - last_stat_update < stats_update_interval)
+            if (!statistics.length || Date.now() - last_stat_update < stats_update_interval)
               return;
-            $.ajax({
-              url: '?results'
-            }).done(function (data) {
+            $.getJSON(submissionStatsUrl(statistics[0])).done(function (data) {
+              if (!statistics[0].isConnected) return;
               last_stat_update = Date.now();
               window.results_colors_json = data.results_colors_json;
               if (data.results_json !== null) {
@@ -407,7 +428,9 @@
 {% endblock %}
 
 {% block middle_title %}
-  <h2 class="page-heading">{{content_title}}</h2>
+  {% if problem or contest or page_type == 'user_submissions_tab' %}
+    <h2 class="page-heading">{{ content_title }}</h2>
+  {% endif %}
 {% endblock %}
 
 {% block middle_content %}
@@ -426,6 +449,15 @@
         </div>
       {% endfor %}
     </div>
+    {% if not submissions %}
+      <p id="submission-empty-state">
+        {% if selected_statuses or selected_languages or selected_problem or submission_filter_params or user_filter == 'friends' %}
+          {{ _('No submissions match these filters.') }}
+        {% else %}
+          {{ _('No submissions yet.') }}
+        {% endif %}
+      </p>
+    {% endif %}
     {% if page_obj.num_pages > 1 %}
       <div style="margin-top:10px;">{% include "list-pages.html" %}</div>
     {% endif %}
@@ -435,20 +467,26 @@
 {% block right_sidebar %}
   <div class="right-sidebar">
     <div class="submission">
-      <div class="sidebox">
+      <div class="sidebox submission-filters">
         <h3 class="colored-text"><i class="fa fa-search"></i>{{ _('Filter submissions') }}</h3>
         <div class="sidebox-content">
-          <form id="filter-form" name="form" action="" method="get">
+          <form id="filter-form" name="form" action="{% block submission_filter_action %}{{ submission_filter_path or '' }}{% endblock %}" method="get">
+            {% if submission_filter_params %}
+              {% for name, value in submission_filter_params.items() %}
+                <input type="hidden" name="{{ name }}" value="{{ value }}">
+              {% endfor %}
+            {% endif %}
             {% block submission_user_filter %}
               {% if request.user.is_authenticated %}
                 <div class="filter-form-group">
-                  <select id="user-filter" style="width: 100%;">
+                  <label id="user-filter-label" class="bold-text margin-label" for="user-filter">{{ _('Submitted by') }}</label>
+                  <select id="user-filter" aria-labelledby="user-filter-label">
                     <option value="{{ all_submissions_link }}" {% if page_type == 'all_submissions_list' %}selected{% endif %}>{{ _('All submissions') }}</option>
                     {% if my_submissions_link %}
                       <option value="{{ my_submissions_link }}" {% if page_type == 'my_submissions_tab' %}selected{% endif %}>{{ _('My submissions') }}</option>
                     {% endif %}
                     {% if page_type == 'user_submissions_tab' %}
-                      <option value="{{ user_submissions_url_template.replace('__username__', tab_username) }}" selected>{{ tab_username }}</option>
+                      <option value="{{ selected_user_submissions_link or user_submissions_url_template.replace('__username__', tab_username) }}" selected>{{ tab_username }}</option>
                     {% endif %}
                     {% if best_submissions_link %}
                       <option value="{{ best_submissions_link }}" {% if page_type == 'best_submissions_list' %}selected{% endif %}>{{ _('Best submissions') }}</option>
@@ -479,21 +517,27 @@
               </select>
             </div>
             <div class="form-submit-group" >
-              <a id="go" onclick="form.submit()" class="action-btn">{{ _('Go') }}</a>
+              <button id="go" type="submit" class="action-btn"><i class="fa fa-search" aria-hidden="true"></i>{{ _('Apply') }}</button>
             </div>
           </form>
         </div>
       </div>
       {% if can_show_result_data %}
         <div class="sidebox">
-          <div id="statistics-table">
+          <div id="statistics-table" data-stats-path="{{ submission_stats_path or request.get_full_path() }}">
             <h3 class="colored-text"><i class="fa fa-pie-chart"></i>{{ _('Statistics') }}</h3>
             <div class="sidebox-content">
-              <div id="status-graph">
-                <canvas width="230" height="170"></canvas>
-              </div>
-              <div class="total colored-text bold-text">
-                {{ _('Total:') }} <span id="total-submission-count"></span>
+              <p id="submission-stats-loading" role="status">
+                <i class="fa fa-spinner fa-spin" aria-hidden="true"></i> {{ _('Loading...') }}
+              </p>
+              <p id="submission-stats-error" role="status" hidden>{{ _('Unable to load statistics. Try again.') }}</p>
+              <div id="submission-stats-content" hidden>
+                <div id="status-graph">
+                  <canvas width="230" height="170"></canvas>
+                </div>
+                <div class="total colored-text bold-text">
+                  {{ _('Total:') }} <span id="total-submission-count"></span>
+                </div>
               </div>
             </div>
           </div>

@@ -1,27 +1,31 @@
 {% extends "three-column-content.html" %}
 
-{% block three_col_media %}
-{# Styles are in resources/quiz.scss - .question-bank-list-page #}
-{% endblock %}
+{% set middle_right_class = 'question-bank-list-layout' %}
 
 {% block js_media %}
   <script>
     $(function () {
-      var $form = $('form#filter-form');
-
-      function clean_submit() {
-        $form.submit();
-      }
-
-      $('#search-question').keypress(function (e) {
-        if (e.keyCode === 13) {
-          $('#go').click();
+      $('#question-type, #question-public').select2({width: '100%', minimumResultsForSearch: Infinity});
+      $('#question-author').select2({
+        width: '100%',
+        placeholder: {{ _('Authors')|json|safe }} + '...',
+        minimumInputLength: 1,
+        ajax: {
+          url: '{{ url('quiz_question_author_select2') }}',
+          delay: 250,
+          cache: true,
+          processResults: function (data) {
+            return {
+              results: data.results.map(function (user) {
+                return {id: user.text, text: user.text};
+              }),
+              pagination: {more: data.more}
+            };
+          }
         }
       });
-
-      $('#go').click(clean_submit);
-      $('#question-type').select2().change(clean_submit);
-      $('#question-public').select2().change(clean_submit);
+      {% include "widgets/select2-filter-labels.js" %}
+      {% include "widgets/table-top-filter-toggle.js" %}
     });
   </script>
 {% endblock %}
@@ -30,49 +34,65 @@
   {% include "quiz/quiz-list-tabs.html" %}
 {% endblock %}
 
-{% block right_sidebar %}
-  <div class="right-sidebar">
-    <div class="sidebox">
-      <h3 class="colored-text"><i class="fa fa-search"></i>{{ _('Search') }}</h3>
+{% block middle_content %}
+  <div class="question-bank-list-page">
+    {% include "messages.html" %}
+    <section class="sidebox table-top-filters question-bank-filters" aria-label="{{ _('Search questions...') }}">
       <div class="sidebox-content">
-        <form id="filter-form" method="GET">
-          <div>
-            <input id="search-question" type="text" name="search" value="{{ search or '' }}"
-                   placeholder="{{ _('Search questions...') }}">
-          </div>
-          <div class="filter-form-group">
-            <label class="bold-text margin-label" for="question-type"><i class="non-italics">{{ _('Question Type') }}</i></label>
-            <select id="question-type" name="type" style="width: 100%;">
-              <option value="">{{ _('All') }}</option>
-              {% for value, label in question_types %}
-                <option value="{{ value }}" {% if selected_type == value %}selected{% endif %}>{{ label }}</option>
-              {% endfor %}
-            </select>
-          </div>
-          <div class="filter-form-group">
-            <label class="bold-text margin-label" for="question-public"><i class="non-italics">{{ _('Visibility') }}</i></label>
-            <select id="question-public" name="public" style="width: 100%;">
-              <option value="">{{ _('All') }}</option>
-              <option value="true" {% if request.GET.get('public') == 'true' %}selected{% endif %}>{{ _('Public') }}</option>
-              <option value="false" {% if request.GET.get('public') == 'false' %}selected{% endif %}>{{ _('Private') }}</option>
-            </select>
-          </div>
-          <div class="form-submit-group">
-            <div id="go" class="action-btn">{{ _('Go') }}</div>
+        <form id="filter-form" action="{{ url('question_bank_list') }}" method="get" role="search">
+          {% if request.GET.get('order') %}
+            <input type="hidden" name="order" value="{{ request.GET.get('order') }}">
+          {% endif %}
+          {% set filter_count = (1 if selected_type else 0) + (1 if request.GET.get('public') in ('true', 'false') else 0) + (1 if selected_authors else 0) %}
+          <div class="table-top-filter-bar">
+            <label class="table-top-filter-search" for="search-question">
+              <span class="sr-only">{{ _('Search questions...') }}</span>
+              <i class="fa fa-search" aria-hidden="true"></i>
+              <input id="search-question" type="search" name="search" value="{{ search or '' }}"
+                     placeholder="{{ _('Search questions...') }}">
+            </label>
+            <button id="table-top-filter-toggle" type="button" class="action-btn outlined"
+                    aria-controls="table-top-extra-filters" hidden>
+              <i class="fa fa-filter" aria-hidden="true"></i>{{ _('Filters') }}
+              {% if filter_count %}<span class="table-top-filter-count">{{ filter_count }}</span>{% endif %}
+            </button>
+            <button id="go" type="submit" class="action-btn"><i class="fa fa-search" aria-hidden="true"></i>{{ _('Apply') }}</button>
             {% if can_create %}
-              <a href="{{ url('question_bank_create') }}" class="action-btn">
-                {{ _('Create') }}
+              <a href="{{ url('question_bank_create') }}" class="action-btn outlined">
+                <i class="fa fa-plus" aria-hidden="true"></i>{{ _('Create') }}
               </a>
             {% endif %}
           </div>
+          <div id="table-top-extra-filters"{% if filter_count %} data-active{% endif %}>
+            <div class="filter-form-group">
+              <label class="bold-text margin-label" for="question-type">{{ _('Question Type') }}</label>
+              <select id="question-type" name="type">
+                <option value="">{{ _('All') }}</option>
+                {% for value, label in question_types %}
+                  <option value="{{ value }}" {% if selected_type == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="filter-form-group">
+              <label class="bold-text margin-label" for="question-public">{{ _('Visibility') }}</label>
+              <select id="question-public" name="public">
+                <option value="">{{ _('All') }}</option>
+                <option value="true" {% if request.GET.get('public') == 'true' %}selected{% endif %}>{{ _('Public') }}</option>
+                <option value="false" {% if request.GET.get('public') == 'false' %}selected{% endif %}>{{ _('Private') }}</option>
+              </select>
+            </div>
+            <div class="filter-form-group">
+              <label class="bold-text margin-label" for="question-author">{{ _('Author') }}</label>
+              <select id="question-author" name="author" multiple>
+                {% for author in selected_authors %}
+                  <option value="{{ author }}" selected>{{ author }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
         </form>
       </div>
-    </div>
-  </div>
-{% endblock %}
-
-{% block middle_content %}
-  <div class="question-bank-list-page">
+    </section>
     {% if questions %}
       <table id="question-table" class="table striped modern question-table">
         <thead>

@@ -856,6 +856,7 @@ function registerNavigation() {
     const containerMap = {
         '.left-sidebar-item': '.middle-right-content',
         '.pagination li a': '.middle-content',
+        '.contest-status-tabs li a': '.middle-right-content',
         '.tabs li a': '.middle-content',
         '#control-panel a': '.middle-content',
     };

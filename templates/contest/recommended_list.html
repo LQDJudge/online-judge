@@ -20,6 +20,9 @@
         {% include "list-pages.html" %}
       </div>
     {% endif %}
+  {% elif contest_query or show_only_rated_contests %}
+    {% set all_contests_url = url('contest_list') ~ '?contest=' ~ (contest_query|urlencode) ~ '&show_only_rated_contests=' ~ show_only_rated_contests %}
+    {{ contest_empty(_('No recommendations match your filters.'), now, search_all_url=all_contests_url) }}
   {% else %}
     {{ contest_empty(_('No recommended contests available.'), now) }}
   {% endif %}

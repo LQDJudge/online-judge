@@ -28,8 +28,11 @@
     {% endif %}
     <p>{{ _('Please enter your access code:') }}</p>
     <p>{{ form.access_code }}</p>
+    {% if virtual_duration is not none %}
+      <p>{{ _('Time limit:') }} {{ virtual_duration|timedelta('localized') }}</p>
+    {% endif %}
     <p class="button-line">
-      <button type="submit" class="action-btn">{{ _('Join Contest') }}</button>
+      <button type="submit" class="action-btn">{{ _('Start virtual attempt') if virtual_duration is not none else _('Join Contest') }}</button>
     </p>
   </form>
 {% endblock %}

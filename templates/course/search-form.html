@@ -1,4 +1,4 @@
-<form id="course-filter-form" class="course-search-box course-filter-panel" name="form" action="" method="get" role="search">
+<form id="course-filter-form" class="course-search-box course-filter-panel" name="form" action="{{ course_list_path or '' }}" method="get" role="search">
   {% if current_tab %}
     <input type="hidden" name="tab" value="{{ current_tab }}">
   {% endif %}
@@ -9,7 +9,7 @@
         <div class="course-search-input course-filter-input">
           <i class="fa fa-search" aria-hidden="true"></i>
           <input id="course-search" type="search" name="search" value="{{ search_query or '' }}"
-                 placeholder="{{ _('Course, instructor, or organization') }}">
+                 placeholder="{{ _('Search') }}">
         </div>
       </div>
       {% if current_tab == 'my' and request.user.is_authenticated %}
@@ -32,9 +32,9 @@
       </div>
     </div>
     <div class="course-search-actions course-filter-actions">
-      <button id="go" type="submit" class="action-btn">{{ _('Search') }}</button>
-      {% if search_query or role_filter or sort_order != 'newest' %}
-        <a href="?tab={{ current_tab }}">{{ _('Reset') }}</a>
+      <button id="go" type="submit" class="action-btn">{{ _('Apply') }}</button>
+      {% if course_create_url %}
+        <a class="action-btn outlined" href="{{ course_create_url }}"><i class="fa fa-plus" aria-hidden="true"></i>{{ _('Create') }}</a>
       {% endif %}
     </div>
   </div>

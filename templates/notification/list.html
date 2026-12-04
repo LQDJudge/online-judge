@@ -1,77 +1,85 @@
 {% extends "base.html" %}
 
 {% block js_media %}
-  <script type="text/javascript">
-    $(document).ready(function () {
-    // Initialize select2 for dropdowns
-      $('#category, #status').select2({
-        width: '200px',
-        minimumResultsForSearch: Infinity // Disable search for small lists
+  <script>
+    $(function () {
+      var page = document.querySelector('.notification-page');
+      var markButtons = page.querySelectorAll('[data-mark-scope]');
+      var refreshOnReturn = false;
+
+      $('#category').select2({width: '100%'}).on('select2:open', function () {
+        $('.select2-container--open .select2-search__field')
+          .attr('placeholder', '{{ _("Search")|escapejs }}')
+          .attr('aria-label', '{{ _("Search")|escapejs }}');
       });
+      $('#status').select2({width: '100%', minimumResultsForSearch: Infinity});
+      {% include "widgets/select2-filter-labels.js" %}
 
-    // Handle filter form submission
-      $('#filter-form').on('submit', function (e) {
-        e.preventDefault();
-        var formData = $(this).serialize();
-        window.location.href = '?' + formData;
-      });
-
-    // Handle clear filters
-      $('#clear-filters').on('click', function () {
-        window.location.href = window.location.pathname;
-      });
-
-    // Handle mark all as read
-      $('#mark-all-read').on('click', function () {
-        var notificationIds = [];
-        $('.notification-row:not(.read)').each(function () {
-          notificationIds.push($(this).data('notification-id'));
-        });
-        if (notificationIds.length > 0) {
-          markAsRead(notificationIds);
-        }
-      });
-
-    // Mark as read when clicking a link inside notification content
-      $('.notification-content').on('click', 'a', function () {
-        var $row = $(this).closest('.notification-row');
-        var notificationId = $row.data('notification-id');
-        if (!$row.hasClass('read')) {
-          markAsRead([notificationId]);
-        }
-      });
-
-      function markAsRead(notificationIds) {
-        $.post('{{ url("notification_mark_read") }}', {
-          'csrfmiddlewaretoken': $('[name=csrfmiddlewaretoken]').val(),
-          'notification_ids': notificationIds
-        }).done(function (data) {
-          if (data.success) {
-            notificationIds.forEach(function (id) {
-              var $row = $('[data-notification-id="' + id + '"]');
-              $row.addClass('read').removeClass('unread');
-
-            // Change "Unread" to "Read" in the status column
-              var $statusSpan = $row.find('td:first-child span');
-              $statusSpan.removeClass('red').addClass('green').text('{{ _("Read")|escapejs }}');
-            });
-          }
-        }).fail(function () {
-          alert('{{ _("Error occurred while marking as read")|escapejs }}');
-        });
+      function markAsRead(ids, scope) {
+        var body = new URLSearchParams();
+        body.set('csrfmiddlewaretoken', page.querySelector('[name="csrfmiddlewaretoken"]').value);
+        if (scope === 'all') body.set('scope', scope);
+        ids.forEach(function (id) { body.append('notification_ids[]', id); });
+        return fetch(page.dataset.markReadUrl, {method: 'POST', body: body, keepalive: true})
+          .then(function (response) {
+            if (!response.ok) throw new Error(response.status);
+          });
       }
+
+      markButtons.forEach(function (button) {
+        button.addEventListener('click', function () {
+          var scope = button.dataset.markScope;
+          var ids = scope === 'all' ? [] :
+            Array.from(page.querySelectorAll('.notification-row.unread'), function (row) {
+              return row.dataset.notificationId;
+            });
+          markButtons.forEach(function (action) { action.disabled = true; });
+          markAsRead(ids, scope).then(function () {
+            if (page.dataset.unreadFilter === 'true') {
+              window.location.assign(page.dataset.firstPageUrl);
+            } else {
+              window.location.reload();
+            }
+          }).catch(function () {
+            markButtons.forEach(function (action) { action.disabled = false; });
+            alert('{{ _("Error occurred while marking as read")|escapejs }}');
+          });
+        });
+      });
+
+      $(page).on('click auxclick', '.notification-row.unread .notification-content a[href]', function (event) {
+        if (event.type === 'auxclick' && event.button !== 1) return;
+        var opensElsewhere = event.type === 'auxclick' || event.ctrlKey || event.metaKey ||
+        event.shiftKey || event.altKey || (this.target && this.target !== '_self') ||
+        this.hasAttribute('download');
+        var href = this.href;
+        var id = this.closest('.notification-row').dataset.notificationId;
+        if (!opensElsewhere) {
+          event.preventDefault();
+          refreshOnReturn = true;
+        }
+        markAsRead([id]).catch(function () {}).then(function () {
+          if (!opensElsewhere) window.location.assign(href);
+        });
+      });
+
+      window.addEventListener('pageshow', function (event) {
+        if (event.persisted && refreshOnReturn) window.location.reload();
+      });
     });
   </script>
 {% endblock %}
 
 {% block body %}
-  {% csrf_token %}
-
-  <div class="notification-page">
+  <div class="notification-page"
+       data-mark-read-url="{{ url('notification_mark_read') }}"
+       data-first-page-url="{{ first_page_href }}"
+       data-unread-filter="{{ 'true' if current_status == 'unread' else 'false' }}">
+    {% csrf_token %}
     <div class="notification-container">
     <!-- Filter Section -->
-      <div class="filter-section">
-        <form id="filter-form" method="get" class="filter-form">
+      <div class="edit-form-surface filter-section">
+        <form id="filter-form" action="{{ url('notification') }}" method="get" class="filter-form">
           <div class="filter-group">
             <label for="category">{{ _("Category") }}</label>
             <select name="category" id="category">
@@ -105,16 +113,21 @@
           </div>
 
           <div class="filter-actions">
-            <button type="submit" class="action-btn">{{ _("Filter") }}</button>
-            <button type="button" id="clear-filters" class="action-btn background-gray">{{ _("Clear") }}</button>
+            <button type="submit" class="action-btn small">{{ _("Apply") }}</button>
+            {% if current_category or current_status or current_author or current_search %}
+              <a href="{{ url('notification') }}">{{ _("Clear filters") }}</a>
+            {% endif %}
           </div>
         </form>
       </div>
 
     <!-- Action Buttons -->
-      {% if unread_notifications > 0 %}
+      {% if unread_notifications %}
         <div class="action-section">
-          <button id="mark-all-read" class="action-btn">{{ _("Mark All as Read") }}</button>
+          {% if page_has_unread %}
+            <button id="mark-page-read" type="button" class="action-btn small" data-mark-scope="selected">{{ _("Mark page as read") }}</button>
+          {% endif %}
+          <button id="mark-all-read" type="button" class="action-btn small outlined" data-mark-scope="all">{{ _("Mark All as Read") }}</button>
         </div>
       {% endif %}
 
@@ -154,7 +167,7 @@
                   {{ notification.get_category_display() }}
                 </td>
                 <td>
-                  {% if notification.author %}
+                  {% if notification.author_id %}
                     {{ link_user(notification.author_id) }}
                   {% else %}
                     <em>{{ _("System") }}</em>
@@ -225,9 +238,11 @@
       {% endif %}
 
     <!-- Pagination -->
-      <div style="margin-top: 30px;">
-        {% include "list-pages.html" %}
-      </div>
+      {% if page_obj.has_other_pages() %}
+        <div class="notification-pagination">
+          {% include "list-pages.html" %}
+        </div>
+      {% endif %}
     </div>
   </div>
 {% endblock %}

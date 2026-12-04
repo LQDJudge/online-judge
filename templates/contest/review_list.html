@@ -1,5 +1,6 @@
-{% extends "three-column-content.html" %}
-{% set middle_right_class = 'review-list-layout' %}
+{% extends "auto_review/queue.html" %}
+{% set review_list_url_name = 'contest_review_list' %}
+{% set review_author_search_url_name = 'user_search_select2_ajax' %}
 
 {# Review dashboard for contests. Mirror of problem/review_list.html. #}
 
@@ -41,146 +42,71 @@
   {% endif %}
 {% endmacro %}
 
-{% block middle_content %}
-  <div class="review-list-page">
-    {% if items %}
-      {# See note in problem/review_list.html. #}
-      <div class="review-list-table-wrapper" role="region" aria-label="{{ _('Review') }}" tabindex="0">
-        <table class="review-list-table table striped modern">
-          <thead>
-            <tr>
-              <th class="col-name">
-                <a href="{{ sort_links.name }}">{{ _('Contest') }}{{ sort_order.name }}</a>
-              </th>
-              <th class="col-authors">{{ _('Authors') }}</th>
-              <th class="col-verdict">{{ _('Auto-review') }}</th>
-              <th class="col-public">
-                <a href="{{ sort_links.public_status }}">{{ _('Public request') }}{{ sort_order.public_status }}</a>
-              </th>
-              <th class="col-when">
-                <a href="{{ sort_links.last_reviewed }}">{{ _('Last reviewed') }}{{ sort_order.last_reviewed }}</a>
-              </th>
+{% block review_results %}
+  {% if items %}
+    {# See note in problem/review_list.html. #}
+    <div class="review-list-table-wrapper" role="region" aria-label="{{ _('Review') }}" tabindex="0">
+      <table class="review-list-table table striped modern">
+        <thead>
+          <tr>
+            <th class="col-name">
+              <a href="{{ sort_links.name }}">{{ _('Contest') }}{{ sort_order.name }}</a>
+            </th>
+            <th class="col-authors">{{ _('Authors') }}</th>
+            <th class="col-verdict">{{ _('Auto-review') }}</th>
+            <th class="col-public">
+              <a href="{{ sort_links.public_status }}">{{ _('Public request') }}{{ sort_order.public_status }}</a>
+            </th>
+            <th class="col-when">
+              <a href="{{ sort_links.last_reviewed }}">{{ _('Last reviewed') }}{{ sort_order.last_reviewed }}</a>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in items %}
+            {% set run = latest_runs.get(c.id) %}
+            {% set v = verdicts.get(c.id) %}
+            {% set pr = public_requests.get(c.id) %}
+            <tr id="contest-row-{{ c.id }}">
+              <td class="col-name">
+                <a href="{{ url('contest_view', c.key) }}">{{ c.name }}</a>
+              </td>
+              <td class="review-author-list">
+                {% for author in c.authors.all() %}
+                  {{ link_user(author) }}{% if not loop.last %} {% endif %}
+                {% endfor %}
+              </td>
+              <td>
+                <a class="review-result-link" href="{{ url('contest_review_dashboard', c.key) }}" title="{{ _('Review') }}">{{ verdict_pill(v) }}</a>
+              </td>
+              <td>
+                {{ publish_pill(pr, c) }}
+                {% if pr and pr.status == 'P' and run and pr.review_run_id and pr.review_run_id != run.id %}
+                  <div class="review-muted">{{ _('Request uses an earlier review') }}</div>
+                {% endif %}
+              </td>
+              <td class="review-when">
+                {% if run and run.finished_at %}
+                  <span title="{{ run.finished_at }}">{{ relative_time(run.finished_at) }}</span>
+                {% elif run %}
+                  <span title="{{ run.started_at }}">{{ relative_time(run.started_at) }}</span>
+                {% else %}
+                  —
+                {% endif %}
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            {% for c in items %}
-              {% set run = latest_runs.get(c.id) %}
-              {% set v = verdicts.get(c.id) %}
-              {% set pr = public_requests.get(c.id) %}
-              <tr id="contest-row-{{ c.id }}">
-                <td class="col-name">
-                  <a href="{{ url('contest_view', c.key) }}">{{ c.name }}</a>
-                </td>
-                <td class="review-author-list">
-                  {% for author in c.authors.all() %}
-                    {{ link_user(author) }}{% if not loop.last %} {% endif %}
-                  {% endfor %}
-                </td>
-                <td>
-                  <a class="review-result-link" href="{{ url('contest_review_dashboard', c.key) }}" title="{{ _('Review') }}">{{ verdict_pill(v) }}</a>
-                </td>
-                <td>
-                  {{ publish_pill(pr, c) }}
-                  {% if pr and pr.status == 'P' and run and pr.review_run_id and pr.review_run_id != run.id %}
-                    <div class="review-muted">{{ _('Request uses an earlier review') }}</div>
-                  {% endif %}
-                </td>
-                <td class="review-when">
-                  {% if run and run.finished_at %}
-                    <span title="{{ run.finished_at }}">{{ relative_time(run.finished_at) }}</span>
-                  {% elif run %}
-                    <span title="{{ run.started_at }}">{{ relative_time(run.started_at) }}</span>
-                  {% else %}
-                    —
-                  {% endif %}
-                </td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-
-      <div class="review-list-pagination">
-        {% include "list-pages.html" %}
-      </div>
-    {% else %}
-      <div class="review-empty">
-        <i class="fa fa-clipboard-check"></i>
-        <p>{{ _('No contest reviews match your filters.') }}</p>
-      </div>
-    {% endif %}
-  </div>
-{% endblock %}
-
-{% block right_sidebar %}
-  <div class="right-sidebar">
-    <div class="sidebox">
-      <h3 class="colored-text"><i class="fa fa-search"></i>{{ _('Review search') }}</h3>
-      <div class="sidebox-content">
-        <form id="filter-form" name="form" action="" method="get">
-          <div>
-            <input id="search" type="text" name="search" value="{{ search_query }}"
-                   placeholder="{{ _('Search reviews...') }}">
-          </div>
-          <div class="filter-form-group">
-            <label class="bold-text margin-label" for="search-author"><i class="non-italics">{{ _('Author') }}</i></label>
-            <select id="search-author" name="authors" multiple>
-              {% for author in selected_authors %}
-                <option value="{{ author.id }}" selected>{{ author.user.username }}</option>
-              {% endfor %}
-            </select>
-          </div>
-          <div class="filter-form-group">
-            <label class="bold-text margin-label" for="verdict"><i class="non-italics">{{ _('Auto-review') }}</i></label>
-            <select id="verdict" name="verdict" style="width: 100%">
-              <option value="">{{ _('All') }}</option>
-              <option value="pass" {% if active_verdict == 'pass' %}selected{% endif %}>{{ _('Pass') }}</option>
-              <option value="fail" {% if active_verdict == 'fail' %}selected{% endif %}>{{ _('Fail') }}</option>
-              <option value="running" {% if active_verdict == 'running' %}selected{% endif %}>{{ _('Running') }}</option>
-              <option value="error" {% if active_verdict == 'error' %}selected{% endif %}>{{ _('Error') }}</option>
-              {% for value, label in [('warning', _('Ready with warnings')), ('manual', _('Manual review')), ('incomplete', _('Incomplete')), ('stale', _('Needs re-review')), ('cancelled', _('Cancelled'))] %}
-                <option value="{{ value }}" {% if active_verdict == value %}selected{% endif %}>{{ label }}</option>
-              {% endfor %}
-            </select>
-          </div>
-          <div class="filter-form-group">
-            <label class="bold-text margin-label" for="public"><i class="non-italics">{{ _('Public request') }}</i></label>
-            <select id="public" name="public" style="width: 100%">
-              <option value="">{{ _('All') }}</option>
-              <option value="pending" {% if active_public == 'pending' %}selected{% endif %}>{{ _('Pending') }}</option>
-              <option value="approved" {% if active_public == 'approved' %}selected{% endif %}>{{ _('Approved') }}</option>
-              <option value="rejected" {% if active_public == 'rejected' %}selected{% endif %}>{{ _('Rejected') }}</option>
-              <option value="withdrawn" {% if active_public == 'withdrawn' %}selected{% endif %}>{{ _('Withdrawn') }}</option>
-              <option value="none" {% if active_public == 'none' %}selected{% endif %}>{{ _('Not requested') }}</option>
-            </select>
-          </div>
-          <div class="form-submit-group">
-            <button id="go" type="submit" class="action-btn">{{ _('Go') }}</button>
-            <a href="{{ url('contest_review_list') }}" class="action-btn">{{ _('Reset') }}</a>
-          </div>
-        </form>
-      </div>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
-  </div>
-{% endblock %}
 
-{% block js_media %}
-  <script>
-    $(function () {
-      {# Contests don't have a dedicated author endpoint, so use the generic
-         user-search one. Returns any user matching the query — fine since
-         the queryset filter only keeps matches that actually authored a
-         contest with a review. #}
-      $('#search-author').select2({
-        multiple: 1,
-        placeholder: '{{ _('Authors') }}...',
-        ajax: {
-          url: '{{ url('user_search_select2_ajax') }}',
-          delay: 250,
-          cache: true,
-        }
-      });
-      $('#verdict, #public').select2({minimumResultsForSearch: Infinity});
-    });
-  </script>
+    <div class="review-list-pagination">
+      {% include "list-pages.html" %}
+    </div>
+  {% else %}
+    <div class="review-empty">
+      <i class="fa fa-clipboard-check"></i>
+      <p>{{ _('No contest reviews match your filters.') }}</p>
+    </div>
+  {% endif %}
 {% endblock %}

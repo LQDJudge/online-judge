@@ -16,7 +16,8 @@
     </tr>
   </thead>
   <tbody>
-    {% for problem in problems %}
+    {% for contest_problem in contest_problems %}
+      {% set problem = contest_problem.problem %}
       <tr>
         {% if request.user.is_authenticated and not has_hidden_subtasks %}
           {% if problem.id in _result_hidden_problem_ids %}
@@ -25,13 +26,13 @@
             </td>
           {% elif problem.id in completed_problem_ids %}
             <td solved="1">
-              <a href="{{ url('user_submissions', problem.code, request.user.username) }}">
+              <a href="{{ url('contest_user_submissions', contest.key, request.user.username, problem.code) }}">
                 <i class="solved-problem-color fa fa-check-circle"></i>
               </a>
             </td>
           {% elif problem.id in attempted_problems %}
             <td solved="0">
-              <a href="{{ url('user_submissions', problem.code, request.user.username) }}">
+              <a href="{{ url('contest_user_submissions', contest.key, request.user.username, problem.code) }}">
                 <i class="attempted-problem-color fa fa-minus-circle"></i>
               </a>
             </td>
@@ -41,7 +42,7 @@
             </td>
           {% endif %}
         {% endif %}
-        <td class="problem-order">{{ contest.get_label_for_problem(loop.index0) }}</td>
+        <td class="problem-order">{{ contest.get_label_for_problem(contest_item_indices[contest_problem.id]) }}</td>
         <td class="problem">
           <a class="contest-problem-name" href="{{ url('problem_detail', problem.code) }}">
             {{ problem.translated_name(LANGUAGE_CODE) }}
@@ -50,13 +51,7 @@
         <td class="pcode">
           <a class="pcodecell" href="{{ url('problem_detail', problem.code) }}">{{ problem.code }}</a>
         </td>
-        <td class="p">
-          {% if current_contest %}
-            {{ problem.get_contest_points(current_contest.id)|floatformat }}
-          {% else %}
-            {{ problem.points|floatformat }}{% if problem.get_partial() %}p{% endif %}
-          {% endif %}
-        </td>
+        <td class="p">{{ contest_problem.points|floatformat }}{% if contest_problem.partial %}p{% endif %}</td>
         {% if not has_hidden_subtasks %}
           <td class="users">
             {% if problem.id in _result_hidden_problem_ids %}
@@ -64,11 +59,7 @@
             {% else %}
               <a href="{{ url('ranked_submissions', problem.code) }}">
                 {% if not hide_contest_scoreboard %}
-                  {% if current_contest %}
-                    {{ problem.get_contest_user_count(current_contest.id) }}
-                  {% else %}
-                    {{ problem.user_count }}
-                  {% endif %}
+                  {{ problem.get_contest_user_count(contest.id) }}
                 {% else %}
                   ???
                 {% endif %}

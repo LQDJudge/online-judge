@@ -8,84 +8,6 @@
     #ticket-list .fa-exclamation-circle {
       color: darkred;
     }
-
-    @media (min-width: 500px) {
-      #container {
-        display: flex;
-        flex-direction: row-reverse;
-      }
-
-      #container > main {
-        flex: 1;
-      }
-
-      #container > aside {
-        flex: 1;
-        max-width: 200px;
-        margin-left: 1em;
-      }
-
-      #container > aside > div {
-        position: sticky;
-        top: 60px;
-      }
-    }
-
-    .select2-selection__arrow {
-      display: none;
-    }
-
-    .select2-selection__rendered {
-      cursor: text;
-    }
-
-    .select2-results__option {
-      position: relative;
-    }
-
-    .select2-results__option--highlighted {
-      background-color: #DEDEDE !important;
-    }
-
-    li.select2-results__option--highlighted a.user-redirect {
-      display: inline-block;
-    }
-
-    a.user-redirect {
-      color: #2980b9;
-      vertical-align: middle;
-      font-size: 1.2em;
-      position: absolute;
-      right: 0.8em;
-      display: none;
-    }
-
-    a.user-redirect:hover {
-      text-shadow: 0 0 2px blue;
-    }
-
-
-    #bulk-action-bar {
-      display: none;
-      padding: 8px 12px;
-      margin-bottom: 8px;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    #bulk-action-bar.active {
-      display: flex;
-    }
-
-    #bulk-action-bar .selected-count {
-      font-weight: bold;
-      white-space: nowrap;
-    }
-
-    #bulk-action-bar .select2-container {
-      min-width: 300px;
-    }
   </style>
 {% endblock %}
 
@@ -105,15 +27,20 @@
             .attr('method', 'POST').appendTo($('body')).submit());
       });
 
+      var $notification = $('#desktop-notification');
       register_notify('ticket', {
-        $checkbox: $('#desktop-notification'),
+        $checkbox: $notification,
         change: function (enabled) {
+          $notification.prop('checked', enabled);
           if (!enabled)
-            for (key in localStorage)
+            for (var key in localStorage)
               if (key.startsWith('ticket:open:'))
                 delete localStorage[key];
         }
       });
+      if (!('Notification' in window)) {
+        $notification.closest('label').prop('hidden', true);
+      }
 
       function main_list_notify(id) {
         key = 'ticket:open:' + id;
@@ -130,6 +57,7 @@
           success: function (data) {
             console.log('Got data for: ' + ticket.id);
             console.log(data);
+            $tbody.find('.ticket-list-empty').remove();
             $tbody.prepend($(data.row));
             notify('ticket', data.notification.title, {
               body: data.notification.body
@@ -152,7 +80,7 @@
         var $row = $('#ticket-' + ticket.id);
         console.log('Ticket status change: ' + ticket.id);
         if ($row.length) {
-          var $status = $row.find('td').first().find('i');
+          var $status = $row.find('.ticket-row-status');
           if (ticket.open) {
             $status.removeClass('fa-check-circle').addClass('fa-exclamation-circle');
             notify('ticket', '{{ _('Reopened: ') }}' + ticket.title);
@@ -190,6 +118,7 @@
       };
 
       var user_select2 = {
+        width: '100%',
         escapeMarkup: function (markup) {
           return markup;
         },
@@ -295,89 +224,84 @@
 {% endblock %}
 
 {% block body %}
-  <div id="container">
-    <aside>
-      <div>
-        <div id="notification-box">
-          <input id="desktop-notification" type="checkbox">
-          <label for="desktop-notification">{{ _('Use desktop notification') }}</label>
-        </div>
-
-        <form id="filter-form" name="form" action="" method="get">
-          <div id="status-box" class="filter-select2" style="padding-bottom: 1em;">
-            <label>{{ _('Status') }}</label>
-            <select id="filter-status" style="width: 100%" name="status">
-              <option value="open"{% if filter_status.status == 'open' %} selected{% endif %}>{{ _('Open') }}</option>
-              <option value="closed"{% if filter_status.status == 'closed' %} selected{% endif %}>{{ _('Closed') }}</option>
-              <option value="all"{% if filter_status.status == 'all' %} selected{% endif %}>{{ _('All') }}</option>
-            </select>
-          </div>
-
-          <div id="own-box" class="filter-check" style="padding-bottom: 1em;">
-            <input id="own" type="checkbox" name="own"{% if filter_status.own %} checked{% endif %} value="1">
-            <label for="own">{{ _('Show my tickets only') }}</label>
-          </div>
-
-          <div id="user-box" class="filter-select2" style="padding-bottom: 1em;">
-            <label for="filter-user">{{ _('Filing user') }}</label>
-            <select id="filter-user" style="width: 100%" multiple name="user">
-              {% for username in filter_status.user %}
-                <option value="{{ username }}" selected>{{ username }}</option>
-              {% endfor %}
-            </select>
-          </div>
-
-          <div id="assignee-box" class="filter-select2" style="padding-bottom: 1em;">
-            <label for="filter-assignee">{{ _('Assignee') }}</label>
-            <select id="filter-assignee" style="width: 100%" multiple name="assignee">
-              {% for username in filter_status.assignee %}
-                <option value="{{ username }}" selected>{{ username }}</option>
-              {% endfor %}
-            </select>
-          </div>
-
-          <button type="submit" style="margin-left: auto" class="action-btn">{{ _('Go') }}</button>
-        </form>
-      </div>
-    </aside>
-
-    <main>
-      {% if page_obj.num_pages > 1 %}
-        <div style="margin-bottom:6px; margin-top:3px">{% include "list-pages.html" %}</div>
-      {% endif %}
-      {% if can_edit_all %}
-        <div id="bulk-action-bar">
-          <span class="selected-count"></span>
-          <select id="bulk-action-type">
-            <option value="add">{{ _('Add') }}</option>
-            <option value="remove">{{ _('Remove') }}</option>
+  <div class="ticket-list-page">
+    <form id="filter-form" method="get" class="edit-form-surface ticket-list-filters">
+      <div class="ticket-filter-fields">
+        <div>
+          <label for="filter-status">{{ _('Status') }}</label>
+          <select id="filter-status" name="status">
+            <option value="open"{% if filter_status.status == 'open' %} selected{% endif %}>{{ _('Open') }}</option>
+            <option value="closed"{% if filter_status.status == 'closed' %} selected{% endif %}>{{ _('Closed') }}</option>
+            <option value="all"{% if filter_status.status == 'all' %} selected{% endif %}>{{ _('All') }}</option>
           </select>
-          <select id="bulk-assignee-select" multiple></select>
-          <button id="bulk-assign-btn" class="action-btn">{{ _('Apply') }}</button>
         </div>
-      {% endif %}
-      <table id="ticket-list" class="table h-scrollable-table">
+        <div>
+          <label for="filter-user">{{ _('Filing user') }}</label>
+          <select id="filter-user" multiple name="user" data-placeholder="{{ _('Search users...') }}">
+            {% for username in filter_status.user %}
+              <option value="{{ username }}" selected>{{ username }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label for="filter-assignee">{{ _('Assignee') }}</label>
+          <select id="filter-assignee" multiple name="assignee" data-placeholder="{{ _('Search users...') }}">
+            {% for username in filter_status.assignee %}
+              <option value="{{ username }}" selected>{{ username }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="ticket-filter-actions">
+        <label class="ticket-list-checkbox">
+          <input id="own" type="checkbox" name="own"{% if filter_status.own %} checked{% endif %} value="1">
+          {{ _('Show my tickets only') }}
+        </label>
+        <button type="submit" class="action-btn small">{{ _('Apply') }}</button>
+      </div>
+    </form>
+
+    <label class="ticket-list-checkbox ticket-notification-setting">
+      <input id="desktop-notification" type="checkbox">
+      {{ _('Use desktop notification') }}
+    </label>
+
+    {% if can_edit_all %}
+      <div id="bulk-action-bar" class="edit-form-surface">
+        <span class="selected-count" aria-live="polite"></span>
+        <select id="bulk-action-type" aria-label="{{ _('Action') }}">
+          <option value="add">{{ _('Add') }}</option>
+          <option value="remove">{{ _('Remove') }}</option>
+        </select>
+        <select id="bulk-assignee-select" multiple aria-label="{{ _('Assignees') }}"></select>
+        <button id="bulk-assign-btn" type="button" class="action-btn small">{{ _('Apply') }}</button>
+      </div>
+    {% endif %}
+    <div class="ticket-list-table">
+      <table id="ticket-list" class="table striped">
         <thead>
           <tr>
             {% if can_edit_all %}
-              <th><input type="checkbox" id="select-all"></th>
+              <th scope="col"><input type="checkbox" id="select-all" aria-label="{{ _('Select All') }}"></th>
             {% endif %}
-            <th></th>
-            <th>{{ _('ID') }}</th>
-            <th>{{ _('Title') }}</th>
-            <th>{{ _('User') }}</th>
-            <th>{{ _('Assignees') }}</th>
+            <th scope="col"><span class="sr-only">{{ _('Status') }}</span></th>
+            <th scope="col">{{ _('ID') }}</th>
+            <th scope="col">{{ _('Title') }}</th>
+            <th scope="col">{{ _('User') }}</th>
+            <th scope="col">{{ _('Assignees') }}</th>
           </tr>
         </thead>
         <tbody>
           {% for ticket in tickets %}
             {% include "ticket/row.html" %}
+          {% else %}
+            <tr class="ticket-list-empty"><td colspan="{{ 6 if can_edit_all else 5 }}">{{ _('No results found.') }}</td></tr>
           {% endfor %}
         </tbody>
       </table>
-      {% if page_obj.num_pages > 1 %}
-        <div style="margin-top:10px">{% include "list-pages.html" %}</div>
-      {% endif %}
-    </main>
+    </div>
+    {% if page_obj.has_other_pages() %}
+      {% include "list-pages.html" %}
+    {% endif %}
   </div>
 {% endblock %}

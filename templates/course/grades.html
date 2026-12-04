@@ -7,32 +7,7 @@
 
 {% block js_media %}
   <script>
-    $(function() {
-      $('#search-org').select2({
-        placeholder: '{{ _("Group") }}',
-        allowClear: true,
-        width: '100%',
-      }).on('change', function() {
-        $(this).closest('form').submit();
-      });
-      function scrollToGradeRow(el) {
-        if (el) el.scrollIntoView({behavior: 'smooth', block: 'center'});
-      }
-      if (new URLSearchParams(window.location.search).get('focus')) {
-        scrollToGradeRow(document.querySelector('#users-table tr.highlight'));
-      }
-      $('#my-rank-btn').on('click', function (e) {
-        e.preventDefault();
-        var myPage = parseInt($(this).data('page'));
-        var cur = parseInt(new URLSearchParams(window.location.search).get('page') || '1');
-        var mine = document.getElementById('my-grades-row');
-        if (myPage === cur && mine) { mine.classList.add('highlight'); scrollToGradeRow(mine); return; }
-        var u = new URLSearchParams(window.location.search);
-        u.set('focus', $(this).data('username'));
-        u.delete('page');
-        window.location.search = u.toString();
-      });
-    });
+    {% include "course/grades-filter.js" %}
   </script>
 {% endblock %}
 

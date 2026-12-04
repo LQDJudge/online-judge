@@ -1,4 +1,5 @@
 {% extends "problem/list-base.html" %}
+{% block page_container_class %}{{ super() }} problem-feed-page{% endblock %}
 {% block left_sidebar %}
   {% include "problem/left-sidebar.html" %}
 {% endblock %}
@@ -15,10 +16,10 @@
   <div class="tabs page-tabs">
     <ul>
       <li class="{{'active' if feed_type=='for_you'}}">
-        <a href="{{url('problem_feed')}}"{% if feed_type == 'for_you' %} aria-current="page"{% endif %}>{{_('For you')}}</a>
+        <a href="{{ url('problem_feed') }}{% if problem_view_query_string %}?{{ problem_view_query_string }}{% endif %}"{% if feed_type == 'for_you' %} aria-current="page"{% endif %}>{{_('For you')}}</a>
       </li>
       <li class="{{'active' if feed_type=='new'}}">
-        <a href="{{url('problem_feed_new')}}"{% if feed_type == 'new' %} aria-current="page"{% endif %}>{{_('New')}}</a>
+        <a href="{{ url('problem_feed_new') }}{% if problem_view_query_string %}?{{ problem_view_query_string }}{% endif %}"{% if feed_type == 'new' %} aria-current="page"{% endif %}>{{_('New')}}</a>
       </li>
     </ul>
   </div>

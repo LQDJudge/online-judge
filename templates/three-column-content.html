@@ -32,7 +32,7 @@
 {% endblock %}
 
 {% macro make_tab_item(name, fa, url, text, force_new_page=False) %}
-  <a class="left-sidebar-item {% if page_type == name %}active{% endif %}" href="{{ url }}" id="{{ name }}-tab" {% if force_new_page%}data-force_new_page="1"{% endif %}>
+  <a class="left-sidebar-item {% if (sidebar_page_type or page_type) == name %}active{% endif %}" href="{{ url }}" id="{{ name }}-tab" {% if force_new_page%}data-force_new_page="1"{% endif %}>
     <span class="sidebar-icon"><i class="{{ fa }}"></i></span>
     <span class="sidebar-text">{{ text }}</span>
   </a>
@@ -44,6 +44,7 @@
     {% block left_sidebar %}{% endblock %}
     <div class="middle-right-content {{'wrapper' if is_two_column}} {{ middle_right_class or '' }}">
       {% block three_col_media %}{% endblock %}
+      {% block before_middle_content %}{% endblock %}
       <div class="middle-content">
         {% block middle_title %}{% endblock %}
         {% block middle_content %}{% endblock %}

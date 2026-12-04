@@ -35,21 +35,23 @@ def generic_message(request, title, message, status=None):
     )
 
 
-def paginate_query_context(request):
+def paginate_query_context(request, preserve_user=False, *, path=None):
+    path = request.path if path is None else path
     query = request.GET.copy()
     query.setlist("page", [])
     query.setlist("ajax", [])
-    query.setlist("user", [])
+    if not preserve_user:
+        query.setlist("user", [])
     query = query.urlencode()
     if query:
         return {
-            "page_prefix": "%s?%s&page=" % (request.path, query),
-            "first_page_href": "%s?%s" % (request.path, query),
+            "page_prefix": "%s?%s&page=" % (path, query),
+            "first_page_href": "%s?%s" % (path, query),
         }
     else:
         return {
-            "page_prefix": "%s?page=" % request.path,
-            "first_page_href": request.path,
+            "page_prefix": "%s?page=" % path,
+            "first_page_href": path,
         }
 
 
@@ -129,26 +131,28 @@ class QueryStringSortMixin(object):
     def get_default_sort_order(self, request):
         return self.default_sort
 
-    def get(self, request, *args, **kwargs):
+    def get_sort_order(self, request):
         order = request.GET.get("order", "")
         if not (
             (not order.startswith("-") or order.count("-") == 1)
             and (order.lstrip("-") in self.all_sorts)
         ):
             order = self.get_default_sort_order(request)
-        self.order = order
+        return order
 
+    def get(self, request, *args, **kwargs):
+        self.order = self.get_sort_order(request)
         return super(QueryStringSortMixin, self).get(request, *args, **kwargs)
 
-    def get_sort_context(self):
+    def get_sort_context(self, *, first_page_path=None):
         query = self.request.GET.copy()
         query.setlist("order", [])
+        path = self.request.path
+        if first_page_path is not None:
+            path = first_page_path
+            query.pop("page", None)
         query = query.urlencode()
-        sort_prefix = (
-            "%s?%s&order=" % (self.request.path, query)
-            if query
-            else "%s?order=" % self.request.path
-        )
+        sort_prefix = "%s?%s&order=" % (path, query) if query else "%s?order=" % path
         current = self.order.lstrip("-")
 
         links = {

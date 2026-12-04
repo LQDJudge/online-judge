@@ -11,16 +11,7 @@
 {% endblock %}
 
 {% block middle_content %}
-  {% if page_obj and page_obj.num_pages > 1 %}
-    <div style="margin-bottom: 7px; margin-top: 3px;">
-      {% include "list-pages.html" %}
-      <form id="search-form" name="form" action="{{ url('user_ranking_redirect') }}" method="get">
-        <input id="search-handle" type="text" name="search"
-               placeholder="{{ _('Search by handle...') }}">
-      </form>
-      <div style="clear:both"></div>
-    </div>
-  {% endif %}
+  {% block users_top_controls %}{% endblock %}
 
   {% block before_table %}{% endblock %}
 

@@ -197,6 +197,32 @@
                   <span class="rating"></span>, #<span class="rank"></span>
                 </div>
               </div>
+              {% if recent_rated_contests %}
+                <div class="recent-rated-contests">
+                  <h5 id="recent-rated-contests-title">{{ _('Recent rated contests') }}</h5>
+                  <table class="table striped" aria-labelledby="recent-rated-contests-title">
+                    <thead>
+                      <tr>
+                        <th scope="col">{{ _('Contest') }}</th>
+                        <th scope="col">{{ _('Rank') }}</th>
+                        <th scope="col">{{ _('Rating') }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {% for entry in recent_rated_contests %}
+                        <tr>
+                          <td>
+                            <a href="{{ entry.link }}">{{ entry.label }}</a>
+                            <small>{{ entry.date }}</small>
+                          </td>
+                          <td>{{ entry.ranking }}</td>
+                          <td>{{ rating_number(entry.rating) }}</td>
+                        </tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+                </div>
+              {% endif %}
             </div>
           {% endif %}
         </div>

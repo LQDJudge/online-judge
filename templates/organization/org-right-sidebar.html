@@ -16,10 +16,10 @@
       {% endif %}
       {% if can_edit and not organization.is_open and not is_school %}
         <div class="link-row">
-          <a href="{{ url('organization_requests_pending', organization.id, organization.slug) }}">
+          <a href="{{ url('organization_requests_pending', organization.id, organization.slug) }}"{% if in_join_requests %} class="active" aria-current="location"{% endif %}>
             <i class="fa fa-inbox"></i>{{ _('View requests') }}</a>
           {% if pending_count > 0 %}
-            <span id="pending-count-box">
+            <span class="organization-pending-count">
               {{pending_count}}
             </span>
           {% endif %}
@@ -80,12 +80,12 @@
             <i class="fa fa-pencil"></i>{{ _('Add blog') }}</a>
         </div>
       {% endif %}
-      {% if is_member %}
+      {% if is_member or can_edit %}
         <div class="link-row">
-          <a href="{{ url('organization_pending_blogs', organization.id, organization.slug) }}">
+          <a href="{{ url('organization_pending_blogs', organization.id, organization.slug) }}"{% if page_type == 'pending_blogs' %} class="active" aria-current="location"{% endif %}>
             <i class="fa fa-clipboard-list"></i>{{ _('Pending blogs') }}</a>
           {% if pending_blog_count > 0 %}
-            <span id="pending-count-box">
+            <span class="organization-pending-count">
               {{pending_blog_count}}
             </span>
           {% endif %}
@@ -93,7 +93,7 @@
       {% endif %}
       {% if can_edit or is_moderator %}
         <div class="link-row">
-          <a href="{{ url('organization_moderation_log', organization.id, organization.slug) }}">
+          <a href="{{ url('organization_moderation_log', organization.id, organization.slug) }}"{% if page_type == 'moderation_log' %} aria-current="page"{% endif %}>
             <i class="fa fa-shield-alt"></i>{{ _('Moderation log') }}</a>
         </div>
       {% endif %}
@@ -122,7 +122,7 @@
       {% else %}
         <form method="post" action="{{ url('leave_organization', organization.id, organization.slug) }}">
           {% csrf_token %}
-          <a href="#" class="leave-organization" onclick="confirmLeaveOrganization()">
+          <a href="#" class="leave-organization">
             <i class="fa fa-sign-out-alt"></i>{{ _('Leave group') }}</a>
         </form>
       {% endif %}

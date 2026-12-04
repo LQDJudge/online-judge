@@ -1,17 +1,4 @@
 <script type="text/javascript">
-  function confirmLeaveOrganization() {
-    $('.leave-organization').click(function () {
-      if (confirm('{{ _('Are you sure you want to leave this group?') }}\n' +
-        {% if organization.is_open %}
-          '{{ _('You will have to rejoin to show up on the group leaderboard.') }}'
-        {% else %}
-          '{{ _('You will have to request membership in order to join again.') }}'
-        {% endif %}
-      )) {
-        $(this).parent().submit();
-      }
-    });
-  }
   function confirmBlockOrganization(button) {
     const confirmationMessage =
       '{{ _("Are you sure you want to block this group?") }}\n' +
@@ -57,6 +44,18 @@
   }
 
   $(document).ready(function () {
+    $('.leave-organization').on('click', function (event) {
+      event.preventDefault();
+      const question = {{ _('Are you sure you want to leave this group?')|json|safe }};
+      {% if organization.is_open %}
+        const consequence = {{ _('You will have to rejoin to show up on the group leaderboard.')|json|safe }};
+      {% else %}
+        const consequence = {{ _('You will have to request membership in order to join again.')|json|safe }};
+      {% endif %}
+      if (confirm(question + '\n' + consequence)) {
+        this.closest('form').submit();
+      }
+    });
     $('.block-organization').on('click', function () {
       confirmBlockOrganization(this);
     });

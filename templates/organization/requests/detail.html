@@ -1,26 +1,33 @@
 {% extends "organization/home-base.html" %}
+{% from "organization/requests/status.html" import request_status %}
+
+{% block middle_title %}
+  {% include "organization/requests/header.html" %}
+{% endblock %}
 
 {% block middle_content %}
-  <table class="table">
-    <tr>
-      <th>{{ _('User:') }}</th>
-      <td>{{ link_user(object.user) }}</td>
-    </tr>
-    <tr>
-      <th>{{ _('Organization:') }}</th>
-      <td>
-        {% with org=object.organization %}
-          <a href="{{ org.get_absolute_url() }}">{{ org.name }}</a>
-        {% endwith %}
-      </td>
-    </tr>
-    <tr>
-      <th>{{ _('Time:') }}</th>
-      <td>{{ object.time|date(_("N j, Y, g:i a")) }}</td>
-    </tr>
-    <tr>
-      <th>{{ _('Reason:') }}</th>
-      <td>{{ object.reason }}</td>
-    </tr>
-  </table>
+  <div class="organization-requests">
+    <section class="edit-form-surface organization-request-detail">
+      <dl>
+        <div>
+          <dt>{{ _('User') }}</dt>
+          <dd>{{ link_user(object.user_id) }}</dd>
+        </div>
+        <div>
+          <dt>{{ _('Time') }}</dt>
+          <dd>{{ object.time|date(_("N j, Y, g:i a")) }}</dd>
+        </div>
+        <div>
+          <dt>{{ _('Status') }}</dt>
+          <dd>{{ request_status(object.state, request_states) }}</dd>
+        </div>
+        <div>
+          <dt>{{ _('Organization') }}</dt>
+          <dd>{{ organization.name }}</dd>
+        </div>
+      </dl>
+      <h3>{{ _('Reason') }}</h3>
+      <div class="organization-request-reason">{{ object.reason }}</div>
+    </section>
+  </div>
 {% endblock %}

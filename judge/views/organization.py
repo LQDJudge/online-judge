@@ -7,6 +7,7 @@ from django import forms
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
+from django.contrib.contenttypes.prefetch import GenericPrefetch
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import redirect_to_login
 from django.core import signing
@@ -19,12 +20,15 @@ from django.http import (
     Http404,
     HttpResponsePermanentRedirect,
     HttpResponseRedirect,
+    JsonResponse,
 )
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.html import format_html
+from django.utils.html import escape, format_html
+from django.utils.http import urlencode
 from django.utils.functional import cached_property
+from django.utils.safestring import mark_safe
 from django.utils.translation import gettext as _, gettext_lazy, ngettext
 from django.views.generic import (
     DetailView,
@@ -60,6 +64,7 @@ from judge.models import (
     OrganizationRequest,
     OrganizationModerationLog,
     Profile,
+    UsernameModerationCase,
     Contest,
     OrganizationProfile,
     Block,
@@ -69,18 +74,20 @@ from judge.models import (
 )
 from judge.models.notification import Notification, NotificationCategory
 from judge.models.block import get_all_blocked_pairs
+from judge.utils.diggpaginator import DiggPaginator
 from judge.utils.views import (
     TitleMixin,
     generic_message,
     QueryStringSortMixin,
     DiggPaginatorMixin,
+    paginate_query_context,
 )
 from judge.utils.formsets import validate_max_active_forms
 from judge.utils.profile_ranks import build_profile_rank_map
-from judge.utils.problems import user_attempted_ids, user_completed_ids
-from judge.views.problem import ProblemList
+from judge.views.problem import ProblemList, RandomProblem
 from judge.views.contests import ContestList
 from judge.views.course import CourseList
+from judge.views.select2 import user_search_result
 from judge.views.submission import SubmissionsListBase
 from judge.utils.feed import build_home_feed
 from judge.views.feed import FeedView
@@ -95,6 +102,22 @@ from judge.services.official_school import (
 )
 
 MAX_ORGANIZATION_REQUESTS = 100
+ORGANIZATION_REQUEST_STATES = {
+    "P": gettext_lazy("Pending"),
+    "A": gettext_lazy("Approved"),
+    "R": gettext_lazy("Rejected"),
+}
+
+
+def _pending_join_request_id(organization, profile):
+    return (
+        OrganizationRequest.objects.filter(
+            organization=organization, user=profile, state="P"
+        )
+        .order_by("id")
+        .values_list("id", flat=True)
+        .first()
+    )
 
 
 @cache_wrapper(prefix="Pgtcpi4", timeout=1800, expected_type=list)
@@ -473,20 +496,16 @@ class OrganizationHomeView(OrganizationMixin):
         context = super().get_context_data(**kwargs)
         if not hasattr(self, "organization"):
             self.organization = self.object
-        if self.can_edit_organization(self.organization):
+        if context["can_edit"]:
             context["pending_count"] = OrganizationRequest.objects.filter(
                 state="P", organization=self.organization
             ).count()
-            context["pending_blog_count"] = BlogPost.objects.filter(
-                visible=False, organizations=self.organization, is_rejected=False
-            ).count()
-        else:
-            context["pending_blog_count"] = BlogPost.objects.filter(
-                visible=False,
-                organizations=self.organization,
-                authors=self.request.profile,
-                is_rejected=False,
-            ).count()
+        pending_blogs = BlogPost.objects.filter(
+            visible=False, organizations=self.organization, is_rejected=False
+        )
+        if not (context["can_edit"] or context["is_moderator"]):
+            pending_blogs = pending_blogs.filter(authors=self.request.profile)
+        context["pending_blog_count"] = pending_blogs.count()
         context["top_contributors"] = get_top_contributors(self.organization.id)
         context["top_rated"] = get_top_rating_profile(self.organization.id)
         context["top_scorer"] = get_top_score_profile(self.organization.id)
@@ -520,7 +539,7 @@ class OrganizationList(
         self.current_tab = (
             requested_tab if requested_tab in allowed_tabs else default_tab
         )
-        self.organization_query = request.GET.get("organization", "")
+        self.organization_query = request.GET.get("organization", "").strip()
 
         # Handle order parameter validation
         order = request.GET.get("order", "")
@@ -616,11 +635,13 @@ class OrganizationList(
             # "mine" tab - all joined groups including communities
             queryset = my_organizations
 
-        # Keep ties stable across pages and annotate school badges without
-        # evaluating the queryset before pagination.
-        return queryset.annotate(
+        queryset = queryset.annotate(
             is_official_school=Exists(OfficialSchool.objects.filter(pk=OuterRef("pk")))
-        ).order_by("-is_community", self.order, "pk")
+        )
+        # Keep ties stable across pages.
+        if self.current_tab == "mine":
+            return queryset.order_by(self.order, "pk")
+        return queryset.order_by("-is_community", self.order, "pk")
 
     def get_context_data(self, **kwargs):
         context = super(OrganizationList, self).get_context_data(**kwargs)
@@ -628,8 +649,18 @@ class OrganizationList(
         context["current_tab"] = self.current_tab
         context["page_type"] = self.current_tab
         context["organization_query"] = self.organization_query
-        context["selected_order"] = self.request.GET.get(
-            "order", self.get_default_sort_order(self.request)
+        context["selected_order"] = self.order
+        tab_query = self.request.GET.copy()
+        tab_query.pop("page", None)
+        tab_query.pop("ajax", None)
+        tab_links = {}
+        for tab in ("mine", "community", "public", "private", "blocked"):
+            tab_query["tab"] = tab
+            tab_links[tab] = f"{self.request.path}?{tab_query.urlencode()}"
+        context["tab_links"] = tab_links
+        profile = self.request.profile
+        context["admin_organization_ids"] = (
+            set(profile.get_admin_organization_ids()) if profile else set()
         )
         context["all_sort_options"] = [
             ("name", _("Name (asc.)")),
@@ -715,6 +746,18 @@ class OrganizationHome(OrganizationHomeView, FeedView):
         context["future_contests"] = visible_contests.filter(start_time__gt=now)[:5]
         context["page_type"] = "home"
 
+        if (
+            self.request.user.is_authenticated
+            and not self.is_school
+            and not self.organization.is_open
+            and not (
+                context["is_member"] or context["can_edit"] or context["is_blocked"]
+            )
+        ):
+            context["pending_join_request_id"] = _pending_join_request_id(
+                self.organization, self.request.profile
+            )
+
         # Stats for header (using cached member IDs)
         member_ids = self.organization.get_member_ids()
         context["member_count"] = len(member_ids)
@@ -795,10 +838,25 @@ class OrganizationUsers(
     context_object_name = "users"
     organization_access = "roster"
 
+    @cached_property
+    def roster_queryset(self):
+        return self.organization.members.filter(is_unlisted=False)
+
+    @cached_property
+    def search(self):
+        return self.request.GET.get("search", "").strip()
+
     def get_queryset(self):
+        queryset = self.roster_queryset
+        if self.search:
+            queryset = queryset.filter(user__username__icontains=self.search)
+            if not (self.request.user.is_staff or self.request.user.is_superuser):
+                hidden_identity = UsernameModerationCase.objects.filter(
+                    user_id=OuterRef("user_id"), public_identity_hidden=True
+                )
+                queryset = queryset.filter(~Exists(hidden_identity))
         return (
-            self.organization.members.filter(is_unlisted=False)
-            .order_by(self.order, "id")
+            queryset.order_by(self.order, "id")
             .select_related("user")
             .only(
                 "display_rank",
@@ -816,13 +874,24 @@ class OrganizationUsers(
         context = super(OrganizationUsers, self).get_context_data(**kwargs)
         context["title"] = _("%s Members") % self.organization.name
         context["partial"] = True
+        context["search"] = self.search
+        context["selected_order"] = self.order
+        context["roster_url"] = self.organization.get_users_url()
+        if self.request.user.is_superuser or (self.is_school and context["can_edit"]):
+            context["add_members_url"] = reverse(
+                "add_organization_member",
+                args=[self.organization.id, self.organization.slug],
+            )
         context["kick_url"] = reverse(
             "organization_user_kick",
             args=[self.organization.id, self.organization.slug],
         )
         if context["users"]:
+            Profile.prefetch_cache_public_identity(
+                *[user.pk for user in context["users"]]
+            )
             rank_map = build_profile_rank_map(
-                self.object_list,
+                self.roster_queryset,
                 context["users"],
                 self.order,
                 self.all_sorts,
@@ -833,36 +902,36 @@ class OrganizationUsers(
             context["users"] = []
 
         context["page_type"] = "users"
-        context.update(self.get_sort_context())
+        context.update(self.get_sort_context(first_page_path=context["roster_url"]))
+        context.update(paginate_query_context(self.request, path=context["roster_url"]))
         return context
 
 
 class OrganizationProblems(LoginRequiredMixin, MemberOrganizationMixin, ProblemList):
     template_name = "organization/problems.html"
 
-    def get_queryset(self):
-        self.org_query = [self.organization_id]
-        return super().get_normal_queryset()
-
-    def get(self, request, *args, **kwargs):
-        self.setup_problem_list(request)
-        return super().get(request, *args, **kwargs)
-
-    def get_completed_problems(self):
-        return user_completed_ids(self.profile) if self.profile is not None else ()
-
-    def get_attempted_problems(self):
-        return user_attempted_ids(self.profile) if self.profile is not None else ()
-
     @cached_property
-    def in_contest(self):
-        return False
+    def problem_list_path(self):
+        return self.organization.get_problems_url()
+
+    def get_organization_scope(self):
+        # OrganizationMixin already authorizes access to this group.
+        self.org_query = []
+        return (self.organization_id,)
 
     def get_context_data(self, **kwargs):
         context = super(OrganizationProblems, self).get_context_data(**kwargs)
         context["page_type"] = "problems"
         context["show_contest_mode"] = False
+        context["problem_random_url"] = reverse(
+            "organization_problem_random",
+            args=[self.organization.pk, self.organization.slug],
+        )
         return context
+
+
+class OrganizationRandomProblem(OrganizationProblems, RandomProblem):
+    pass
 
 
 class OrganizationContestMixin(
@@ -871,13 +940,6 @@ class OrganizationContestMixin(
     OrganizationHomeView,
 ):
     model = Contest
-
-    def is_contest_editable(self, request, contest):
-        if self.is_school:
-            return contest.is_editable_by(request.user)
-        return contest.is_editable_by(request.user) or self.can_edit_organization(
-            self.organization
-        )
 
 
 class OrganizationCourseMixin(
@@ -900,34 +962,40 @@ class OrganizationContests(
     OrganizationContestMixin, MemberOrganizationMixin, ContestList
 ):
     template_name = "organization/contests.html"
+    prefetch_organization_metadata = False
 
-    def get_queryset(self):
+    @cached_property
+    def contest_list_path(self):
+        return self.organization.get_contests_url()
+
+    def setup_contest_list(self, request):
+        self.contest_query = request.GET.get("contest", "").strip()
+        self.show_only_rated_contests = (
+            request.GET.get("show_only_rated_contests") == "1"
+        )
         self.org_query = [self.organization_id]
         self.hide_organization_contests = False
-        return super().get_queryset()
 
-    def set_editable_contest(self, contest):
-        if not contest:
-            return False
-        contest.is_editable = self.is_contest_editable(self.request, contest)
+    def post(self, request, *args, **kwargs):
+        return HttpResponseRedirect(request.get_full_path())
 
     def get_context_data(self, **kwargs):
-        context = super(OrganizationContests, self).get_context_data(**kwargs)
+        context = super().get_context_data(**kwargs)
         context["page_type"] = "contests"
-        context.pop("organizations")
-
-        if self.can_edit_organization(self.organization):
+        can_edit_group = context["can_edit"]
+        if can_edit_group:
             context["create_url"] = reverse(
                 "organization_contest_add",
                 args=[self.organization.id, self.organization.slug],
             )
 
-        if self.current_tab == "active":
-            for participation in context["contests"]:
-                self.set_editable_contest(participation.contest)
-        else:
-            for contest in context["contests"]:
-                self.set_editable_contest(contest)
+        user = self.request.user
+        for item in context["contests"]:
+            contest = item.contest if self.current_tab == "active" else item
+            can_edit_here = can_edit_group and (
+                not self.is_school or not contest.is_locked
+            )
+            contest.is_editable = can_edit_here or contest.is_editable_by(user)
         return context
 
 
@@ -944,26 +1012,121 @@ class OrganizationSubmissions(
     def contest(self):
         return None
 
-    def get_context_data(self, **kwargs):
-        context = super(OrganizationSubmissions, self).get_context_data(**kwargs)
-        # context["dynamic_update"] = context["page_obj"].number == 1
-        # context["last_msg"] = event.last()
-        context["stats_update_interval"] = 3600
-        context["page_type"] = "submissions"
+    @cached_property
+    def submission_user_query(self):
+        return self.request.GET.get("user", "").strip()[:150]
 
+    @cached_property
+    def submitted_by(self):
+        scope = self.request.GET.get("submitted_by")
+        return scope if scope in ("me", "friends") else None
+
+    def get_visible_queryset(self):
+        visible_contests = Contest.get_visible_contests(self.request.user)
+        return (
+            super()
+            .get_queryset()
+            .filter(contest_object_id__in=visible_contests.values("pk"))
+        )
+
+    def filter_public_submitters(self, queryset):
+        user = self.request.user
+        if not (user.is_staff or user.is_superuser):
+            hidden_identity = UsernameModerationCase.objects.filter(
+                user_id=OuterRef("user__user_id"), public_identity_hidden=True
+            )
+            queryset = queryset.filter(~Exists(hidden_identity))
+        return queryset
+
+    def get_queryset(self):
+        queryset = self.get_visible_queryset()
+        if self.submitted_by == "me":
+            return queryset.filter(user_id=self.request.profile.id)
+        if self.submitted_by == "friends":
+            return queryset.filter(
+                user_id__in=self.request.profile.get_following_ids(True)
+            )
+        if self.submission_user_query:
+            return self.filter_public_submitters(queryset).filter(
+                user__user__username__iexact=self.submission_user_query
+            )
+        return queryset
+
+    def get(self, request, *args, **kwargs):
+        if "submitter_search" not in request.GET:
+            return super().get(request, *args, **kwargs)
+
+        term = request.GET.get("term", "").strip()[:150]
+        if not term:
+            return JsonResponse({"results": []})
+
+        self.selected_statuses = []
+        self.selected_languages = []
+        queryset = self.filter_public_submitters(self.get_visible_queryset())
+        ids = list(
+            queryset.filter(user__user__username__icontains=term)
+            .order_by("user__user__username", "user_id")
+            .values_list("user_id", flat=True)
+            .distinct()[:20]
+        )
+        profiles = Profile.get_cached_instances(*ids)
+        return JsonResponse(
+            {"results": [user_search_result(profile) for profile in profiles]}
+        )
+
+    def get_all_submissions_page(self):
+        return reverse(
+            "organization_submissions",
+            args=[self.organization.id, self.organization.slug],
+        )
+
+    def get_my_submissions_page(self):
+        return self.get_all_submissions_page() + "?submitted_by=me"
+
+    def get_friend_submissions_page(self):
+        return self.get_all_submissions_page() + "?submitted_by=friends"
+
+    def get_user_submissions_url_template(self):
+        return self.get_all_submissions_page() + "?user=__username__"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["sidebar_page_type"] = "submissions"
+        path = context["all_submissions_link"]
+        params = {}
+        if self.submitted_by:
+            context["page_type"] = (
+                "my_submissions_tab" if self.submitted_by == "me" else "friend_tab"
+            )
+            params["submitted_by"] = self.submitted_by
+        elif self.submission_user_query:
+            context["page_type"] = "user_submissions_tab"
+            context["tab_username"] = self.submission_user_query
+            context["selected_user_submissions_link"] = (
+                path + "?" + urlencode({"user": self.submission_user_query})
+            )
+            params["user"] = self.submission_user_query
+        context["submission_filter_path"] = path
+        context["submission_filter_params"] = params
+        context["submission_user_search_url"] = path + "?submitter_search=1"
+        context.update(
+            paginate_query_context(self.request, preserve_user=True, path=path)
+        )
+        context["submission_stats_path"] = context["first_page_href"]
         return context
 
     def get_content_title(self):
-        return format_html(
-            _('All submissions in <a href="{1}">{0}</a>'),
-            self.organization,
-            reverse(
-                "organization_home", args=[self.organization.id, self.organization.slug]
-            ),
+        link = format_html(
+            '<a href="{}">{}</a>',
+            self.organization.get_absolute_url(),
+            self.organization.name,
+        )
+        return mark_safe(
+            escape(_("Contest submissions in %(group)s")) % {"group": link}
         )
 
     def get_title(self):
-        return _("Submissions in") + f" {self.organization}"
+        return _("Contest submissions in %(group)s") % {"group": self.organization.name}
 
 
 class OrganizationMembershipChange(
@@ -1301,11 +1464,11 @@ class RequestJoinOrganization(LoginRequiredMixin, SingleObjectMixin, FormView):
         if not request.user.is_authenticated:
             return redirect_to_login(request.get_full_path())
         self.object = self.get_object()
-        if self.object.has_school():
+        if self.object.has_school() or self.object.is_open:
             raise Http404
 
-        profile = self.request.profile
-        org = self.get_object()
+        profile = request.profile
+        org = self.object
 
         if Block.is_blocked(blocker=profile, blocked=org):
             return generic_message(
@@ -1315,30 +1478,44 @@ class RequestJoinOrganization(LoginRequiredMixin, SingleObjectMixin, FormView):
                 % org.short_name,
             )
 
-        return super(RequestJoinOrganization, self).dispatch(request, *args, **kwargs)
+        if org.is_member(profile):
+            return HttpResponseRedirect(org.get_absolute_url())
+
+        return super().dispatch(request, *args, **kwargs)
+
+    def get(self, request, *args, **kwargs):
+        pending_id = _pending_join_request_id(self.object, request.profile)
+        if pending_id:
+            return self._redirect_to_request(pending_id)
+        return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
-        context = super(RequestJoinOrganization, self).get_context_data(**kwargs)
-        if self.object.is_open:
-            raise Http404()
+        context = super().get_context_data(**kwargs)
         context["title"] = _("Request to join %s") % self.object.name
         return context
 
     def form_valid(self, form):
-        request = OrganizationRequest()
-        request.organization = self.get_object()
-        request.user = self.request.profile
-        request.reason = form.cleaned_data["reason"]
-        request.state = "P"
-        request.save()
+        profile = self.request.profile
+        with transaction.atomic():
+            # Serialize submissions from the same applicant, even across tabs.
+            Profile.objects.select_for_update().only("pk").get(pk=profile.pk)
+            pending_id = _pending_join_request_id(self.object, profile)
+            if pending_id is None:
+                if self.object.is_member(profile):
+                    return HttpResponseRedirect(self.object.get_absolute_url())
+                pending_id = OrganizationRequest.objects.create(
+                    organization=self.object,
+                    user=profile,
+                    reason=form.cleaned_data["reason"],
+                    state="P",
+                ).pk
+        return self._redirect_to_request(pending_id)
+
+    def _redirect_to_request(self, request_id):
         return HttpResponseRedirect(
             reverse(
                 "request_organization_detail",
-                args=(
-                    request.organization.id,
-                    request.organization.slug,
-                    request.id,
-                ),
+                args=(self.object.pk, self.object.slug, request_id),
             )
         )
 
@@ -1354,15 +1531,34 @@ class OrganizationRequestDetail(
     title = gettext_lazy("Join request detail")
     pk_url_kwarg = "rpk"
 
+    def get_queryset(self):
+        return super().get_queryset().filter(organization=self.organization)
+
     def get_object(self, queryset=None):
-        object = super(OrganizationRequestDetail, self).get_object(queryset)
-        profile = self.request.profile
+        join_request = super().get_object(queryset)
         if (
-            object.user_id != profile.id
-            and not object.organization.admins.filter(id=profile.id).exists()
+            join_request.user_id != self.request.profile.id
+            and not self.can_edit_organization(self.organization)
         ):
             raise PermissionDenied()
-        return object
+        return join_request
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["in_join_requests"] = True
+        context["request_states"] = ORGANIZATION_REQUEST_STATES
+        context["tab"] = {"P": "pending", "A": "approved", "R": "rejected"}.get(
+            self.object.state, "log"
+        )
+        return context
+
+
+class OrganizationRequestDecisionForm(forms.ModelForm):
+    state = forms.ChoiceField(
+        label=gettext_lazy("Status"),
+        choices=ORGANIZATION_REQUEST_STATES.items(),
+        widget=forms.Select(attrs={"aria-label": gettext_lazy("Status")}),
+    )
 
 
 class OrganizationRequestModelFormSet(BaseModelFormSet):
@@ -1380,6 +1576,7 @@ class OrganizationRequestModelFormSet(BaseModelFormSet):
 
 OrganizationRequestFormSet = modelformset_factory(
     OrganizationRequest,
+    form=OrganizationRequestDecisionForm,
     extra=0,
     fields=("state",),
     formset=OrganizationRequestModelFormSet,
@@ -1409,6 +1606,8 @@ class OrganizationRequestBaseView(
         context = super(OrganizationRequestBaseView, self).get_context_data(**kwargs)
         context["title"] = _("Managing join requests for %s") % self.object.name
         context["tab"] = self.tab
+        context["in_join_requests"] = True
+        context["request_states"] = ORGANIZATION_REQUEST_STATES
         return context
 
 
@@ -1419,6 +1618,13 @@ class OrganizationRequestView(OrganizationRequestBaseView):
     def get_context_data(self, **kwargs):
         context = super(OrganizationRequestView, self).get_context_data(**kwargs)
         context["formset"] = self.formset
+        profile_ids = {
+            form.instance.user_id
+            for form in self.formset.initial_forms
+            if form.instance.pk
+        }
+        Profile.get_cached_instances(*profile_ids)
+        Profile.prefetch_cache_public_identity(*profile_ids)
         return context
 
     def get(self, request, *args, **kwargs):
@@ -1465,12 +1671,13 @@ class OrganizationRequestView(OrganizationRequestBaseView):
                     )
 
             approved, rejected = 0, 0
-            for obj in formset.save():
-                if obj.state == "A":
-                    obj.user.organizations.add(obj.organization)
-                    approved += 1
-                elif obj.state == "R":
-                    rejected += 1
+            with transaction.atomic():
+                for obj in formset.save():
+                    if obj.state == "A":
+                        obj.user.organizations.add(obj.organization)
+                        approved += 1
+                    elif obj.state == "R":
+                        rejected += 1
             messages.success(
                 request,
                 ngettext("Approved %d user.", "Approved %d users.", approved) % approved
@@ -1488,6 +1695,7 @@ class OrganizationRequestLog(OrganizationRequestBaseView):
     states = ("A", "R")
     tab = "log"
     template_name = "organization/requests/log.html"
+    paginate_by = 50
 
     def get(self, request, *args, **kwargs):
         self.object = self.get_object()
@@ -1496,7 +1704,18 @@ class OrganizationRequestLog(OrganizationRequestBaseView):
 
     def get_context_data(self, **kwargs):
         context = super(OrganizationRequestLog, self).get_context_data(**kwargs)
-        context["requests"] = self.object.requests.filter(state__in=self.states)
+        queryset = self.object.requests.filter(state__in=self.states).order_by(
+            "-time", "-pk"
+        )
+        page = DiggPaginator(queryset, self.paginate_by).get_page(
+            self.request.GET.get("page")
+        )
+        requests = list(page)
+        profile_ids = {row.user_id for row in requests}
+        Profile.get_cached_instances(*profile_ids)
+        Profile.prefetch_cache_public_identity(*profile_ids)
+        context.update(requests=requests, page_obj=page)
+        context.update(paginate_query_context(self.request))
         return context
 
 
@@ -1529,6 +1748,7 @@ class AddOrganizationMember(
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        context["page_type"] = "users"
         context["member_plan_labels"] = (
             ("added", _("Ready to add")),
             ("existing", _("Already a member; skipped")),
@@ -1821,6 +2041,11 @@ class AddOrganizationContest(
 
     def get_title(self):
         return _("Add contest")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["page_type"] = "contests"
+        return context
 
     def get_form_kwargs(self):
         kwargs = super(AddOrganizationContest, self).get_form_kwargs()
@@ -2172,15 +2397,15 @@ class PendingBlogs(
     context_object_name = "blogs"
 
     def get(self, request, *args, **kwargs):
-        self.current_tab = request.GET.get("tab", "pending")
+        self.current_tab = (
+            "rejected" if request.GET.get("tab") == "rejected" else "pending"
+        )
         return super().get(request, *args, **kwargs)
 
-    def get_queryset(self):
-        is_rejected = self.current_tab == "rejected"
+    @cached_property
+    def review_posts(self):
         queryset = BlogPost.objects.filter(
-            organizations=self.organization,
-            visible=False,
-            is_rejected=is_rejected,
+            organizations=self.organization, visible=False
         )
         # Admins and moderators can see all blogs
         if not (
@@ -2188,7 +2413,14 @@ class PendingBlogs(
             or self.organization.can_moderate(self.request.profile)
         ):
             queryset = queryset.filter(authors=self.request.profile)
-        return queryset.order_by("-publish_on" if is_rejected else "publish_on")
+        return queryset
+
+    def get_queryset(self):
+        is_rejected = self.current_tab == "rejected"
+        queryset = self.review_posts.filter(is_rejected=is_rejected)
+        if is_rejected:
+            return queryset.order_by("-publish_on", "-pk")
+        return queryset.order_by("publish_on", "pk")
 
     def get_title(self):
         if self.current_tab == "rejected":
@@ -2199,18 +2431,10 @@ class PendingBlogs(
         context = super().get_context_data(**kwargs)
         context["org"] = self.organization
         context["current_tab"] = self.current_tab
-        # Count for tab badges
-        base_query = BlogPost.objects.filter(
-            organizations=self.organization,
-            visible=False,
-        )
-        if not (
-            self.can_edit_organization(self.organization)
-            or self.organization.can_moderate(self.request.profile)
-        ):
-            base_query = base_query.filter(authors=self.request.profile)
-        context["pending_count"] = base_query.filter(is_rejected=False).count()
-        context["rejected_count"] = base_query.filter(is_rejected=True).count()
+        context["page_type"] = "pending_blogs"
+        context["rejected_blog_count"] = self.review_posts.filter(
+            is_rejected=True
+        ).count()
 
         # For rejected tab, attach rejection info to each post
         if self.current_tab == "rejected" and context.get("blogs"):
@@ -2223,6 +2447,7 @@ class OrganizationModerationLogView(
     LoginRequiredMixin,
     TitleMixin,
     OrganizationHomeView,
+    DiggPaginatorMixin,
     ListView,
 ):
     model = OrganizationModerationLog
@@ -2231,44 +2456,68 @@ class OrganizationModerationLogView(
     paginate_by = 50
     organization_access = "moderator"
 
+    @cached_property
+    def selected_action(self):
+        action = self.request.GET.get("action", "")
+        return action if action in dict(self.model.ACTIONS) else ""
+
     def get_queryset(self):
-        return (
+        queryset = (
             OrganizationModerationLog.objects.filter(organization=self.organization)
-            .select_related("moderator", "content_type")
-            .order_by("-created_at")
+            .select_related("content_type")
+            .prefetch_related(
+                GenericPrefetch(
+                    "content_object",
+                    [Comment.objects.prefetch_related("linked_object")],
+                )
+            )
+            .order_by("-created_at", "-pk")
         )
+        if self.selected_action:
+            queryset = queryset.filter(action=self.selected_action)
+        return queryset
 
     def get_title(self):
         return _("Moderation Log - %s") % self.organization.name
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["page_type"] = "moderation_log"
+        logs = list(context["logs"])
+        profile_ids = {log.moderator_id for log in logs if log.moderator_id}
+        profile_ids.update(
+            log.content_object.author_id
+            for log in logs
+            if isinstance(log.content_object, Comment)
+        )
+        Profile.get_cached_instances(*profile_ids)
+        Profile.prefetch_cache_public_identity(*profile_ids)
+        context.update(
+            logs=logs,
+            page_type="moderation_log",
+            action_choices=self.model.ACTIONS,
+            selected_action=self.selected_action,
+        )
+        context.update(paginate_query_context(self.request))
         return context
 
 
 class OrganizationCourses(OrganizationCourseMixin, MemberOrganizationMixin, CourseList):
     template_name = "organization/course_list.html"
 
-    def get(self, request, *args, **kwargs):
-        return CourseList.get(self, request, *args, **kwargs)
-
-    def get_queryset(self):
-        return CourseList.get_queryset(self)
-
-    def get_context_data(self, **kwargs):
-        context = super(OrganizationCourses, self).get_context_data(**kwargs)
-        context["title"] = _("Courses in %s") % self.organization.name
-        context["page_type"] = "courses"
-
-        # Remove global organizations from context since we're in organization view
-        if "organizations" in context:
-            context.pop("organizations")
-
-        # Add organization-specific course creation permissions
-        context["can_create_course"] = (
-            self.request.user.is_superuser
-            or self.organization.is_admin(self.request.profile)
+    @cached_property
+    def course_list_path(self):
+        return reverse(
+            "organization_courses", args=[self.organization.pk, self.organization.slug]
         )
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["title"] = _("Courses in %s") % self.organization.name
+        context["page_type"] = "courses"
+        context["course_join_return_path"] = context["course_tab_links"]["joinable"]
+        context["can_create_course"] = context["can_edit"]
+        if context["can_create_course"]:
+            context["course_create_url"] = (
+                f"{reverse('course_add')}?organization={self.organization.pk}"
+            )
         return context

@@ -535,6 +535,24 @@
             background: rgba($text-strong, 0.45);
         }
 
+        .feed-sidebar-actions {
+            display: flex;
+            justify-content: flex-end;
+            margin-bottom: $space-sm;
+
+            .feed-sidebar-toggle {
+                position: static;
+                gap: $space-xs;
+                width: auto;
+                min-height: $control-min-height;
+                height: auto;
+                padding: $space-xs $space-sm;
+                border-right: 1px solid $border_gray;
+                border-radius: $radius-md;
+                font: inherit;
+            }
+        }
+
         &.mobile-sidebar-open .feed-sidebar-backdrop {
             display: block;
         }
@@ -597,9 +615,7 @@
 .feed-sidebar-toggle,
 .feed-sidebar-backdrop,
 .feed-sidebar-close,
-.home-sidebar-toggle,
-.home-sidebar-backdrop,
-.home-sidebar-close {
+.feed-sidebar-actions {
     display: none;
 }
 

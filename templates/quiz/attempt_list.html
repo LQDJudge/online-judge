@@ -18,20 +18,23 @@
       {% else %}
         {{ _('My Attempts') }}
       {% endif %}
+      {% if attempt_scope %}
+        <small class="gray">({{ attempt_scope }})</small>
+      {% endif %}
     </h2>
 
     <div class="attempt-stats">
       <div class="stat-item">
         <span class="stat-label">{{ _('Total Attempts') }}</span>
-        <span class="stat-value">{{ attempts|length }}</span>
+        <span class="stat-value">{{ paginator.count }}</span>
       </div>
       <div class="stat-item">
         <span class="stat-label">{{ _('Best Score') }}</span>
         <span class="stat-value">
           {% if _is_result_hidden %}
             ?
-          {% elif best_score is not none %}
-            {{ best_score|round(1) }} / {{ total_points }}
+          {% elif best_attempt %}
+            {{ best_attempt.score|round(1) }}{% if best_attempt.max_score is not none %} / {{ best_attempt.max_score|round(1) }}{% endif %}
           {% else %}
             -
           {% endif %}
@@ -43,7 +46,7 @@
       {% for attempt in attempts %}
         {% set percentage = (attempt.score / attempt.max_score * 100) if attempt.max_score and attempt.score else 0 %}
         <div class="attempt-row">
-          <div class="attempt-number">#{{ loop.revindex }}</div>
+          <div class="attempt-number">#{{ attempt.attempt_number }}</div>
           <div class="attempt-time">
             <i class="fa fa-clock-o"></i>
             {{ attempt.start_time|date(_("F j, Y, G:i")) }}
@@ -78,7 +81,7 @@
               {% endif %}
               <i class="fa fa-eye"></i> {{ _('View') }}
               </a>
-            {% else %}
+            {% elif attempt.user_id == request.profile.id %}
               {% if in_lesson_context %}
                 <a href="{{ url('lesson_quiz_take', course.slug, lesson.id, quiz.code, attempt.id) }}" class="action-btn">
               {% else %}
@@ -99,10 +102,14 @@
     {% else %}
       <div class="empty-state">
         <i class="fa fa-inbox fa-3x empty-icon"></i>
-        <p>{{ _('You have not attempted this quiz yet.') }}</p>
-        <a href="{{ detail_url if detail_url else url('quiz_detail', quiz.code) }}" class="action-btn">
-          <i class="fa fa-play"></i> {{ _('Start Quiz') }}
-        </a>
+        {% if viewing_other_user %}
+          <p>{{ _('No attempts yet.') }}</p>
+        {% else %}
+          <p>{{ _('You have not attempted this quiz yet.') }}</p>
+          <a href="{{ detail_url if detail_url else url('quiz_detail', quiz.code) }}" class="action-btn">
+            <i class="fa fa-play"></i> {{ _('Start Quiz') }}
+          </a>
+        {% endif %}
       </div>
     {% endif %}
   </div>

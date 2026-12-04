@@ -1,0 +1,87 @@
+{% extends "three-column-content.html" %}
+{% set middle_right_class = 'review-list-layout' %}
+
+{% block middle_content %}
+  <div class="review-list-page">
+    <section class="sidebox table-top-filters" aria-label="{{ _('Review search') }}">
+      <div class="sidebox-content">
+        <form id="filter-form" action="{{ url(review_list_url_name) }}" method="get" role="search">
+          {% if request.GET.get('order') %}
+            <input type="hidden" name="order" value="{{ request.GET.get('order') }}">
+          {% endif %}
+          <div class="table-top-filter-bar">
+            <label class="table-top-filter-search" for="search">
+              <span class="sr-only">{{ _('Search reviews...') }}</span>
+              <i class="fa fa-search" aria-hidden="true"></i>
+              <input id="search" type="search" name="search" value="{{ search_query }}"
+                     placeholder="{{ _('Search reviews...') }}">
+            </label>
+            <div class="filter-form-group">
+              <label class="bold-text margin-label" for="verdict"><i class="non-italics">{{ _('Auto-review') }}</i></label>
+              <select id="verdict" name="verdict">
+                <option value="">{{ _('All') }}</option>
+                <option value="pass" {% if active_verdict == 'pass' %}selected{% endif %}>{{ _('Pass') }}</option>
+                <option value="fail" {% if active_verdict == 'fail' %}selected{% endif %}>{{ _('Fail') }}</option>
+                <option value="running" {% if active_verdict == 'running' %}selected{% endif %}>{{ _('Running') }}</option>
+                <option value="error" {% if active_verdict == 'error' %}selected{% endif %}>{{ _('Error') }}</option>
+                {% for value, label in [('warning', _('Ready with warnings')), ('manual', _('Manual review')), ('incomplete', _('Incomplete')), ('stale', _('Needs re-review')), ('cancelled', _('Cancelled'))] %}
+                  <option value="{{ value }}" {% if active_verdict == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="filter-form-group">
+              <label class="bold-text margin-label" for="public"><i class="non-italics">{{ _('Public request') }}</i></label>
+              <select id="public" name="public">
+                <option value="">{{ _('All') }}</option>
+                <option value="pending" {% if active_public == 'pending' %}selected{% endif %}>{{ _('Pending') }}</option>
+                <option value="approved" {% if active_public == 'approved' %}selected{% endif %}>{{ _('Approved') }}</option>
+                <option value="rejected" {% if active_public == 'rejected' %}selected{% endif %}>{{ _('Rejected') }}</option>
+                <option value="withdrawn" {% if active_public == 'withdrawn' %}selected{% endif %}>{{ _('Withdrawn') }}</option>
+                <option value="none" {% if active_public == 'none' %}selected{% endif %}>{{ _('Not requested') }}</option>
+              </select>
+            </div>
+            <button id="table-top-filter-toggle" type="button" class="action-btn outlined"
+                    aria-controls="table-top-extra-filters" hidden>
+              <i class="fa fa-filter" aria-hidden="true"></i>{{ _('Filters') }}
+              {% if selected_authors %}<span class="table-top-filter-count">{{ selected_authors|length }}</span>{% endif %}
+            </button>
+            <button id="go" type="submit" class="action-btn"><i class="fa fa-search" aria-hidden="true"></i>{{ _('Apply') }}</button>
+          </div>
+          <div id="table-top-extra-filters"{% if selected_authors %} data-active{% endif %}>
+            <div class="filter-form-group">
+              <label class="bold-text margin-label" for="search-author"><i class="non-italics">{{ _('Author') }}</i></label>
+              <select id="search-author" name="authors" multiple>
+                {% for author in selected_authors %}
+                  <option value="{{ author.id }}" selected>{{ author.user.username }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+        </form>
+      </div>
+    </section>
+    {% block review_results %}{% endblock %}
+  </div>
+{% endblock %}
+
+{% block js_media %}
+  <script>
+    $(function () {
+      // Author multi-select with AJAX search — same pattern as /problems.
+      $('#search-author').select2({
+        multiple: 1,
+        width: '100%',
+        placeholder: '{{ _('Authors') }}...',
+        ajax: {
+          url: '{{ url(review_author_search_url_name) }}',
+          delay: 250,
+          cache: true,
+        }
+      });
+      $('#verdict, #public').select2({width: '100%', minimumResultsForSearch: Infinity});
+      {% include "widgets/select2-filter-labels.js" %}
+
+      {% include "widgets/table-top-filter-toggle.js" %}
+    });
+  </script>
+{% endblock %}

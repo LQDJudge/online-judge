@@ -313,6 +313,109 @@ class QuizQuestionDetailTestCase(TestCase):
         self.assertNotContains(response, "legacyTrueFalse")
         self.assertContains(response, "MultipleTrueFalseEditor")
 
+    def test_linked_quizzes_respect_quiz_detail_access(self):
+        viewer = User.objects.create_user(username="question_viewer")
+        profile, _ = Profile.objects.get_or_create(
+            user=viewer, defaults={"language": Language.objects.first()}
+        )
+        question = QuizQuestion.objects.create(title="Public question", is_public=True)
+        question.authors.add(profile)
+        quiz = Quiz.objects.create(code="private_quiz", title="Private linked quiz")
+        QuizQuestionAssignment.objects.create(quiz=quiz, question=question, order=1)
+        self.client.force_login(viewer)
+        detail_url = reverse("question_bank_detail", args=[question.pk])
+        delete_url = reverse("question_bank_delete", args=[question.pk])
+        quiz_url = reverse("quiz_detail", args=[quiz.code])
+
+        for url in (detail_url, delete_url):
+            self.assertNotContains(self.client.get(url), quiz_url)
+        self.assertNotContains(
+            self.client.get(delete_url),
+            'type="submit" class="action-btn background-red"',
+        )
+        self.assertEqual(self.client.get(quiz_url).status_code, 404)
+
+        quiz.testers.add(profile)
+        for url in (detail_url, delete_url):
+            self.assertContains(self.client.get(url), quiz_url, count=1)
+        self.assertEqual(self.client.get(quiz_url).status_code, 200)
+
+    def test_deleting_assigned_question_preserves_attempt_answers(self):
+        question = QuizQuestion.objects.create(title="Assigned question")
+        quiz = Quiz.objects.create(code="assigned_quiz", title="Assigned quiz")
+        assignment = QuizQuestionAssignment.objects.create(
+            quiz=quiz, question=question, order=1
+        )
+        attempt = QuizAttempt.objects.create(
+            quiz=quiz, user=self.profile, is_submitted=True, end_time=timezone.now()
+        )
+        answer = QuizAnswer.objects.create(attempt=attempt, question=question, points=1)
+        self.client.force_login(self.user)
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+        url = reverse("question_bank_delete", args=[question.pk])
+        detail_url = reverse("question_bank_detail", args=[question.pk])
+
+        for method in (self.client.post, self.client.delete):
+            self.assertRedirects(method(url), detail_url, fetch_redirect_response=False)
+            self.assertTrue(QuizQuestion.objects.filter(pk=question.pk).exists())
+            self.assertTrue(
+                QuizQuestionAssignment.objects.filter(pk=assignment.pk).exists()
+            )
+            self.assertTrue(QuizAnswer.objects.filter(pk=answer.pk).exists())
+
+        unused = QuizQuestion.objects.create(title="Unused question")
+        response = self.client.post(
+            reverse("question_bank_delete", args=[unused.pk]), follow=True
+        )
+        self.assertRedirects(response, reverse("question_bank_list"))
+        self.assertContains(response, "Question deleted successfully.")
+        self.assertFalse(QuizQuestion.objects.filter(pk=unused.pk).exists())
+
+    def test_grading_strategy_change_warns_without_regrading(self):
+        choices = [{"id": "A", "text": "First"}, {"id": "B", "text": "Second"}]
+        correct_answers = {"answers": ["A", "B"]}
+        question = QuizQuestion.objects.create(
+            title="Multiple answers",
+            question_type="MA",
+            content="Select the answers.",
+            choices=choices,
+            correct_answers=correct_answers,
+        )
+        quiz = Quiz.objects.create(code="graded_quiz", title="Graded quiz")
+        QuizQuestionAssignment.objects.create(quiz=quiz, question=question, order=1)
+        attempt = QuizAttempt.objects.create(
+            quiz=quiz, user=self.profile, is_submitted=True, end_time=timezone.now()
+        )
+        answer = QuizAnswer.objects.create(
+            attempt=attempt, question=question, answer=json.dumps(["A"]), points=0
+        )
+        self.client.force_login(self.user)
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+        response = self.client.post(
+            reverse("question_bank_edit", args=[question.pk]),
+            {
+                "title": question.title,
+                "question_type": question.question_type,
+                "content": question.content,
+                "choices": json.dumps(choices),
+                "correct_answers": json.dumps(correct_answers),
+                "grading_strategy": "correct_only",
+            },
+            follow=True,
+        )
+        self.assertRedirects(
+            response,
+            reverse("question_bank_detail", args=[question.pk]),
+        )
+        self.assertContains(
+            response,
+            "The scoring rules changed. Existing attempt scores were not regraded.",
+        )
+        question.refresh_from_db()
+        answer.refresh_from_db()
+        self.assertEqual(question.grading_strategy, "correct_only")
+        self.assertEqual(answer.points, 0)
+
 
 class QuizQuestionBankDiscoverabilityTestCase(TestCase):
     """Tests for finding and identifying reusable quiz questions."""
@@ -354,6 +457,39 @@ class QuizQuestionBankDiscoverabilityTestCase(TestCase):
         self.assertEqual([item["id"] for item in results], [question.pk])
         self.assertEqual(results[0]["text"], f"Q{question.pk}: {question.title}")
         self.assertEqual(results[0]["type_code"], question.question_type)
+
+    def test_author_suggestions_are_scoped_to_discoverable_questions(self):
+        profiles = {}
+        for suffix in ("public", "coauthor", "curated", "private", "unrelated"):
+            user = User.objects.create_user(username=f"question_find_{suffix}")
+            profiles[suffix], _ = Profile.objects.get_or_create(
+                user=user, defaults={"language": self.user.profile.language}
+            )
+
+        for _ in range(2):
+            question = self._create_question("Public question", is_public=True)
+            question.authors.set([profiles["public"]])
+        shared_question = self._create_question("Question I coauthored")
+        shared_question.authors.add(profiles["coauthor"])
+        curated_question = self._create_question("Question I curate")
+        curated_question.authors.set([profiles["curated"]])
+        curated_question.curators.add(self.user.profile)
+        private_question = self._create_question("Unrelated private question")
+        private_question.authors.set([profiles["private"]])
+
+        url = reverse("quiz_question_author_select2")
+        response = self.client.get(url, {"term": "question_find_"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [item["text"] for item in response.json()["results"]],
+            ["question_find_coauthor", "question_find_curated", "question_find_public"],
+        )
+
+        self.client.logout()
+        self.assertEqual(
+            self.client.get(url, {"term": "question_find_"}).status_code, 403
+        )
 
     def test_search_finds_statement_text_without_shared_content(self):
         question = QuizQuestion.objects.create(
@@ -447,6 +583,53 @@ class QuizQuestionBankDiscoverabilityTestCase(TestCase):
         self.assertEqual(list(response.context["questions"]), [])
         response = self.client.get(reverse("quiz_question_select2"), {"term": "phức"})
         self.assertEqual(response.json()["results"], [])
+
+    def test_question_bank_author_filter_combines_with_visibility_type_and_sort(self):
+        coauthor = User.objects.create_user(username="questioncoauthor")
+        coauthor_profile, _ = Profile.objects.get_or_create(
+            user=coauthor, defaults={"language": self.user.profile.language}
+        )
+        zulu = self._create_question("Zulu match", is_public=True)
+        zulu.authors.add(coauthor_profile)
+        alpha = self._create_question("Alpha match", is_public=True)
+        alpha.authors.set([coauthor_profile])
+        beta = self._create_question("Beta match", is_public=True)
+        self._create_question("Private match")
+        self._create_question("Different type", question_type="TF", is_public=True)
+        another_author = self._create_question("Another author", is_public=True)
+        another_author.authors.clear()
+
+        response = self.client.get(
+            reverse("question_bank_list"),
+            {
+                "author": [self.user.username, coauthor.username],
+                "public": "true",
+                "type": "MC",
+                "order": "title",
+            },
+        )
+        self.assertEqual(list(response.context_data["questions"]), [alpha, beta, zulu])
+        self.assertContains(response, 'name="order" value="title"')
+        for author in (self.user, coauthor):
+            self.assertContains(
+                response,
+                f'<option value="{author.username}" selected>{author.username}</option>',
+                html=True,
+            )
+            query_part = f"author={author.username}"
+            self.assertIn(query_part, response.context_data["sort_links"]["id"])
+            self.assertIn(query_part, response.context_data["page_prefix"])
+
+        response = self.client.get(
+            reverse("question_bank_list"),
+            {
+                "author": self.user.username,
+                "public": "true",
+                "type": "MC",
+                "order": "title",
+            },
+        )
+        self.assertEqual(list(response.context_data["questions"]), [beta, zulu])
 
     def test_question_bank_id_column_sorts(self):
         first = self._create_question("First by ID")
@@ -752,6 +935,158 @@ class QuizGradingTestCase(TestCase):
         self.attempt = QuizAttempt.objects.create(
             user=self.profile, quiz=self.quiz, attempt_number=1
         )
+
+    def test_grading_dashboard_returns_to_filtered_queue_after_save(self):
+        self.quiz.curators.add(self.profile)
+        self.attempt.is_submitted = True
+        self.attempt.end_time = timezone.now()
+        self.attempt.save()
+        answer = QuizAnswer.objects.create(
+            attempt=self.attempt, question=self.essay_question, answer="Essay response"
+        )
+        QuizAnswer.objects.create(
+            attempt=self.attempt, question=self.mc_question, answer="b", points=5
+        )
+        self.client.force_login(self.user)
+        query = f"quiz={self.quiz.code}&user={self.profile.id}&status=needs_grading"
+        dashboard_url = reverse("grading_dashboard")
+        queue_url = f"{dashboard_url}?{query}"
+        attempt_url = f'{reverse("attempt_grade", args=[self.attempt.id])}?{query}'
+
+        response = self.client.get(queue_url)
+        self.assertEqual(list(response.context_data["attempts"]), [self.attempt])
+        self.assertContains(response, f'href="{attempt_url.replace("&", "&amp;")}"')
+        self.assertIn(f"user={self.profile.id}", response.context_data["page_prefix"])
+
+        response = self.client.get(attempt_url)
+        self.assertNotContains(response, f'href="{queue_url.replace("&", "&amp;")}"')
+        response = self.client.post(attempt_url, {f"points_{answer.id}": "10"})
+        self.assertRedirects(response, queue_url)
+        self.assertFalse(self.client.get(queue_url).context_data["attempts"])
+
+        # An auto-graded response can lack a timestamp even after the essay is graded.
+        for url in (dashboard_url, reverse("quiz_grade_tab", args=[self.quiz.code])):
+            response = self.client.get(url, {"status": "graded"})
+            self.assertEqual(list(response.context_data["attempts"]), [self.attempt])
+        response = self.client.get(dashboard_url)
+        self.assertEqual(response.context_data["pending_grading_count"], 0)
+        self.assertContains(response, 'id="grading-tab"')
+
+    def test_quiz_grade_uses_shared_filters_and_returns_to_the_quiz(self):
+        self.quiz.curators.add(self.profile)
+        self.attempt.is_submitted = True
+        self.attempt.end_time = timezone.now()
+        self.attempt.save()
+        answer = QuizAnswer.objects.create(
+            attempt=self.attempt, question=self.essay_question, answer="Essay response"
+        )
+        self.client.force_login(self.user)
+        query = f"user={self.profile.id}&status=needs_grading"
+        queue_url = f'{reverse("quiz_grade_tab", args=[self.quiz.code])}?{query}'
+        attempt_url = (
+            f'{reverse("attempt_grade", args=[self.attempt.id])}?{query}&from_quiz=1'
+        )
+        response = self.client.get(queue_url)
+        self.assertContains(response, 'id="search-user"')
+        self.assertContains(response, 'id="search-status"')
+        self.assertNotContains(response, 'id="search-quiz"')
+        self.assertContains(response, f'href="{attempt_url.replace("&", "&amp;")}"')
+        self.assertNotContains(
+            self.client.get(attempt_url), f'href="{queue_url.replace("&", "&amp;")}"'
+        )
+        self.assertRedirects(
+            self.client.post(attempt_url, {f"points_{answer.id}": "invalid"}),
+            attempt_url,
+        )
+        self.assertRedirects(
+            self.client.post(attempt_url, {f"points_{answer.id}": "10"}), queue_url
+        )
+
+    def test_statistics_uses_saved_maxima_and_counts_zero_scores(self):
+        self.quiz.curators.add(self.profile)
+        self.client.force_login(self.user)
+        url = reverse("quiz_statistics", args=[self.quiz.code])
+        self.assertEqual(self.client.get(url).context_data["distribution"], [])
+
+        self.attempt.is_submitted = True
+        self.attempt.score = 0
+        self.attempt.max_score = 10
+        self.attempt.save()
+        response = self.client.get(url)
+        self.assertEqual(response.context_data["avg_score"], 0)
+        self.assertEqual(response.context_data["max_score"], 0)
+        self.assertContains(response, 'class="stat-value">0')
+
+        QuizAttempt.objects.create(
+            user=self.profile,
+            quiz=self.quiz,
+            attempt_number=2,
+            is_submitted=True,
+            score=10,
+            max_score=10,
+        )
+        context = self.client.get(url).context_data
+        self.assertAlmostEqual(context["std_score"], 5)
+        self.assertEqual(context["distribution"][0]["count"], 1)
+        self.assertEqual(context["distribution"][-1]["count"], 1)
+        self.assertEqual(sum(bucket["count"] for bucket in context["distribution"]), 2)
+
+    def test_analysis_separates_skipped_pending_and_graded_responses(self):
+        self.quiz.curators.add(self.profile)
+        self.client.force_login(self.user)
+        url = reverse("quiz_question_analysis", args=[self.quiz.code])
+        self.attempt.is_submitted = True
+        self.attempt.save()
+        other = QuizAttempt.objects.create(
+            user=self.profile, quiz=self.quiz, attempt_number=2, is_submitted=True
+        )
+        QuizAnswer.objects.create(
+            attempt=self.attempt, question=self.ma_question, answer="[]"
+        )
+        QuizAnswer.objects.create(
+            attempt=other,
+            question=self.ma_question,
+            answer='["a", "a"]',
+            points=2.5,
+            is_correct=False,
+        )
+        QuizAnswer.objects.create(
+            attempt=self.attempt, question=self.essay_question, answer="Essay response"
+        )
+        QuizAnswer.objects.create(
+            attempt=other,
+            question=self.essay_question,
+            answer="Graded response",
+            points=12,
+            graded_at=timezone.now(),
+            is_correct=False,
+        )
+        QuizAnswer.objects.create(
+            attempt=self.attempt, question=self.tf_question, answer='{"A": false}'
+        )
+        QuizAnswer.objects.create(attempt=other, question=self.tf_question, answer="{}")
+
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertLessEqual(
+            sum("judge_quizanswer" in query["sql"] for query in queries), 2
+        )
+        stats = {
+            row["question"].pk: row for row in response.context_data["question_stats"]
+        }
+        multiple = stats[self.ma_question.pk]
+        self.assertEqual((multiple["total_answers"], multiple["skipped"]), (1, 1))
+        self.assertEqual(multiple["avg_points"], 2.5)
+        self.assertEqual(multiple["choice_distribution"][0]["count"], 1)
+        essay = stats[self.essay_question.pk]
+        self.assertEqual((essay["total_answers"], essay["pending"]), (2, 1))
+        self.assertEqual(essay["avg_points"], 12)
+        statement = stats[self.tf_question.pk]["multiple_true_false_distribution"][0]
+        self.assertEqual(
+            (statement["false_count"], statement["unanswered_count"]), (1, 1)
+        )
+        self.assertIsNone(stats[self.mc_question.pk]["avg_points"])
 
     def test_multiple_choice_correct(self):
         """Test grading correct MC answer"""

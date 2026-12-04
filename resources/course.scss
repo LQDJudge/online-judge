@@ -1,5 +1,6 @@
 @use "vars" as *;
 @use "sass:color";
+@use "widgets/select2_filter" as select2_filter;
 
 .container {
     max-width: 800px;
@@ -210,9 +211,33 @@
     }
 }
 
-.add-button-container {
+.course-management-header {
     display: flex;
-    justify-content: flex-end;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-md;
+    margin-bottom: $space-lg;
+
+    h2 {
+        margin: 0;
+    }
+
+    &.page-heading > h2 {
+        flex: 1 1 12rem;
+        min-width: 0;
+        font: inherit;
+    }
+
+    .tabs.page-tabs {
+        flex: 1 1 15rem;
+        width: auto;
+        margin: 0;
+    }
+
+    > .action-btn {
+        margin-left: auto;
+    }
 }
 
 .inline-role-form {
@@ -375,11 +400,6 @@
         align-items: center;
     }
 
-}
-
-// Edit lessons page styles with tabs
-.edit-lessons-tabs {
-    margin-bottom: 1.5em;
 }
 
 .edit-lessons-page {
@@ -717,6 +737,12 @@
 }
 
 // Course discovery: shared by the course directory and organization courses.
+@media (min-width: 800px) {
+    #page-container.course-directory-page > #content {
+        padding-top: 10px;
+    }
+}
+
 .course-list-layout > .middle-content {
     flex: 1;
     width: 100%;
@@ -727,38 +753,10 @@
 
 .course-list-page {
     min-width: 0;
-    padding: 16px 0;
+    padding-bottom: $space-lg;
 
-    .course-directory-tabs {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-        margin-bottom: 16px;
-
-        a {
-            display: block;
-            padding: 10px 12px;
-            border-radius: 6px;
-            color: $text-secondary;
-            text-decoration: none;
-
-            &:hover, &.active {
-                background: $background_gray;
-                color: $theme_color;
-            }
-
-            &.active {
-                font-weight: 600;
-            }
-        }
-    }
-
-
-
-    .course-results-summary {
-        margin: 20px 0 12px;
-        color: $text-muted;
-        font-size: 0.9em;
+    #course-filter-form {
+        margin-top: 0;
     }
 
     .course-list {
@@ -1473,6 +1471,10 @@
 }
 
 .course-lesson-editor {
+    .wmd-preview iframe {
+        max-width: 100%;
+    }
+
     .sortable-formset {
         max-width: 100%;
         overflow-x: auto;
@@ -1696,38 +1698,18 @@
 
     .select2-container {
         max-width: 100%;
+        @include select2_filter.multiple-selection(40px);
     }
 
     .select2-container .select2-selection--multiple {
-        min-height: 40px;
-        box-sizing: border-box;
         border: 1px solid $border_gray;
         border-radius: 6px;
         background: $surface-primary;
         color: $text-primary;
 
-        .select2-selection__rendered {
-            display: flex;
-            align-items: center;
-            flex-wrap: wrap;
-            min-height: 38px;
-            width: 100%;
-            box-sizing: border-box;
-        }
-
-        .select2-search--inline {
-            display: flex;
-            align-items: center;
-            flex: 1 1 6em;
-            min-width: 0;
-            max-width: 100%;
-        }
-
         .select2-search__field {
-            width: 100% !important;
             height: 30px;
             min-height: 0;
-            margin: 0;
             padding: 0 5px;
             border: 0;
             border-radius: 0;
@@ -1745,10 +1727,7 @@
         }
 
         .select2-selection__choice {
-            max-width: 100%;
             box-sizing: border-box;
-            white-space: normal;
-            overflow-wrap: anywhere;
         }
     }
 

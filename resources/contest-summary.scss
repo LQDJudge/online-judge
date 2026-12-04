@@ -1,10 +1,11 @@
 @use "vars" as *;
+@use "widgets/select2_filter";
 
 .contest-summary-page {
     color: $text-primary;
     min-width: 0;
 
-    .summary-heading, .summary-toolbar, .summary-results-toolbar, .summary-view-actions {
+    .summary-heading, .summary-results-toolbar, .summary-view-actions {
         display: flex;
         align-items: center;
         flex-wrap: wrap;
@@ -26,59 +27,56 @@
 
         strong { color: $text-primary; font-variant-numeric: tabular-nums; }
     }
-    .summary-toolbar {
-        .ranking-search-input {
-            width: min(22em, 100%);
-            min-width: 0;
-            margin: 0;
-            box-sizing: border-box;
-            color: $text-primary;
-            background: $surface-primary;
-            text-align: left;
-            min-height: 42px;
+    .summary-filters-panel #filter-form {
+        .table-top-filter-bar {
+            grid-template-columns: minmax(0, 1fr) repeat(2, auto);
         }
-        .action-btn.small {
-            justify-content: center;
-            min-height: 36px;
-            padding: 0.45rem 0.85rem;
-            border-radius: $radius-md;
-            box-shadow: none;
-            font-size: 0.82rem;
+
+        .table-top-filter-search {
+            grid-column: auto;
+        }
+
+        #table-top-extra-filters {
+            max-width: none;
+        }
+
+        @media (max-width: 600px) {
+            .table-top-filter-bar {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+
+            .table-top-filter-search {
+                grid-column: 1 / -1;
+            }
         }
     }
-    input::placeholder { color: $text-muted; text-align: left; opacity: 1; }
-    .summary-reset {
-        padding: $space-xs $space-compact;
-        font-size: 0.85rem;
-    }
-    .summary-pending { font-size: 0.8em; }
-    .summary-pending { color: $theme_color; }
-    .summary-filter-details {
-        summary {
-            cursor: pointer;
-            width: fit-content;
-            font-size: 0.85em;
-            padding: $space-xs 0;
-            color: $text-secondary;
-        }
-        summary i { margin-right: $space-xs; }
-    }
-    .summary-filter-count {
-        display: inline-block;
-        border-radius: $radius-pill;
-        padding: 0 $space-compact;
-        background: $color-soft-accent-bg;
+
+    .summary-pending {
+        font-size: 0.8em;
         color: $theme_color;
-        font-weight: 600;
+
+        &:not([hidden]) {
+            display: block;
+            margin-top: $space-sm;
+        }
     }
+
+    .summary-filter-footer {
+        margin-top: $space-sm;
+
+        &:not(:has(> :not([hidden]))) {
+            display: none;
+        }
+    }
+
     .summary-filter-grid {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: $space-lg;
-        padding: $space-md 0 $space-sm;
-        max-width: 65em;
     }
     .summary-filter-field {
+        @include select2_filter.multiple-selection;
+
         min-width: 0;
         position: relative;
         font-size: 0.85em;
@@ -98,23 +96,15 @@
         max-width: 100%;
     }
     .summary-filter-field .select2-selection--multiple {
-        display: flex;
-        align-items: center;
-        min-height: $control-min-height;
         border: 1px solid $border_gray;
         border-radius: $radius-md;
         background: $surface-primary;
         color: $text-primary;
+
         .select2-selection__rendered {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            padding: $space-xs $space-sm;
-            gap: $space-xs;
-            box-sizing: border-box;
-            width: 100%;
-            min-height: $control-min-height;
+            padding-inline: $space-sm;
         }
+
         .select2-selection__choice {
             display: flex;
             align-items: baseline;
@@ -135,21 +125,20 @@
             color: $text-secondary;
             font-size: 1.2em;
         }
-        .select2-search--inline {
-            display: flex;
-            align-items: center;
-            float: none;
-            flex: 1 1 8em;
-            margin: 0;
-            max-width: 100%;
-        }
         .select2-search__field {
-            width: 100% !important;
             min-height: 30px;
-            margin: 0;
+            border: 0;
+            background: transparent;
+            box-shadow: none;
             font: inherit;
-            color: $text-primary;
-            line-height: 30px;
+            color: inherit;
+            text-align: left;
+
+            &::placeholder {
+                color: $text-muted;
+                text-align: left;
+                opacity: 1;
+            }
         }
     }
     .select2-container--focus .select2-selection--multiple,
@@ -299,7 +288,6 @@
 
     @media (max-width: 600px) {
         .summary-heading h1 { font-size: 1.2em; }
-        .summary-toolbar .ranking-search-input { flex: 1 1 100%; width: 100%; }
         .summary-filter-grid { grid-template-columns: minmax(0, 1fr); }
         #users-table thead th.summary-rank, #users-table tbody td.summary-rank {
             width: 2.8rem;

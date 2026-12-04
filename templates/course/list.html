@@ -1,6 +1,6 @@
 {% extends "three-column-content.html" %}
 
-{% block page_container_class %}{{ super() }} soft-listing-page{% endblock %}
+{% block page_container_class %}{{ super() }} soft-listing-page course-directory-page{% endblock %}
 {% set middle_right_class = 'course-list-layout' %}
 
 
@@ -13,10 +13,9 @@
 
 {% block middle_content %}
   <div class="course-list-page">
+    {% block course_directory_navigation %}{% endblock %}
+    {% include "messages.html" %}
     {% include "course/search-form.html" %}
-    <div class="course-results-summary" role="status">
-      {% trans count=paginator.count %}{{ count }} course found{% pluralize %}{{ count }} courses found{% endtrans %}
-    </div>
     {% if courses %}
       {% include "course/cards.html" %}
       {% if page_obj and page_obj.paginator.num_pages > 1 %}

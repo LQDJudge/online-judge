@@ -19,7 +19,7 @@ from judge.utils.celery import redirect_to_task_status
 from judge.utils.views import short_circuit_middleware
 
 
-def get_task_status(task_id):
+def get_task_status(task_id, *, include_quiz_import=False):
     result = AsyncResult(task_id)
     info = result.result
     if result.state == "PROGRESS":
@@ -32,6 +32,11 @@ def get_task_status(task_id):
     elif result.state == "SUCCESS":
         # Return result data if it's a dict, otherwise just success code
         if isinstance(info, dict):
+            # Older quiz imports stored their questions without a task marker.
+            if (
+                info.get("quiz_import") or "questions" in info
+            ) and not include_quiz_import:
+                return {"code": "SUCCESS"}
             return {"code": "SUCCESS", **info}
         return {"code": "SUCCESS"}
     elif result.state == "FAILURE":

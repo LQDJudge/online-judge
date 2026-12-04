@@ -27,7 +27,6 @@
   {% endif %}
   <form method="post" class="edit-form-surface organization-edit-form organization-add-members">
     <h2 class="organization-form-title">{{ _('Add members') }}</h2>
-    <p class="help"><a href="{{ url('organization_home', organization.id, organization.slug) }}">{{ organization.name }}</a></p>
     {% csrf_token %}
     {{ form.non_field_errors() }}
     {% for field in form %}

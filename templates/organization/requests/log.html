@@ -1,30 +1,47 @@
 {% extends "organization/home-base.html" %}
+{% from "organization/requests/status.html" import request_status %}
+
+{% block middle_title %}
+  {% include "organization/requests/header.html" %}
+{% endblock %}
 
 {% block middle_content %}
-  {% include "organization/requests/tabs.html" %}
-
-  {% if requests %}
-    <table class="table">
-      <tr>
-        <th>{{ _('User') }}</th>
-        <th>{{ _('Time') }}</th>
-        <th>{{ _('State') }}</th>
-        <th>{{ _('Reason') }}</th>
-      </tr>
-      {% for r in requests %}
-        <tr id="request-{{ r.id }}">
-          <td>{{ link_user(r.user) }}</td>
-          <td>
-            <a href="{{ url('request_organization_detail', object.id, object.slug, r.id) }}">
-              {{- r.time|date(_("N j, Y, g:i a")) -}}
-            </a>
-          </td>
-          <td>{{ r.state }}</td>
-          <td>{{ r.reason|truncatechars(50) }}</td>
-        </tr>
-      {% endfor %}
-    </table>
-  {% else %}
-    <p>{{ _('There are no requests to approve.') }}</p>
-  {% endif %}
+  <div class="organization-requests">
+    {% if requests %}
+      <div class="organization-request-table" tabindex="0" role="region" aria-label="{{ _('Manage join requests') }}">
+        <table class="table striped">
+          <thead>
+            <tr>
+              <th scope="col">{{ _('User') }}</th>
+              <th scope="col">{{ _('Time') }}</th>
+              <th scope="col">{{ _('Status') }}</th>
+              <th scope="col">{{ _('Reason') }}</th>
+              <th scope="col">{{ _('Actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for join_request in requests %}
+              <tr id="request-{{ join_request.id }}">
+                <td>{{ link_user(join_request.user_id) }}</td>
+                <td>
+                  <time class="organization-request-time" datetime="{{ join_request.time|date('c') }}">
+                    {{ join_request.time|date('SHORT_DATE_FORMAT') }}
+                    <small>{{ join_request.time|date('TIME_FORMAT') }}</small>
+                  </time>
+                </td>
+                <td>{{ request_status(join_request.state, request_states) }}</td>
+                <td class="organization-request-reason">{{ join_request.reason|truncatechars(80) }}</td>
+                <td><a class="action-btn small outlined" href="{{ url('request_organization_detail', organization.id, organization.slug, join_request.id) }}">{{ _('View') }}</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if page_obj.has_other_pages() %}
+        {% include "list-pages.html" %}
+      {% endif %}
+    {% else %}
+      <p class="edit-form-surface">{{ _('No results found.') }}</p>
+    {% endif %}
+  </div>
 {% endblock %}

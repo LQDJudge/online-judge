@@ -1,5 +1,23 @@
 {% extends "user/users-table.html" %}
 
+{% block row_extra %}
+  {% if not user.should_hide_public_identity(request.user) %}{{ super() }}{% endif %}
+{% endblock %}
+
+{% block user_link %}
+  {% if user.should_hide_public_identity(request.user) %}
+    {{ user.get_public_username(request.user) }}
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}
+
+{% block before_rows %}
+  {% if not users %}
+    <tr><td colspan="{{ 8 if can_edit else 7 }}">{{ _('No members found') }}</td></tr>
+  {% endif %}
+{% endblock %}
+
 {% block before_point_head %}
   {% if can_edit %}
     <th class="header"></th>

@@ -155,8 +155,11 @@ class SchoolTestCase(SchoolFixtures, TestCase):
             self.client.force_login(user)
             response = self.client.get(reverse("organization_list"), {"tab": "mine"})
             self.assertContains(
-                response, 'class="official-school-badge"', count=badge_count
+                response,
+                'class="organization-type-badge official-school-badge"',
+                count=badge_count,
             )
+            self.assertContains(response, 'class="organization-type-badge"', count=1)
             self.assertContains(response, ordinary.name)
             schools = {
                 org.pk: org.is_official_school
@@ -176,6 +179,18 @@ class SchoolTestCase(SchoolFixtures, TestCase):
         with self.assertNumQueries(1):
             schools = {org.pk: org.is_official_school for org in queryset}
         self.assertEqual(schools, {self.a.pk: True, self.b.pk: True})
+
+    def test_group_tab_links_keep_search_and_order(self):
+        self.client.force_login(self.teacher)
+        response = self.client.get(
+            reverse("organization_list"),
+            {"tab": "mine", "organization": "school", "order": "name", "page": 1},
+        )
+        private_tab = response.context["tab_links"]["private"]
+        self.assertEqual(
+            parse_qs(private_tab.partition("?")[2]),
+            {"tab": ["private"], "organization": ["school"], "order": ["name"]},
+        )
 
     def test_teacher_is_not_student(self):
         self.assertFalse(self.teacher.profile.organizations.exists())
@@ -434,6 +449,12 @@ class SchoolTestCase(SchoolFixtures, TestCase):
         self.assertFalse(self.a.members.exists())
         self.assertTrue(Block.is_blocked(self.student.profile, self.a))
         self.assertEqual(self.client.get(self.a.get_absolute_url()).status_code, 404)
+        blocked_list = self.client.get(reverse("organization_list"), {"tab": "blocked"})
+        self.assertContains(
+            blocked_list,
+            'class="organization-type-badge official-school-badge"',
+            count=1,
+        )
         response = self.client.post(
             reverse("unblock_organization", args=[self.a.pk, self.a.slug])
         )
@@ -1133,12 +1154,14 @@ class SummaryTests(SchoolFixtures, TestCase):
     @patch("judge.views.contests.ContestsSummaryView.paginate_by", 1)
     def test_sorting_before_pagination_and_filter_preserving_links(self):
         url = self.sorting_board()
+        self.client.force_login(self.student)
         response = self.client.get(
             url,
             {
                 "sort": "-contest1",
                 "school": [self.a.pk, self.b.pk],
                 "highlight": self.b.pk,
+                "search": "school",
                 "page": 2,
             },
         )
@@ -1151,6 +1174,19 @@ class SummaryTests(SchoolFixtures, TestCase):
         self.assertEqual(sorting["school"], [str(self.a.pk), str(self.b.pk)])
         self.assertEqual(sorting["highlight"], [str(self.b.pk)])
         self.assertIn("sort=-contest1", response.context["page_prefix"])
+        school_href = response.context["summary_school_href"] + str(self.a.pk)
+        self.assertEqual(
+            parse_qs(school_href[1:]),
+            {
+                "sort": ["-contest1"],
+                "highlight": [str(self.b.pk)],
+                "search": ["school"],
+                "school": [str(self.a.pk)],
+            },
+        )
+        self.assertContains(
+            response, 'href="' + school_href.replace("&", "&amp;") + '"'
+        )
         self.assertEqual(
             response.context["summary_sort_headers"]["contest1"]["direction"],
             "descending",
@@ -1241,7 +1277,8 @@ class SummaryTests(SchoolFixtures, TestCase):
         ]
         self.summary.save()
         response = self.client.get(reverse("contests_summary", args=[self.summary.key]))
-        self.assertContains(response, 'class="summary-filter-details"')
+        self.assertContains(response, 'aria-controls="table-top-extra-filters"')
+        self.assertContains(response, 'id="table-top-extra-filters"')
         self.assertNotContains(response, 'class="summary-filter-details" open')
         self.assertNotContains(response, "Follow your school.")
         self.assertNotContains(response, "About this ranking")

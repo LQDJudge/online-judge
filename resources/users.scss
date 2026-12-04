@@ -49,6 +49,23 @@ th.header.rank {
     height: 2.3em;
 }
 
+.leaderboard-top-controls {
+    display: flow-root;
+    margin: $space-micro 0 $space-snug;
+}
+
+.leaderboard-rating-sort {
+    margin-left: 0.5em;
+
+    circle {
+        stroke: $text-on-primary;
+    }
+
+    path {
+        fill: $text-on-primary;
+    }
+}
+
 .user-search-image {
     vertical-align: middle;
     width: 24px;
@@ -374,6 +391,67 @@ a.edit-profile {
     flex: 1 1;
     overflow: hidden;
     word-wrap: break-word;
+}
+
+.user-bookmarks {
+    .bookmark-list {
+        display: grid;
+        gap: $space-xs;
+        margin: 0 0 $space-md;
+        padding: 0;
+        list-style: none;
+
+        > li {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: $space-sm $space-md;
+            padding: $space-sm $space-md;
+            border: 1px solid $border-light;
+            border-radius: $radius-lg;
+            background: $surface-primary;
+        }
+
+        .bookmark-item {
+            flex: 1 1 10rem;
+            min-width: 0;
+            overflow-wrap: anywhere;
+
+            a {
+                font-weight: 600;
+            }
+
+            time {
+                display: block;
+                color: $text-secondary;
+                font-size: 0.85em;
+            }
+        }
+
+        form, .action-btn {
+            margin: 0;
+        }
+    }
+}
+
+.recent-rated-contests {
+    margin-top: $space-lg;
+
+    h5 {
+        margin: 0 0 $space-sm;
+        font-size: 1em;
+    }
+
+    th:first-child, td:first-child {
+        text-align: left;
+        overflow-wrap: anywhere;
+    }
+
+    small {
+        display: block;
+        color: $text-secondary;
+    }
 }
 
 // Base user-img styles for img elements

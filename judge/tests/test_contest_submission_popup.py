@@ -6,16 +6,20 @@ participant viewing another participant's popup must NOT get a link they can't o
 a superuser must.
 """
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
+
+from bs4 import BeautifulSoup
 
 from judge.models import (
     Contest,
     ContestParticipation,
     ContestProblem,
     ContestSubmission,
+    Friend,
     Language,
     Problem,
     ProblemGroup,
@@ -139,3 +143,153 @@ class ContestSubmissionPopupTest(TestCase):
         self.assertNotContains(resp, "AC")
         self.assertNotContains(resp, "100 / 100")
         self.assertNotContains(resp, "Results are hidden")
+
+    def test_popup_shows_submissions_from_the_selected_attempt(self):
+        virtual = ContestParticipation.objects.create(
+            contest=self.contest, user=self.owner, virtual=1
+        )
+        submission = Submission.objects.create(
+            user=self.owner,
+            problem=self.problem,
+            language=self.lang,
+            contest_object=self.contest,
+            status="D",
+            result="WA",
+        )
+        ContestSubmission.objects.create(
+            submission=submission, problem=self.cp, participation=virtual, points=0
+        )
+        self.client.force_login(self.owner.user)
+        virtual_url = reverse(
+            "contest_user_submissions_ajax",
+            args=[self.contest.key, virtual.id, self.problem.code],
+        )
+        for url, expected in ((self._url(), self.sub), (virtual_url, submission)):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(list(response.context_data["submissions"]), [expected])
+
+    def test_popup_rejects_a_participation_from_another_contest(self):
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+        other_contest = Contest.objects.create(
+            key="otherpopupcontest",
+            name="Other popup contest",
+            start_time=self.contest.start_time,
+            end_time=self.contest.end_time,
+            is_visible=True,
+        )
+        other_participation = ContestParticipation.objects.create(
+            contest=other_contest, user=self.owner
+        )
+        self.client.force_login(self.owner.user)
+        url = reverse(
+            "contest_user_submissions_ajax",
+            args=[self.contest.key, other_participation.id, self.problem.code],
+        )
+        self.assertContains(
+            self.client.get(url), "You don't have permission to access."
+        )
+
+    def test_contest_filter_form_submits_all_selected_filters(self):
+        self.client.force_login(self.other.user)
+        url = reverse("contest_submissions", args=[self.contest.key])
+        filters = {
+            "user_filter": "all",
+            "problem": self.problem.code,
+            "status": "AC",
+            "language": self.lang.key,
+        }
+        response = self.client.get(url, filters)
+        page = BeautifulSoup(response.content, "html.parser")
+        form = page.select_one("#filter-form")
+        self.assertEqual(form["action"], url)
+        selected = {
+            option.parent["name"]: option["value"]
+            for option in form.select("select option[selected]")
+        }
+        self.assertEqual(selected, filters)
+        self.assertEqual(
+            list(self.client.get(url, selected).context_data["submissions"]), [self.sub]
+        )
+        stats = self.client.get(url, {**selected, "results": 1}).json()["results_json"]
+        self.assertEqual(stats["total"], 1)
+
+    def test_contest_problem_filter_explains_empty_results(self):
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+        self.client.force_login(self.other.user)
+        url = reverse("contest_submissions", args=[self.contest.key])
+        self.assertContains(
+            self.client.get(url, {"problem": self.problem.code}),
+            "No submissions match these filters.",
+        )
+        self.assertContains(self.client.get(url), "No submissions yet.")
+
+    def test_contest_friend_filter_limits_rows_and_statistics(self):
+        Friend.make_follow(self.other, self.owner)
+        unfollowed = Submission.objects.create(
+            user=self.admin,
+            problem=self.problem,
+            contest_object=self.contest,
+            language=self.lang,
+            status="D",
+            result="AC",
+        )
+        self.client.force_login(self.other.user)
+        url = reverse("contest_submissions", args=[self.contest.key])
+        query = {"user_filter": "friends", "problem": self.problem.code, "status": "AC"}
+        response = self.client.get(url, query)
+        page = BeautifulSoup(response.content, "html.parser")
+        self.assertEqual(
+            page.select_one("#user-filter option[selected]")["value"], "friends"
+        )
+        self.assertEqual(list(response.context_data["submissions"]), [self.sub])
+        self.assertEqual(
+            set(
+                self.client.get(url, {"user_filter": "all"}).context_data["submissions"]
+            ),
+            {self.sub, unfollowed},
+        )
+        stats = self.client.get(url, {**query, "results": 1}).json()["results_json"]
+        self.assertEqual(stats["total"], 1)
+
+        self.contest.freeze_after = timezone.timedelta(minutes=30)
+        self.contest.save(update_fields=["freeze_after"])
+        self.assertFalse(self.client.get(url, query).context_data["submissions"])
+        stats = self.client.get(url, {**query, "results": 1}).json()["results_json"]
+        self.assertEqual(stats["total"], 0)
+
+    def test_contest_friend_filter_respects_hidden_scoreboard(self):
+        Friend.make_follow(self.other, self.owner)
+        self.contest.end_time = timezone.now() + timezone.timedelta(hours=1)
+        self.contest.scoreboard_visibility = Contest.SCOREBOARD_AFTER_CONTEST
+        self.contest.save(update_fields=["end_time", "scoreboard_visibility"])
+        self.client.force_login(self.other.user)
+        url = reverse("contest_submissions", args=[self.contest.key])
+        response = self.client.get(url, {"user_filter": "friends"})
+        page = BeautifulSoup(response.content, "html.parser")
+        self.assertIsNone(page.select_one('#user-filter option[value="friends"]'))
+        self.assertEqual(
+            page.select_one("#user-filter option[selected]")["value"], "me"
+        )
+        self.assertFalse(response.context_data["submissions"])
+        stats = self.client.get(url, {"user_filter": "friends", "results": 1})
+        self.assertEqual(stats.json()["results_json"]["total"], 0)
+
+    def test_contest_participant_drilldown_displays_the_selected_user(self):
+        url = reverse(
+            "contest_user_submissions",
+            args=[self.contest.key, self.owner.username, self.problem.code],
+        )
+        self.client.force_login(self.other.user)
+        response = self.client.get(url, {"status": "AC", "language": self.lang.key})
+        form = BeautifulSoup(response.content, "html.parser").select_one("#filter-form")
+        self.assertEqual(form["action"], url)
+        self.assertEqual(
+            form.select_one("#user-filter option[selected]").get_text(strip=True),
+            self.owner.username,
+        )
+        self.assertEqual(list(response.context_data["submissions"]), [self.sub])
+
+        self.client.force_login(self.owner.user)
+        own = BeautifulSoup(self.client.get(url).content, "html.parser")
+        self.assertEqual(own.select_one("#user-filter option[selected]")["value"], "me")

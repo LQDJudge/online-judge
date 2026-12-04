@@ -13,7 +13,7 @@
     });
 
     function confirmDeleteQuestion() {
-      {% if used_in_quizzes %}
+      {% if is_used %}
         alert('{{ _("Cannot delete: This question is used in one or more quizzes. Remove it from those quizzes first.") }}');
         return;
       {% endif %}
@@ -31,6 +31,7 @@
 {% block middle_content %}
   <div class="question-detail-page">
     <h2 class="content-title">{{ question.title }}</h2>
+    {% include "messages.html" %}
 
     <div class="question-meta">
       <span class="id-tag">

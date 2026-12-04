@@ -4,6 +4,7 @@
   <table id="contest-quizzes" class="table striped modern">
     <thead>
       <tr>
+        <th class="problem-order" aria-label="{{ _('Order') }}"></th>
         <th class="quiz-name">{{ _('Quiz') }}</th>
         <th class="quiz-points">{{ _('Points') }}</th>
         <th class="quiz-questions">{{ _('Questions') }}</th>
@@ -16,6 +17,7 @@
         {% set qdata = _quiz_user_data.get(contest_quiz.quiz.id, {}) if _quiz_user_data else {} %}
         {% set is_hidden = contest_quiz.id in _result_hidden_ids %}
         <tr>
+          <td class="problem-order">{{ contest.get_label_for_problem(contest_item_indices[contest_quiz.id]) }}</td>
           <td class="quiz-name">
             <a href="{{ url('quiz_detail', contest_quiz.quiz.code) }}">{{ contest_quiz.quiz.title }}</a>
           </td>

@@ -72,6 +72,12 @@
         var $search = $('#search');
         var $category = $('#category');
 
+        $('#problem-list-filter-toggle').on('click', function () {
+          var panel = document.getElementById('problem-list-filter-fields');
+          panel.hidden = !panel.hidden;
+          $(this).attr('aria-expanded', panel.hidden ? 'false' : 'true');
+        });
+
         $('#problem-filter-toggle').on('click', function () {
           var $layout = $('.problem-layout');
           var isOpen = !$layout.hasClass('filters-open');
@@ -86,7 +92,7 @@
 
         $form.on('submit', function () {
           prep_form();
-          clear_point_interval();
+          if (!$form.is('.problem-list-filter-form, .problem-feed-filter-form')) clear_point_interval();
         });
 
         $category.select2().css({'visibility': 'visible'});
@@ -108,10 +114,17 @@
           }
         });
 
+        {% include "widgets/select2-filter-labels.js" %}
+
         $('#random').click(function (e) {
           var action = $form.attr('action');
-          $form.attr('action', '{{ url('problem_random') }}').attr('target', '_blank').submit();
+          var randomUrl = this.dataset.randomUrl || '{{ url('problem_random') }}';
+          var searchDisabled = $search.prop('disabled');
+          var categoryDisabled = $category.prop('disabled');
+          $form.attr('action', randomUrl).attr('target', '_blank').submit();
           $form.attr('action', action).attr('target', '');
+          $search.prop('disabled', searchDisabled);
+          $category.prop('disabled', categoryDisabled);
           e.preventDefault();
         });
 

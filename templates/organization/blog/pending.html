@@ -1,42 +1,41 @@
 {% extends "organization/home-base.html" %}
 {% set content_class = 'organization-pending-page' %}
 
-{% block middle_title %}{% endblock %}
-
 {% block org_js %}
   {% include "organization/blog/pending-js.html" %}
+{% endblock %}
+
+{% block middle_title %}
+  <div class="page-heading organization-review-header">
+    <h2>{{ _('Pending blogs') }}</h2>
+    <nav class="tabs tabs-no-flex page-tabs" aria-label="{{ _('Pending blogs') }}">
+      <ul>
+        <li class="{{ 'active' if current_tab == 'pending' }}">
+          <a href="?tab=pending"{% if current_tab == 'pending' %} aria-current="page"{% endif %}>
+            {{ _('Pending') }}
+            {% if pending_blog_count > 0 %}
+              <span class="badge">{{ pending_blog_count }}</span>
+            {% endif %}
+          </a>
+        </li>
+        <li class="{{ 'active' if current_tab == 'rejected' }}">
+          <a href="?tab=rejected"{% if current_tab == 'rejected' %} aria-current="page"{% endif %}>
+            {{ _('Rejected') }}
+            {% if rejected_blog_count > 0 %}
+              <span class="badge">{{ rejected_blog_count }}</span>
+            {% endif %}
+          </a>
+        </li>
+      </ul>
+    </nav>
+  </div>
 {% endblock %}
 
 {% block middle_content %}
   {% include "messages.html" %}
 
-  <div class="pending-review-header">
-    <h2>{{ content_title if content_title else title }}</h2>
-    <div class="tabs" id="pending-blog-tabs">
-      <ul>
-        <li class="{{'active' if current_tab == 'pending'}}">
-          <a href="?tab=pending">
-            <i class="fa fa-clock"></i> {{ _('Pending') }}
-            {% if pending_count > 0 %}
-              <span class="badge">{{ pending_count }}</span>
-            {% endif %}
-          </a>
-        </li>
-        <li class="{{'active' if current_tab == 'rejected'}}">
-          <a href="?tab=rejected">
-            <i class="fa fa-times-circle"></i> {{ _('Rejected') }}
-            {% if rejected_count > 0 %}
-              <span class="badge">{{ rejected_count }}</span>
-            {% endif %}
-          </a>
-        </li>
-      </ul>
-    </div>
-  </div>
-
   {% if not blogs %}
-    <div class="pending-review-empty gray">
-      <i class="fa {% if current_tab == 'rejected' %}fa-check-circle{% else %}fa-inbox{% endif %}" style="font-size: 3em;"></i>
+    <div class="edit-form-surface pending-review-empty">
       <p>{% if current_tab == 'rejected' %}{{ _('No rejected posts.') }}{% else %}{{ _('No pending posts.') }}{% endif %}</p>
     </div>
   {% endif %}

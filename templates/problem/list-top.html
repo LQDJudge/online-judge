@@ -1,0 +1,43 @@
+{% extends "problem/list.html" %}
+
+{% block page_container_class %}{{ super() }}{% if not show_contest_mode %} problem-list-page{% endif %}{% endblock %}
+
+{% block media %}
+  {{ super() }}
+  <noscript>
+    <style>
+      .problem-list-page #problem-list-filter-fields[hidden] { display: block; }
+      .problem-list-page #problem-list-filter-toggle { display: none; }
+    </style>
+  </noscript>
+{% endblock %}
+
+{% block problem_filters %}
+  {% if not show_contest_mode %}
+    {% include "problem/list-search-form.html" %}
+    {% if last_attempted_problems %}
+      <details class="problem-list-recent">
+        <summary>{{ _('Last unsolved') }}</summary>
+        {% include "problem/recent-attempt.html" %}
+      </details>
+    {% endif %}
+  {% endif %}
+{% endblock %}
+
+{% block right_sidebar %}
+  {% if show_contest_mode %}{{ super() }}{% endif %}
+{% endblock %}
+
+{% block problem_columns %}
+  <colgroup class="problem-columns{% if not show_types %} without-types{% endif %}">
+    {% if request.user.is_authenticated %}<col class="column-status">{% endif %}
+    <col class="column-name">
+    <col class="column-code">
+    <col class="column-category">
+    {% if show_types %}<col class="column-types">{% endif %}
+    <col class="column-points">
+    <col class="column-rate">
+    <col class="column-users">
+    {% if show_editorial %}<col class="column-editorial">{% endif %}
+  </colgroup>
+{% endblock %}

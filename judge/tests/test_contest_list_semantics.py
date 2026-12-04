@@ -111,6 +111,28 @@ class ContestListSemanticsTest(TestCase):
     def setUp(self):
         self.client.force_login(self.profile.user)
 
+    def test_calendar_displays_the_month_and_only_visible_official_contests(self):
+        self.client.logout()
+        start = timezone.localtime(self.official_live_contest.start_time)
+        url = reverse("contest_calendar", args=[start.year, start.month])
+        contest_url = reverse("contest_view", args=[self.official_live_contest.key])
+
+        response = self.client.get(url)
+        self.assertContains(
+            response,
+            f'<h1 id="contest-calendar-title">{response.context_data["title"]}</h1>',
+            html=True,
+        )
+        self.assertContains(response, f'href="{contest_url}"')
+        self.assertContains(response, 'scope="col" aria-label="Sunday">Sun</th>')
+        self.assertContains(response, f'datetime="{start.date().isoformat()}"')
+
+        Contest.objects.filter(pk=self.official_live_contest.pk).update(
+            is_visible=False
+        )
+        response = self.client.get(url)
+        self.assertNotContains(response, f'href="{contest_url}"')
+
     def test_active_is_personal_subset_of_complete_ongoing_list(self):
         response = self.client.get(reverse("contest_list"))
         self.assertEqual(response.status_code, 200)
@@ -221,6 +243,21 @@ class ContestListSemanticsTest(TestCase):
         past_card = contest_card(self.regular_past_contest)
         self.assertIn('value="Virtual join"', past_card)
 
+    @override_settings(USE_ML=False)
+    def test_filtered_recommendations_link_to_the_same_search_in_all_contests(self):
+        response = self.client.get(
+            reverse("recommended_contest_list"),
+            {"contest": "missing&title", "show_only_rated_contests": "1"},
+        )
+        self.assertContains(response, "No recommendations match your filters.")
+        self.assertContains(response, "Search all contests")
+        self.assertContains(
+            response,
+            'href="/contests/?contest=missing%26title&amp;show_only_rated_contests=1"',
+        )
+        self.assertNotContains(response, 'class="contest-filter-toggle"')
+        self.assertContains(response, "Rated only")
+
     def test_explicit_filter_submission_can_clear_session_checkbox(self):
         session = self.client.session
         session["show_only_rated_contests"] = True
@@ -232,18 +269,107 @@ class ContestListSemanticsTest(TestCase):
         )
         self.assertFalse(self.client.session["show_only_rated_contests"])
 
+    def test_selected_group_takes_precedence_over_hide_groups(self):
+        organization = Organization.objects.create(
+            name="Filter Group",
+            slug="filter-group",
+            short_name="FG",
+            registrant=self.profile,
+        )
+        organization.members.add(self.profile)
+        self.regular_past_contest.organizations.add(organization)
+
+        response = self.client.get(
+            reverse("contest_list"),
+            {
+                "tab": "past",
+                "filters": "1",
+                "orgs": organization.id,
+                "hide_organization_contests": "1",
+            },
+        )
+        self.assertEqual(
+            list(response.context_data["contests"]), [self.regular_past_contest]
+        )
+        self.assertFalse(response.context_data["hide_organization_contests"])
+        self.assertFalse(self.client.session["hide_organization_contests"])
+
+    @override_settings(ENABLE_FTS=False)
+    def test_filters_keep_the_selected_tab_when_only_another_tab_has_matches(self):
+        url = reverse("contest_list")
+        response = self.client.get(
+            url, {"tab": "current", "contest": self.upcoming_contest.key}
+        )
+        self.assertEqual(response.context_data["current_tab"], "current")
+        self.assertEqual(response.context_data["current_count"], 0)
+        self.assertEqual(response.context_data["future_count"], 1)
+        self.assertContains(response, "No contests match your filters.")
+        search = self.upcoming_contest.key
+        self.assertContains(
+            response,
+            f'id="current-url" href="{url}?tab=current&amp;contest={search}" aria-current="page"',
+        )
+        self.assertContains(
+            response, f'id="future-url" href="{url}?tab=future&amp;contest={search}"'
+        )
+        self.assertContains(response, 'name="tab" value="current"')
+        self.assertContains(
+            response, '<option value="" selected>Start time (desc.)</option>', html=True
+        )
+
+        # An initial search can pick a matching tab because there is no selection.
+        initial_search = self.client.get(url, {"contest": self.upcoming_contest.key})
+        self.assertEqual(initial_search.context_data["current_tab"], "future")
+
+    def test_upcoming_uses_its_actual_sort_label_and_preserves_explicit_sort(self):
+        url = reverse("contest_list")
+        response = self.client.get(url, {"tab": "future"})
+        self.assertContains(
+            response, '<option value="" selected>Start time (asc.)</option>', html=True
+        )
+        self.assertNotContains(response, '<option value="start_time">')
+        response = self.client.get(url, {"tab": "future", "order": "-start_time"})
+        self.assertContains(
+            response,
+            '<option value="-start_time" selected>Start time (desc.)</option>',
+            html=True,
+        )
+        response = self.client.get(url, {"tab": "future", "order": "start_time"})
+        self.assertContains(
+            response,
+            '<option value="start_time" selected>Start time (asc.)</option>',
+            html=True,
+        )
+
     def test_official_landing_skips_contest_page_and_filter_loads_results(self):
         response = self.client.get(reverse("official_contest_list"))
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.context_data["show_collection_browser"])
         self.assertEqual(list(response.context_data["contests"]), [])
         self.assertContains(response, "Test series")
+        self.assertNotContains(response, 'id="order"')
+        self.assertNotContains(
+            self.client.get(reverse("official_contest_list"), {"order": "name"}),
+            'id="order"',
+        )
 
         response = self.client.get(
             reverse("official_contest_list"),
             {"category": self.category.id},
         )
         self.assertFalse(response.context_data["show_collection_browser"])
+        self.assertContains(
+            response, '<option value="" selected>Start time (desc.)</option>', html=True
+        )
+        sorted_response = self.client.get(
+            reverse("official_contest_list"),
+            {"category": self.category.id, "order": "-start_time"},
+        )
+        self.assertContains(
+            sorted_response,
+            '<option value="-start_time" selected>Start time (desc.)</option>',
+            html=True,
+        )
         contest_ids = {contest.id for contest in response.context_data["contests"]}
         self.assertSetEqual(
             contest_ids,

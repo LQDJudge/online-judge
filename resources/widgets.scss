@@ -567,6 +567,7 @@ a.close {
     background: $surface-primary;
     color: $text-primary;
     border: 1px solid $border-light;
+    border-radius: $radius-lg;
 
     @media (max-width: 799px) {
         padding: $space-md;

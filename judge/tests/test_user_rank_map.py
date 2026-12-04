@@ -1,9 +1,13 @@
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 
-from judge.models import Language, Profile
+from judge.models import Friend, Language, Profile
 from judge.utils.profile_ranks import build_profile_rank_map
+from judge.views.user import UserList
 
 
 class BuildProfileRankMapTest(TestCase):
@@ -76,6 +80,60 @@ class BuildProfileRankMapTest(TestCase):
                 tied_b.id: 2,
                 fourth.id: 4,
             },
+        )
+
+    def test_find_user_uses_friends_scope_and_sorted_row_position(self):
+        viewer = self.make_profile("find_viewer", rating=None)
+        first = self.make_profile("find_first", rating=1500)
+        target = self.make_profile("find_target", rating=1500)
+        self.make_profile("find_unfollowed", rating=2000)
+        unlisted = self.make_profile("find_unlisted", rating=2000, is_unlisted=True)
+        for profile in (first, target, unlisted):
+            Friend.make_follow(viewer, profile)
+        self.client.force_login(viewer.user)
+
+        search = self.client.get(
+            reverse("leaderboard_user_search"), {"friend": "true", "term": "find_"}
+        )
+        self.assertEqual(
+            {row["text"] for row in search.json()["results"]},
+            {"find_viewer", "find_first", "find_target"},
+        )
+
+        with patch.object(UserList, "paginate_by", 2):
+            for order, page, rank in (("rating", "2", 2), ("-rating", "1", 1)):
+                with self.subTest(order=order):
+                    response = self.client.get(
+                        reverse("user_ranking_redirect"),
+                        {"order": order, "friend": "true", "handle": target.username},
+                        follow=True,
+                    )
+                    self.assertEqual(response.status_code, 200)
+                    query = parse_qs(urlsplit(response.redirect_chain[0][0]).query)
+                    self.assertEqual(query["friend"], ["true"])
+                    self.assertEqual(query["order"], [order])
+                    self.assertEqual(query["page"], [page])
+                    self.assertIn(
+                        (rank, target.pk),
+                        [(r, profile.pk) for r, profile in response.context["users"]],
+                    )
+                    sort_link = response.context["sort_links"]["rating"]
+                    sort_query = parse_qs(urlsplit(sort_link).query)
+                    self.assertEqual(sort_query["friend"], ["true"])
+                    self.assertNotIn("page", sort_query)
+
+        response = self.client.get(
+            reverse("user_ranking_redirect"),
+            {"friend": "true", "handle": "find_unfollowed"},
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_friends_redirects_anonymous_visitors_back_after_login(self):
+        response = self.client.get(reverse("user_list"), {"friend": "true"})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            parse_qs(urlsplit(response["Location"]).query)["next"],
+            [reverse("user_list") + "?friend=true"],
         )
 
     def test_ascending_rank_matches_null_first_ordering(self):

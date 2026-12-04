@@ -1,56 +1,85 @@
 {% extends "two-column-content.html" %}
 {% set page_type = 'calendar' %}
+{% set middle_right_class = 'contest-calendar-layout' %}
+
+{% macro event_link(contest, event_time, icon, label) %}
+  <li>
+    <a class="contest-calendar-event" href="{{ url('contest_view', contest.key) }}">
+      <span class="contest-calendar-event-time">
+        <i class="fa {{ icon }}" aria-hidden="true"></i>
+        <span class="sr-only">{{ label }}</span>
+        <time datetime="{{ event_time|date('c') }}" title="{{ event_time|date('Y-m-d H:i') }}">{{ event_time|date('H:i') }}</time>
+      </span>
+      <span>{{ contest.name }}</span>
+    </a>
+  </li>
+{% endmacro %}
 
 {% block left_sidebar %}
   {% include "contest/contest-list-tabs.html" %}
 {% endblock %}
 
 {% block middle_content %}
-  <center style="font-size: 1.6em; margin-top: 0.3em;">
-    {% if prev_month %}
-      <a href="{{ url('contest_calendar', prev_month.year, prev_month.month) }}">&laquo; {{ _('Prev') }}</a>
+  <section class="edit-form-surface contest-calendar-panel" aria-labelledby="contest-calendar-title">
+    <div class="contest-calendar-toolbar">
+      <div>
+        {% if prev_month %}
+          <a class="action-btn outlined small" href="{{ url('contest_calendar', prev_month.year, prev_month.month) }}">&laquo; {{ _('Prev') }}</a>
+        {% endif %}
+      </div>
+      <div class="contest-calendar-month">
+        <h1 id="contest-calendar-title">{{ title }}</h1>
+        {% if not (curr_month.year == now.year and curr_month.month == now.month) %}
+          <a href="{{ url('contest_calendar', now.year, now.month) }}">{{ _('Today') }}</a>
+        {% endif %}
+      </div>
+      <div>
+        {% if next_month %}
+          <a class="action-btn outlined small" href="{{ url('contest_calendar', next_month.year, next_month.month) }}">{{ _('Next') }} &raquo;</a>
+        {% endif %}
+      </div>
+    </div>
+    {% if not month_has_events %}
+      <p class="contest-calendar-empty">{{ _('No contests found') }}</p>
     {% endif %}
-    {% if not (curr_month.year == now.year and curr_month.month == now.month) %}
-      <a href="{{ url('contest_calendar', now.year, now.month) }}"> {{ _('Today') }}</a>
-    {% endif %}
-    {% if next_month %}
-      <a href="{{ url('contest_calendar', next_month.year, next_month.month) }}">{{ _('Next') }} &raquo;</a>
-    {% endif %}
-  </center>
-  <table id="contest-calendar">
-    <tr>
-      <th>{{ _('Sunday') }}</th>
-      <th>{{ _('Monday') }}</th>
-      <th>{{ _('Tuesday') }}</th>
-      <th>{{ _('Wednesday') }}</th>
-      <th>{{ _('Thursday') }}</th>
-      <th>{{ _('Friday') }}</th>
-      <th>{{ _('Saturday') }}</th>
-    </tr>
-    {% for week in calendar %}
-      <tr>{% for day in week %}
-        <td class="{{ day.weekday }}{% if day.is_today %} today{% endif %}{% if day.is_pad %} noday{% endif %}">
-          <span class="num">{{ day.date.day }}</span>
-          <ul class="fa-ul">
-            {% for contest in day.starts %}
-              <li class="start"><i class="fa fa-li fa-lg fa-step-forward"></i>
-                <a href="{{ url('contest_view', contest.key) }}">{{ contest.name }}</a>
-              </li>
-            {% endfor %}
-            {% for contest in day.oneday %}
-              <li class="oneday">
-                <i class="fa fa-li fa-lg fa-play"></i>
-                <a href="{{ url('contest_view', contest.key) }}">{{ contest.name }}</a>
-              </li>
-            {% endfor %}
-            {% for contest in day.ends %}
-              <li class="end"><i class="fa fa-li fa-lg fa-step-backward"></i>
-                <a href="{{ url('contest_view', contest.key) }}">{{ contest.name }}</a>
-              </li>
-            {% endfor %}
-          </ul>
-        </td>
-      {% endfor %}</tr>
-    {% endfor %}
-  </table>
+    <div class="contest-calendar-grid" tabindex="0" role="region" aria-labelledby="contest-calendar-title">
+      <table id="contest-calendar">
+        <thead>
+          <tr>
+            <th scope="col" aria-label="{{ _('Sunday') }}">{{ _('Sun') }}</th>
+            <th scope="col" aria-label="{{ _('Monday') }}">{{ _('Mon') }}</th>
+            <th scope="col" aria-label="{{ _('Tuesday') }}">{{ _('Tues') }}</th>
+            <th scope="col" aria-label="{{ _('Wednesday') }}">{{ _('Wed') }}</th>
+            <th scope="col" aria-label="{{ _('Thursday') }}">{{ _('Thurs') }}</th>
+            <th scope="col" aria-label="{{ _('Friday') }}">{{ _('Fri') }}</th>
+            <th scope="col" aria-label="{{ _('Saturday') }}">{{ _('Sat') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for week in calendar %}
+            <tr>
+              {% for day in week %}
+                <td class="{{ day.weekday }}{% if day.is_today %} today{% endif %}{% if day.is_pad %} noday{% endif %}">
+                  <time class="contest-calendar-day" datetime="{{ day.date.isoformat() }}"{% if day.is_today %} aria-current="date"{% endif %}>{{ day.date.day }}</time>
+                  {% if day.starts or day.oneday or day.ends %}
+                    <ul class="contest-calendar-events">
+                      {% for contest in day.starts %}
+                        {{ event_link(contest, contest.start_time, 'fa-step-forward', _('Start')) }}
+                      {% endfor %}
+                      {% for contest in day.oneday %}
+                        {{ event_link(contest, contest.start_time, 'fa-play', _('Start')) }}
+                      {% endfor %}
+                      {% for contest in day.ends %}
+                        {{ event_link(contest, contest.end_time, 'fa-step-backward', _('End')) }}
+                      {% endfor %}
+                    </ul>
+                  {% endif %}
+                </td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
 {% endblock %}

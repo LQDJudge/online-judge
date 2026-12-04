@@ -3,6 +3,12 @@
 {% block title_ruler %}{% endblock %}
 {% block js_media %}
   <script src="{{ static('contest-summary.js') }}" defer></script>
+  <script>
+    $(function () {
+      {% include "widgets/table-top-filter-toggle.js" %}
+      {% include "widgets/select2-filter-labels.js" %}
+    });
+  </script>
 {% endblock %}
 {% block body %}
   {% macro sort_link(field) %}
@@ -13,7 +19,7 @@
     {% if school_id %}
       {% set school = school_by_id[school_id] %}
       {% set logo = school.get_organization_image_url() %}
-      <a class="summary-school-label" href="?school={{ school_id }}" title="{{ school.name }}" aria-label="{{ school.name }}">
+      <a class="summary-school-label" href="{{ summary_school_href }}{{ school_id }}" title="{{ school.name }}" aria-label="{{ school.name }}">
         {% if logo %}<img class="summary-school-logo" src="{{ logo }}" alt="" loading="lazy" width="44" height="44">{% endif %}
         <i class="fa fa-school summary-school-fallback" aria-hidden="true"></i>
       </a>
@@ -28,47 +34,67 @@
         {% if not summary_needs_refresh %}<span><strong>{{ contests|length }}</strong> {{ _("Contests") }}</span>{% endif %}
       </div>
     </div>
-    <form method="get" class="summary-filters ranking-filters-container">
-      <input type="hidden" name="sort" value="{{ summary_sort }}">
-      <div class="summary-toolbar">
-        <input id="summary-search" class="ranking-search-input" type="search" name="search" value="{{ summary_search }}"
-               placeholder="{{ _('Username or full name') }}" aria-label="{{ _('Search contestants') }}" maxlength="100">
-        <button type="submit" class="action-btn small">{{ _("Apply") }}</button>
-        <a class="summary-reset" href="?">{{ _("Reset") }}</a>
-        {% if my_school %}<a class="summary-shortcut" href="?school={{ my_school.pk }}"><i class="fa fa-school" aria-hidden="true"></i> {{ _("My school") }}</a>{% endif %}
-        <span id="summary-pending" class="summary-pending" role="status" hidden>{{ _("Changes not applied") }}</span>
-      </div>
-      <details class="summary-filter-details">
-        <summary><i class="fa fa-filter" aria-hidden="true"></i> {{ _("Filters") }}{% if selected_schools or highlight_schools %} <span class="summary-filter-count">{{ selected_schools|length + highlight_schools|length }}</span>{% endif %}</summary>
-        <div class="summary-filter-grid">
-          <div class="summary-filter-field">
-            <label for="summary-school">{{ _("Show only schools") }}</label>
-            <select id="summary-school" name="school" multiple
-                    data-placeholder="{{ _('All schools') }}" data-label="{{ _('Show only schools') }}"
-                    data-no-results="{{ _('No matching schools') }}">
-              <option value="none" {{ 'selected' if 'none' in selected_schools }}>{{ _("No verified school") }}</option>
-              {% for school in school_options %}
-                <option value="{{ school.id }}" {{ 'selected' if school.id|string in selected_schools }}>{{ school.name }}</option>
-              {% endfor %}
-            </select>
+    <section class="sidebox table-top-filters summary-filters-panel" aria-label="{{ _('Filters') }}">
+      <div class="sidebox-content">
+        <form id="filter-form" method="get" class="summary-filters" role="search">
+          <input type="hidden" name="sort" value="{{ summary_sort }}">
+          <div class="table-top-filter-bar">
+            <label for="summary-search" class="table-top-filter-search">
+              <span class="sr-only">{{ _('Search contestants') }}</span>
+              <i class="fa fa-search" aria-hidden="true"></i>
+              <input id="summary-search" type="search" name="search" value="{{ summary_search }}"
+                     placeholder="{{ _('Username or full name') }}" maxlength="100">
+            </label>
+            <button id="table-top-filter-toggle" type="button" class="action-btn outlined"
+                    aria-expanded="false" aria-controls="table-top-extra-filters" hidden>
+              <i class="fa fa-filter" aria-hidden="true"></i>{{ _('Filters') }}
+              {% if selected_schools or highlight_schools %}
+                <span class="table-top-filter-count">{{ selected_schools|length + highlight_schools|length }}</span>
+              {% endif %}
+            </button>
+            <button type="submit" class="action-btn">{{ _('Apply') }}</button>
           </div>
-          <div class="summary-filter-field">
-            <label for="summary-highlight"><i class="fa fa-star" aria-hidden="true"></i> {{ _("Highlight schools") }}</label>
-            <select id="summary-highlight" name="highlight" multiple
-                    data-placeholder="{{ _('Choose schools to follow') }}" data-label="{{ _('Highlight schools') }}"
-                    data-no-results="{{ _('No matching schools') }}">
-              {% for school in school_options %}
-                <option value="{{ school.id }}" {{ 'selected' if school.id|string in highlight_schools }}>{{ school.name }}</option>
-              {% endfor %}
-            </select>
+          <div id="table-top-extra-filters"{% if selected_schools or highlight_schools %} data-active{% endif %}>
+            <div class="summary-filter-grid">
+              <div class="summary-filter-field">
+                <label for="summary-school">{{ _("Show only schools") }}</label>
+                <select id="summary-school" name="school" multiple
+                        data-placeholder="{{ _('All schools') }}" data-label="{{ _('Show only schools') }}"
+                        data-no-results="{{ _('No matching schools') }}">
+                  <option value="none" {{ 'selected' if 'none' in selected_schools }}>{{ _("No verified school") }}</option>
+                  {% for school in school_options %}
+                    <option value="{{ school.id }}" {{ 'selected' if school.id|string in selected_schools }}>{{ school.name }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="summary-filter-field">
+                <label for="summary-highlight"><i class="fa fa-star" aria-hidden="true"></i> {{ _("Highlight schools") }}</label>
+                <select id="summary-highlight" name="highlight" multiple
+                        data-placeholder="{{ _('Choose schools to follow') }}" data-label="{{ _('Highlight schools') }}"
+                        data-no-results="{{ _('No matching schools') }}">
+                  {% for school in school_options %}
+                    <option value="{{ school.id }}" {{ 'selected' if school.id|string in highlight_schools }}>{{ school.name }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            </div>
+            <noscript><p>{{ _("Hold Ctrl or Command to select multiple schools.") }}</p></noscript>
           </div>
-        </div>
-        <noscript><p>{{ _("Hold Ctrl or Command to select multiple schools.") }}</p></noscript>
-      </details>
-      <div class="ranking-filters-display summary-display-controls" hidden>
-        {% if contests %}<label class="filter-option"><input id="summary-total-only" type="checkbox">{{ _('Score only') }}</label>{% endif %}
+          <span id="summary-pending" class="summary-pending" role="status" hidden>{{ _('Changes not applied') }}</span>
+          <div class="ranking-filters-display summary-filter-footer">
+            <div class="summary-display-controls" hidden>
+              {% if contests %}<label class="filter-option"><input id="summary-total-only" type="checkbox">{{ _('Score only') }}</label>{% endif %}
+            </div>
+            {% if my_school %}
+              <a class="summary-shortcut" href="{{ summary_school_href }}{{ my_school.pk }}"><i class="fa fa-school" aria-hidden="true"></i> {{ _('My school') }}</a>
+            {% endif %}
+            {% if selected_schools or highlight_schools or summary_search %}
+              <a href="?sort={{ summary_sort|urlencode }}">{{ _('Clear filters') }}</a>
+            {% endif %}
+          </div>
+        </form>
       </div>
-    </form>
+    </section>
     <section class="summary-results" aria-label="{{ _('Overall standings') }}">
       <div class="summary-results-toolbar">
         <span>{{ summary_range_message }}</span>
@@ -125,7 +151,7 @@
             {% else %}
               <tr><td class="summary-empty" colspan="{{ contests|length + 4 }}">
                 <h3>{{ _("No matching results.") }}</h3>
-                {% if selected_schools or summary_search %}<a class="summary-shortcut" href="?">{{ _('Show full standings') }}</a>{% endif %}
+                {% if selected_schools or summary_search %}<a class="summary-shortcut" href="?sort={{ summary_sort|urlencode }}">{{ _('Show full standings') }}</a>{% endif %}
               </td></tr>
             {% endfor %}
           </tbody>

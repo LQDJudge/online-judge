@@ -81,29 +81,30 @@
             <span class="org-joined-badge">
               <i class="fa fa-check"></i> {{ _('Joined') }}
             </span>
-          {% else %}
-            {% if not is_blocked %}
-              {% if organization.is_open or can_edit %}
-                <form method="post" action="{{ url('join_organization', organization.id, organization.slug) }}">
-                  {% csrf_token %}
-                  <button type="submit" class="org-join-btn">
-                    <i class="fa fa-plus"></i> {{ _('Join Group') }}
-                  </button>
-                </form>
-              {% else %}
-                <a href="{{ url('request_organization', organization.id, organization.slug) }}"
-                   class="org-join-btn org-request-btn">
-                  <i class="fa fa-paper-plane"></i> {{ _('Request to Join') }}
-                </a>
-              {% endif %}
-            {% else %}
-              <form method="post" action="{{ url('unblock_organization', organization.id, organization.slug) }}">
-                {% csrf_token %}
-                <button type="button" class="org-join-btn unblock-organization">
-                  <i class="fa fa-unlock"></i> {{ _('Unblock') }}
-                </button>
-              </form>
-            {% endif %}
+          {% elif is_blocked %}
+            <form method="post" action="{{ url('unblock_organization', organization.id, organization.slug) }}">
+              {% csrf_token %}
+              <button type="button" class="org-join-btn unblock-organization">
+                <i class="fa fa-unlock"></i> {{ _('Unblock') }}
+              </button>
+            </form>
+          {% elif organization.is_open and not is_school %}
+            <form method="post" action="{{ url('join_organization', organization.id, organization.slug) }}">
+              {% csrf_token %}
+              <button type="submit" class="org-join-btn">
+                <i class="fa fa-plus"></i> {{ _('Join Group') }}
+              </button>
+            </form>
+          {% elif pending_join_request_id %}
+            <a href="{{ url('request_organization_detail', organization.id, organization.slug, pending_join_request_id) }}"
+               class="org-join-btn org-request-btn">
+              <i class="fa fa-clock"></i> {{ _('Request pending') }}
+            </a>
+          {% elif not (can_edit or is_school) %}
+            <a href="{{ url('request_organization', organization.id, organization.slug) }}"
+               class="org-join-btn org-request-btn">
+              <i class="fa fa-paper-plane"></i> {{ _('Request to Join') }}
+            </a>
           {% endif %}
         {% else %}
           <a href="{{ url('auth_login') }}?next={{ request.path }}" class="org-join-btn">

@@ -45,7 +45,8 @@
 {# Allow users to virtual join #}
           <form action="{{ url('contest_join', contest.key) }}" method="post" class="contest-join-pseudotab">
             {% csrf_token %}
-            <input type="submit" class="action-btn large" value="{{ _('Virtual join') }}">
+            <div id="virtual-attempt-duration">{{ _('Time limit:') }} {{ contest.virtual_duration|timedelta('localized') }}</div>
+            <input type="submit" class="action-btn large" value="{{ _('Start virtual attempt') }}" aria-describedby="virtual-attempt-duration">
           </form>
         {% endif %}
       {% else %}
@@ -69,7 +70,7 @@
           <form action="{{ url('contest_join', contest.key) }}" method="post" class="contest-join-pseudotab">
             {% csrf_token %}
             <input type="submit" class="action-btn large {% if not has_joined %}first-join{% endif %}"
-                   value="{{ _('Join contest') }}">
+                   value="{{ _('Continue') if has_joined else _('Join contest') }}">
           </form>
         {% endif %}
       {% endif %}

@@ -8,17 +8,20 @@
 {% set has_hidden_subtasks = show_contest_mode and request.participation.contest.format.has_hidden_subtasks %}
 
 {% block middle_content %}
-  {% if not show_contest_mode %}
-    <button id="problem-filter-toggle" type="button" class="action-btn outlined"
-            aria-expanded="false" aria-controls="content-right">
-      <i class="fa fa-filter" aria-hidden="true"></i>{{ _('Filters') }}
-    </button>
-  {% endif %}
+  {% block problem_filters %}
+    {% if not show_contest_mode %}
+      <button id="problem-filter-toggle" type="button" class="action-btn outlined"
+              aria-expanded="false" aria-controls="content-right">
+        <i class="fa fa-filter" aria-hidden="true"></i>{{ _('Filters') }}
+      </button>
+    {% endif %}
+  {% endblock %}
   <div id="content-left" class="problems">
     {% if show_contest_mode %}
       {% include "contest/contest-problem-table.html" %}
     {% else %}
       <table id="problem-table" class="table striped modern">
+        {% block problem_columns %}{% endblock %}
         <thead>
           <tr>
             {% if request.user.is_authenticated %}

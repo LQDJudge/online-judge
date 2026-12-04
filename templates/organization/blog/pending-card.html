@@ -1,3 +1,7 @@
+{% set can_administer_post = can_edit or is_admin %}
+{% set can_review_post = can_administer_post or is_moderator %}
+{% set edit_url = url('edit_organization_blog', org.id, org.slug, post.id) %}
+{% set group_queue = page_type == 'pending_blogs' %}
 <section class="{% if post.sticky %}sticky {% endif %} blog-box" id="post-{{ post.id }}">
   <div style="margin-bottom: 0.5em">
     <span class="post-content-header time">
@@ -22,7 +26,7 @@
     </span>
   </div>
   <h2 class="title">
-    <a href="{{ url('blog_post', post.id, post.slug) }}">{{ post.title }}</a>
+    <a href="{{ edit_url if can_review_post else post.get_absolute_url() }}">{{ post.title }}</a>
   </h2>
   {% if current_tab == 'rejected' and post.rejection_info %}
     <div class="rejection-info" style="border-left: 3px solid; padding: 0.5em 1em; margin-bottom: 0.5em; font-size: 0.9em;">
@@ -53,57 +57,57 @@
     </div>
     <div class="show-more"> {{ _("...More") }} </div>
   </div>
-  <div class="actionbar-box">
-    <div class="actionbar {{ 'hide_texts_on_mobile' if hide_texts_on_mobile }}">
+  <div class="actionbar-box{% if group_queue %} pending-blog-action-box{% endif %}">
+    <div class="actionbar {{ 'pending-blog-actions' if group_queue else ('hide_texts_on_mobile' if hide_texts_on_mobile) }}">
       {% set is_author = request.profile and request.profile.id in post.get_author_ids() %}
       {% if current_tab == 'rejected' %}
-        {% if is_admin or is_moderator %}
+        {% if can_review_post %}
           <span class="actionbar-block">
-            <a class="actionbar-button white background-green" href="#"
-               onclick="javascript:approvePost('{{ url('edit_organization_blog', org.id, org.slug, post.id) }}', {{ post.id }}, event)">
+            <a class="actionbar-button {{ 'pending-blog-approve' if group_queue else 'white background-green' }}" href="#"
+               onclick="javascript:approvePost('{{ edit_url }}', {{ post.id }}, event)">
               <i class="fa fa-check" style="font-size: large;"></i>
               <span class="actionbar-text">{{ _("Approve") }}</span>
             </a>
           </span>
         {% endif %}
-        {% if is_admin or is_author %}
+        {% if can_administer_post or is_author %}
           <span class="actionbar-block">
-            <a class="actionbar-button white background-red" href="#"
-               onclick="javascript:deletePost('{{ url('edit_organization_blog', org.id, org.slug, post.id) }}', {{ post.id }}, event)">
+            <a class="actionbar-button {{ 'pending-blog-delete' if group_queue else 'white background-red' }}" href="#"
+               onclick="javascript:deletePost('{{ edit_url }}', {{ post.id }}, event)">
               <i class="fa fa-trash" style="font-size: large;"></i>
               <span class="actionbar-text">{{ _("Delete") }}</span>
             </a>
           </span>
         {% endif %}
       {% else %}
-        {% if is_admin or is_moderator %}
+        {% if can_review_post %}
           <span class="actionbar-block">
-            <a class="actionbar-button white background-green" href="#"
-               onclick="javascript:approvePost('{{ url('edit_organization_blog', org.id, org.slug, post.id) }}', {{ post.id }}, event)">
+            <a class="actionbar-button {{ 'pending-blog-approve' if group_queue else 'white background-green' }}" href="#"
+               onclick="javascript:approvePost('{{ edit_url }}', {{ post.id }}, event)">
               <i class="fa fa-check" style="font-size: large;"></i>
               <span class="actionbar-text">{{ _("Approve") }}</span>
             </a>
           </span>
         {% endif %}
         <span class="actionbar-block">
-          <a class="actionbar-button black" href="{{ url('edit_organization_blog', org.id, org.slug, post.id) }}">
+          <a class="actionbar-button {{ 'pending-blog-edit' if group_queue else 'black' }}" href="{{ edit_url }}">
             <i class="fa fa-edit" style="font-size: large;"></i>
             <span class="actionbar-text">{{ _("Edit") }}</span>
           </a>
         </span>
-        {% if is_admin or is_moderator %}
+        {% if can_review_post %}
           <span class="actionbar-block">
-            <a class="actionbar-button white background-red" href="#"
-               onclick="javascript:rejectPost('{{ url('edit_organization_blog', org.id, org.slug, post.id) }}', {{ post.id }}, event)">
+            <a class="actionbar-button {{ 'pending-blog-reject' if group_queue else 'white background-red' }}" href="#"
+               onclick="javascript:rejectPost('{{ edit_url }}', {{ post.id }}, event)">
               <i class="fa fa-times" style="font-size: large;"></i>
               <span class="actionbar-text">{{ _("Reject") }}</span>
             </a>
           </span>
         {% endif %}
-        {% if is_admin or is_author %}
+        {% if can_administer_post or is_author %}
           <span class="actionbar-block">
-            <a class="actionbar-button white background-red" href="#"
-               onclick="javascript:deletePost('{{ url('edit_organization_blog', org.id, org.slug, post.id) }}', {{ post.id }}, event)">
+            <a class="actionbar-button {{ 'pending-blog-delete' if group_queue else 'white background-red' }}" href="#"
+               onclick="javascript:deletePost('{{ edit_url }}', {{ post.id }}, event)">
               <i class="fa fa-trash" style="font-size: large;"></i>
               <span class="actionbar-text">{{ _("Delete") }}</span>
             </a>

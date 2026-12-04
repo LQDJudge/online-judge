@@ -1,0 +1,6 @@
+<div class="page-heading organization-review-header">
+  <h2>{{ content_title or title }}</h2>
+  {% if can_edit %}
+    {% include "organization/requests/tabs.html" %}
+  {% endif %}
+</div>

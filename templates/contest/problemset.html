@@ -36,11 +36,11 @@
           </tr>
         </thead>
         <tbody>
-          {% for contest_problem in contest_problems %}
+          {% for index, contest_problem in contest_problems %}
             <tr>
               <td class="problem-label">
                 <a href="#problem-{{ loop.index0 }}">
-                  {{ contest.get_label_for_problem(loop.index0) }}
+                  {{ contest.get_label_for_problem(index) }}
                 </a>
               </td>
               <td class="problem-name">
@@ -65,10 +65,10 @@
 
     <hr style="margin: 2em 0;">
 
-    {% for contest_problem in contest_problems %}
+    {% for index, contest_problem in contest_problems %}
       <div class="problem-section" id="problem-{{ loop.index0 }}">
         <h2 class="problem-title">
-          {{ contest.get_label_for_problem(loop.index0) }}. {{ contest_problem.problem.translated_name(LANGUAGE_CODE) }}
+          {{ contest.get_label_for_problem(index) }}. {{ contest_problem.problem.translated_name(LANGUAGE_CODE) }}
         </h2>
 
         <div class="new-problem-info">

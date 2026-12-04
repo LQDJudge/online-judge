@@ -25,6 +25,7 @@ from django.db.models import (
     Q,
     OuterRef,
     Subquery,
+    Prefetch,
 )
 from django.forms import (
     inlineformset_factory,
@@ -38,7 +39,9 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.defaultfilters import floatformat
 from django.urls import reverse_lazy, reverse
 from django.utils.encoding import smart_str
+from django.utils.functional import cached_property
 from django.utils.html import escape, mark_safe, format_html
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import ListView, DetailView, View, CreateView
 from django.views.generic.edit import FormView
@@ -162,7 +165,6 @@ def annotate_course_discovery(queryset, sort_order):
             visible_lesson_count=Subquery(lesson_count),
         )
         .order_by(*order)
-        .prefetch_related("organizations")
         .distinct()
     )
 
@@ -173,14 +175,37 @@ class CourseList(CoursePermissionMixin, DiggPaginatorMixin, ListView):
     paginate_by = 10
     context_object_name = "courses"
 
+    @cached_property
+    def course_list_path(self):
+        return reverse("course_list")
+
+    @cached_property
+    def course_visible_organizations(self):
+        user = self.request.user
+        organizations = Organization.objects.all()
+        if user.is_superuser:
+            return organizations
+        visible = Q(official_school__isnull=True)
+        if user.is_authenticated:
+            profile = self.request.profile
+            visible |= Q(pk__in=profile.organizations.values("pk")) | Q(
+                pk__in=profile.admin_of.values("pk")
+            )
+        return organizations.filter(visible)
+
     def get(self, request, *args, **kwargs):
         default_tab = "my" if request.user.is_authenticated else "joinable"
-        allowed = ["my", "joinable"]
+        allowed = ("my", "joinable") if request.user.is_authenticated else ("joinable",)
         self.current_tab = request.GET.get("tab", default_tab)
         if self.current_tab not in allowed:
             self.current_tab = default_tab
         self.search_query = request.GET.get("search", "").strip()
-        self.role_filter = request.GET.get("role_filter", "")
+        role_filter = request.GET.get("role_filter", "")
+        self.role_filter = (
+            role_filter
+            if self.current_tab == "my" and role_filter in ("teaching", "student")
+            else ""
+        )
         self.sort_order = request.GET.get("sort", "newest")
         if self.sort_order not in ("newest", "name", "students"):
             self.sort_order = "newest"
@@ -190,7 +215,7 @@ class CourseList(CoursePermissionMixin, DiggPaginatorMixin, ListView):
         profile = self.request.profile if self.request.user.is_authenticated else None
         if self.current_tab == "my":
             queryset = Course.get_user_courses(profile)
-            if self.role_filter in ("teaching", "student"):
+            if self.role_filter:
                 roles = (
                     EDITABLE_ROLES
                     if self.role_filter == "teaching"
@@ -219,11 +244,21 @@ class CourseList(CoursePermissionMixin, DiggPaginatorMixin, ListView):
                 Q(name__icontains=text)
                 | Q(slug__icontains=text)
                 | Q(about__icontains=text)
-                | Q(organizations__name__icontains=text)
+                | Q(
+                    organizations__in=self.course_visible_organizations.filter(
+                        name__icontains=text
+                    ).values("pk")
+                )
                 | Q(pk__in=teacher_courses)
             )
         # Correlated count subqueries keep membership filters out of the counts.
-        return annotate_course_discovery(queryset, self.sort_order)
+        return annotate_course_discovery(queryset, self.sort_order).prefetch_related(
+            Prefetch(
+                "organizations",
+                queryset=self.course_visible_organizations,
+                to_attr="card_organizations",
+            )
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -256,6 +291,15 @@ class CourseList(CoursePermissionMixin, DiggPaginatorMixin, ListView):
             course.viewer_role = dict(RoleInCourse.choices).get(
                 course.viewer_role_code, ""
             )
+        tab_filters = {}
+        if self.search_query:
+            tab_filters["search"] = self.search_query
+        if self.sort_order != "newest":
+            tab_filters["sort"] = self.sort_order
+        course_tab_links = {
+            tab: f"{self.course_list_path}?{urlencode({'tab': tab, **tab_filters})}"
+            for tab in ("my", "joinable")
+        }
         context.update(
             courses=courses,
             title=_("Courses"),
@@ -264,8 +308,10 @@ class CourseList(CoursePermissionMixin, DiggPaginatorMixin, ListView):
             search_query=self.search_query,
             role_filter=self.role_filter,
             sort_order=self.sort_order,
+            course_tab_links=course_tab_links,
+            course_list_path=self.course_list_path,
         )
-        context.update(paginate_query_context(self.request))
+        context.update(paginate_query_context(self.request, path=self.course_list_path))
         return self.get_course_context_data(context)
 
 
@@ -297,6 +343,10 @@ class CourseAdd(CoursePermissionMixin, LoginRequiredMixin, TitleMixin, CreateVie
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["page_type"] = "add"
+        if organization := context["form"].organization:
+            context.update(
+                organization=organization, can_edit=True, page_type="courses"
+            )
 
         admin_org_ids = self.request.profile.get_admin_organization_ids()
         if admin_org_ids:
@@ -955,7 +1005,7 @@ class CreateCourseLesson(CourseEditableMixin, FormView):
                 "url": self.course.get_absolute_url(),
             }
         )
-        context["page_type"] = "edit_lesson_new"
+        context["page_type"] = "edit_lesson"
         context["lesson_field"] = kwargs.get("form") or CourseLessonForm()
 
         return context
@@ -1082,7 +1132,7 @@ class EditCourseLessonsViewNewWindow(CourseEditableMixin, FormView):
                 "url": self.course.get_absolute_url(),
             }
         )
-        context["page_type"] = "edit_lesson_new"
+        context["page_type"] = "edit_lesson"
 
         # Use form from kwargs if provided (for form_invalid), otherwise create new one
         if "form" in kwargs:
@@ -2199,6 +2249,7 @@ class AddCourseContest(CourseEditableMixin, FormView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["title"] = self.get_title()
+        context["page_type"] = "contests"
         return context
 
     def form_valid(self, form):
@@ -2352,6 +2403,14 @@ class LessonClone(CourseEditableMixin, TitleMixin, SingleObjectFormView):
         kwargs = super().get_form_kwargs()
         kwargs["profile"] = self.request.profile
         return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["lesson"] = self.object
+        context["sidebar_lessons"] = _get_unlocked_lessons(
+            self.course, self.viewer_profile, self.is_editable
+        )
+        return context
 
     def form_valid(self, form):
         target_course = form.cleaned_data["course"]
@@ -3019,6 +3078,11 @@ class CourseJoin(LoginRequiredMixin, View):
         # Check if user can join this course
         if not Course.is_joinable(course, profile):
             messages.error(request, _("You cannot join this course."))
+            next_path = request.POST.get("next", "")
+            if next_path.startswith("/") and url_has_allowed_host_and_scheme(
+                next_path, allowed_hosts=set(), require_https=request.is_secure()
+            ):
+                return HttpResponseRedirect(next_path)
             return redirect("course_list")
 
         # Join the course as a student

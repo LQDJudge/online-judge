@@ -1,64 +1,73 @@
 {% extends "organization/home-base.html" %}
-{% block org_js %}
-  <script type="text/javascript">
-    $(function() {
-      $("select").select2();
-    });
-  </script>
-{% endblock %}
-{% block middle_content %}
-  {% include "messages.html" %}
-  {% include "organization/requests/tabs.html" %}
 
-  {% if formset.forms %}
-    <form action="" method="post">
-      {% csrf_token %}
-      {{ formset.management_form }}
-      {% if formset.errors %}
-        <div class="alert alert-danger alert-dismissable">
-          <a href="#" class="close">x</a>
-          {{ _("Please fix below errors") }}
+{% block middle_title %}
+  {% include "organization/requests/header.html" %}
+{% endblock %}
+
+{% block middle_content %}
+  <div class="organization-requests">
+    {% include "messages.html" %}
+
+    {% if formset.forms %}
+      <form method="post">
+        {% csrf_token %}
+        {{ formset.management_form }}
+        {% if formset.total_error_count() %}
+          <div class="alert alert-danger" role="alert">
+            {{ _("Please fix below errors") }}
+            {{ formset.non_form_errors() }}
+          </div>
+        {% endif %}
+        <div class="organization-request-table" tabindex="0" role="region" aria-label="{{ _('Manage join requests') }}">
+          <table class="table striped">
+            <thead>
+              <tr>
+                <th scope="col">{{ _('User') }}</th>
+                <th scope="col">{{ _('Time') }}</th>
+                <th scope="col">{{ _('Status') }}</th>
+                <th scope="col">{{ _('Reason') }}</th>
+                <th scope="col">{{ _('Actions') }}</th>
+                <th scope="col">{{ _('Delete?') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for form in formset %}
+                {% set join_request = form.instance %}
+                {% if form.non_field_errors() or form.id.errors %}
+                  <tr>
+                    <td colspan="6">
+                      <div class="field-error red">{{ form.non_field_errors() }}{{ form.id.errors }}</div>
+                    </td>
+                  </tr>
+                {% endif %}
+                {% if join_request.id %}
+                  <tr id="request-{{ join_request.id }}">
+                    <td>{{ form.id }}{{ link_user(join_request.user_id) }}</td>
+                    <td>
+                      <time class="organization-request-time" datetime="{{ join_request.time|date('c') }}">
+                        {{ join_request.time|date('SHORT_DATE_FORMAT') }}
+                        <small>{{ join_request.time|date('TIME_FORMAT') }}</small>
+                      </time>
+                    </td>
+                    <td>
+                      {{ form.state }}
+                      {% if form.state.errors %}<div class="field-error red">{{ form.state.errors }}</div>{% endif %}
+                    </td>
+                    <td class="organization-request-reason">{{ join_request.reason|truncatechars(80) }}</td>
+                    <td><a class="action-btn small outlined" href="{{ url('request_organization_detail', organization.id, organization.slug, join_request.id) }}">{{ _('View') }}</a></td>
+                    <td>{{ form.DELETE }}</td>
+                  </tr>
+                {% endif %}
+              {% endfor %}
+            </tbody>
+          </table>
         </div>
-      {% endif %}
-      <table class="table">
-        <tr>
-          <th>{{ _('User') }}</th>
-          <th>{{ _('Time') }}</th>
-          <th>{{ _('State') }}</th>
-          <th>{{ _('Reason') }}</th>
-          {% if formset.can_delete %}
-            <th>{{ _('Delete?') }}</th>
-          {% endif %}
-        </tr>
-        {% for form in formset %}
-          {% if form.non_field_errors() %}
-            <tr>
-              <td colspan="{{ 5 if formset.can_delete else 4 }}">
-                <div class="field-error red">{{ form.non_field_errors() }}</div>
-              </td>
-            </tr>
-          {% endif %}
-          <tr id="request-{{ form.instance.id }}">
-            <td>{{ form.id }}{{ link_user(form.instance.user) }}</td>
-            <td><a href="{{ url('request_organization_detail', object.id, object.slug, form.instance.id) }}">
-              {{ form.instance.time|date(_("N j, Y, g:i a")) }}
-            </a></td>
-            <td>
-              {{ form.state }}
-              {% if form.state.errors %}
-                <div class="field-error red">{{ form.state.errors }}</div>
-              {% endif %}
-            </td>
-            <td>{{ form.instance.reason|truncatechars(50) }}</td>
-            {% if formset.can_delete %}
-              <td>{{ form.DELETE }}</td>
-            {% endif %}
-          </tr>
-        {% endfor %}
-      </table>
-      <button type="submit" class="action-btn">{{ _('Update') }}</button>
-    </form>
-  {% else %}
-    <p>{{ _('There are no requests to approve.') }}</p>
-  {% endif %}
+        <div class="form-submit-group organization-request-actions">
+          <button type="submit" class="action-btn">{{ _('Update') }}</button>
+        </div>
+      </form>
+    {% else %}
+      <p class="edit-form-surface">{{ _('There are no requests to approve.') }}</p>
+    {% endif %}
+  </div>
 {% endblock %}

@@ -88,14 +88,14 @@
       <div class="stat-label">{{ _('Unique Users') }}</div>
     </div>
     <div class="stat-card">
-      <div class="stat-value">{{ avg_score|round(1) if avg_score else '-' }}</div>
+      <div class="stat-value">{{ avg_score|round(1) if avg_score is not none else '-' }}</div>
       <div class="stat-label">{{ _('Average Score') }}</div>
     </div>
     <div class="stat-card">
-      <div class="stat-value">{{ max_score|round(1) if max_score else '-' }}</div>
+      <div class="stat-value">{{ max_score|round(1) if max_score is not none else '-' }}</div>
       <div class="stat-label">{{ _('Highest Score') }}</div>
     </div>
-    {% if std_score %}
+    {% if std_score is not none %}
       <div class="stat-card">
         <div class="stat-value">{{ std_score|round(1) }}</div>
         <div class="stat-label">{{ _('Std Deviation') }}</div>

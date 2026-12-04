@@ -12,7 +12,9 @@
   {% include "contest/clarification-notification-js.html" %}
   <script type="text/javascript">
     $(function () {
-      initContestProblemsetPdf('{{ url("contest_problemset", contest.key) }}');
+      {% if can_view_problemset %}
+        initContestProblemsetPdf('{{ url("contest_problemset", contest.key) }}');
+      {% endif %}
       $('.time-remaining').each(function () {
         count_down($(this));
       });
@@ -44,9 +46,10 @@
             </tr>
           </thead>
           <tbody>
-            {% for problem in contest_problems %}
+            {% for contest_problem in contest_problems %}
+              {% set problem = contest_problem.problem %}
               <tr>
-                <td class="problem-order">{{ contest.get_label_for_problem(loop.index0) }}</td>
+                <td class="problem-order">{{ contest.get_label_for_problem(contest_item_indices[contest_problem.id]) }}</td>
                 <td class="problem">
                   {% if problem.is_public or is_editor or request.user.is_superuser %}
                     <a class="contest-problem-name" href="{{ url('problem_detail', problem.code) }}">
@@ -56,7 +59,7 @@
                     <span class="contest-problem-name">{{ problem.translated_name(LANGUAGE_CODE) }}</span>
                   {% endif %}
                 </td>
-                <td>{{ problem.points|floatformat }}{% if problem.partial %}p{% endif %}</td>
+                <td>{{ contest_problem.points|floatformat }}{% if contest_problem.partial %}p{% endif %}</td>
                 {% if contest.ended %}
                   <td class="users">
                     {% if problem.id in result_hidden_problem_ids %}
@@ -88,14 +91,18 @@
         </table>
       {% endif %}
 
-      <div style="margin-top: 1em; display: flex; justify-content: space-between; padding-right: 1em; font-size: 1.1em;">
-        <a href="{{ url('contest_problemset', contest.key) }}">
-          <i class="fa fa-book black"></i> {{ _('Complete problemset') }}
-        </a>
-        <a href="#" id="pdf_button">
-          <i class="fa fa-file-pdf red"></i> {{ _('View as PDF') }}
-        </a>
-      </div>
+      {% if can_view_problemset %}
+        <div style="margin-top: 1em; display: flex; justify-content: space-between; padding-right: 1em; font-size: 1.1em;">
+          <a href="{{ url('contest_problemset', contest.key) }}">
+            <i class="fa fa-book black"></i> {{ _('Complete problemset') }}
+          </a>
+          <a href="#" id="pdf_button">
+            <i class="fa fa-file-pdf red"></i> {{ _('View as PDF') }}
+          </a>
+        </div>
+      {% else %}
+        <p>{{ _('You must join the contest to view the problemset.') }}</p>
+      {% endif %}
     </div>
   {% endif %}
 
@@ -174,5 +181,7 @@
       {% endif %}
     </section>
   {% endif %}
-  <iframe name="raw_problemset" id="raw_problemset" style="visibility: hidden;width: 0; height: 0;"></iframe>
+  {% if can_view_problemset and contest_problems %}
+    <iframe name="raw_problemset" id="raw_problemset" style="visibility: hidden;width: 0; height: 0;"></iframe>
+  {% endif %}
 {% endblock %}

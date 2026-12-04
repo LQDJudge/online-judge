@@ -12,13 +12,18 @@
   </script>
 {% endblock %}
 
+{% block middle_title %}{% endblock %}
+
 {% block middle_content %}
-  <center>
-    <form action="" method="post" class="form-area">
-      {% csrf_token %}
-      <p><label for="{{ form.reason.id_for_label }}"><b>{{ _('Your reason for joining:') }}</b></label></p>
-      <p>{{ form.reason }}</p>
+  <form method="post" class="edit-form-surface organization-edit-form organization-request-form">
+    <h2 class="organization-form-title">{{ title }}</h2>
+    {% csrf_token %}
+    {{ form.non_field_errors() }}
+    <p><label for="{{ form.reason.id_for_label }}"><b>{{ _('Your reason for joining:') }}</b></label></p>
+    {{ form.reason.errors }}
+    {{ form.reason }}
+    <div class="form-submit-group">
       <button type="submit" class="action-btn">{{ _('Request') }}</button>
-    </form>
-  </center>
+    </div>
+  </form>
 {% endblock %}

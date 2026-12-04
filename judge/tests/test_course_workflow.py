@@ -1,11 +1,13 @@
 import json
 from html.parser import HTMLParser
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
+from bs4 import BeautifulSoup
 
 from judge.models import (
     Course,
@@ -26,6 +28,7 @@ from judge.models import (
     BestQuizAttempt,
 )
 from judge.models.course import get_course_role_profile_ids
+from judge.services.official_school import create_school
 from judge.utils.course_prerequisites import (
     get_lesson_lock_status,
     reorder_course_items,
@@ -603,6 +606,139 @@ class CourseWorkflowTests(TestCase):
                         200 if role == "student" else 403 if role else 302,
                     )
 
+    def test_group_course_directory_preserves_filters_and_returns_failed_joins(self):
+        group = Organization.objects.create(
+            name="Course group",
+            slug="course-group",
+            short_name="Courses",
+            registrant=self.profiles["teacher"],
+        )
+        group.members.add(self.profiles["outsider"])
+        group.admins.add(self.profiles["teacher"])
+        self.course.organizations.add(group)
+        group_url = reverse("organization_courses", args=[group.pk, group.slug])
+
+        self.login("teacher")
+        admin_page = self.client.get(group_url)
+        self.assertContains(
+            admin_page, f'{reverse("course_add")}?organization={group.pk}'
+        )
+        admin_html = BeautifulSoup(admin_page.content, "html.parser")
+        actions = admin_html.select(".course-filter-actions > .action-btn")
+        self.assertEqual([action.name for action in actions], ["button", "a"])
+        create_url = actions[1]["href"]
+        create_page = self.client.get(create_url)
+        create_html = BeautifulSoup(create_page.content, "html.parser")
+        self.assertEqual(
+            create_html.select_one(".left-sidebar .active")["href"], group_url
+        )
+        self.assertEqual(
+            create_html.select_one(".course-create-page .form-actions a")["href"],
+            group_url,
+        )
+        self.assertEqual(
+            create_html.select_one("#id_organizations option[selected]")["value"],
+            str(group.pk),
+        )
+        created = self.client.post(
+            create_url,
+            {
+                "name": "New group course",
+                "slug": "new-group-course",
+                "organizations": [group.pk],
+            },
+        )
+        new_course = Course.objects.get(slug="new-group-course")
+        self.assertRedirects(created, new_course.get_absolute_url())
+        self.assertEqual(
+            CourseRole.objects.get(
+                course=new_course, user=self.profiles["teacher"]
+            ).role,
+            "TE",
+        )
+        self.assertIn(new_course, self.client.get(group_url).context_data["courses"])
+
+        self.login("outsider")
+        response = self.client.get(
+            group_url, {"tab": "joinable", "search": "Workflow", "sort": "name"}
+        )
+        self.assertEqual(response.context_data["courses"], [self.course])
+        page = BeautifulSoup(response.content, "html.parser")
+        self.assertIn(
+            "course-directory-page", page.select_one("#page-container")["class"]
+        )
+        self.assertEqual(page.select_one("#course-filter-form")["action"], group_url)
+        tabs = page.select(".course-directory-tabs.page-tabs > ul > li > a")
+        self.assertEqual(len(tabs), 2)
+        self.assertIn("active", tabs[1].parent["class"])
+        self.assertEqual(tabs[1]["aria-current"], "page")
+        for index, name in enumerate(("my", "joinable")):
+            link = urlsplit(tabs[index]["href"])
+            self.assertEqual(link.path, group_url)
+            self.assertEqual(
+                parse_qs(link.query),
+                {"tab": [name], "search": ["Workflow"], "sort": ["name"]},
+            )
+        self.assertNotContains(
+            response, f'{reverse("course_add")}?organization={group.pk}'
+        )
+        join_form = page.select_one(".course-join-form")
+        return_path = join_form.select_one('input[name="next"]')["value"]
+        self.course.is_open = False
+        self.course.save(update_fields=["is_open"])
+        result = self.client.post(
+            join_form["action"], {"next": return_path}, follow=True
+        )
+        self.assertRedirects(result, return_path)
+        self.assertContains(result, "You cannot join this course.")
+        self.assertRedirects(
+            self.client.post(join_form["action"], {"next": "//external.invalid/"}),
+            reverse("course_list"),
+        )
+        self.course.is_open = True
+        self.course.save(update_fields=["is_open"])
+        result = self.client.post(
+            join_form["action"], {"next": return_path}, follow=True
+        )
+        self.assertRedirects(result, self.course.get_absolute_url())
+        self.assertIn(self.course, self.client.get(group_url).context_data["courses"])
+
+    def test_course_directory_excludes_private_school_names_from_cards_and_search(self):
+        group = Organization.objects.create(
+            name="Course group",
+            slug="course-group",
+            short_name="Courses",
+            registrant=self.profiles["teacher"],
+        )
+        group.members.add(self.profiles["outsider"])
+        school = create_school(
+            self.profiles["admin"].user,
+            name="Private school name",
+            slug="private-school",
+            short_name="School",
+            teachers=[self.profiles["teacher"]],
+        ).organization
+        group.admins.add(self.profiles["teacher"])
+        self.course.organizations.add(group, school)
+        group_url = reverse("organization_courses", args=[group.pk, group.slug])
+        self.login("outsider")
+
+        for url in (group_url, reverse("course_list")):
+            with self.subTest(url=url):
+                page = self.client.get(url, {"tab": "joinable"})
+                self.assertContains(page, self.course.name)
+                self.assertNotContains(page, school.name)
+                self.assertNotContains(page, school.get_absolute_url())
+                results = self.client.get(
+                    url, {"tab": "joinable", "search": school.name}
+                )
+                self.assertEqual(results.context_data["courses"], [])
+
+        self.login("teacher")
+        results = self.client.get(group_url, {"tab": "my", "search": school.name})
+        self.assertEqual(results.context_data["courses"], [self.course])
+        self.assertContains(results, school.get_absolute_url())
+
     def test_anonymous_closed_course_explains_enrollment_before_login(self):
         self.course.is_open = False
         self.course.save(update_fields=["is_open"])
@@ -1046,6 +1182,27 @@ class CourseWorkflowTests(TestCase):
         self.assertTrue(copied_quiz.is_result_hidden)
         self.assertFalse(QuizAttempt.objects.filter(lesson_quiz=copied_quiz).exists())
 
+    def test_clone_sidebar_keeps_the_source_lesson_active(self):
+        self.login("teacher")
+        for source in (self.lesson, self.draft):
+            with self.subTest(lesson=source.pk):
+                detail = self.client.get(self.url("course_lesson_detail", source.pk))
+                clone = self.client.get(self.url("clone_course_lesson", source.pk))
+                detail_links = BeautifulSoup(detail.content, "html.parser").select(
+                    ".left-sidebar .left-sidebar-item"
+                )
+                clone_links = BeautifulSoup(clone.content, "html.parser").select(
+                    ".left-sidebar .left-sidebar-item"
+                )
+                self.assertEqual(
+                    [link["href"] for link in clone_links],
+                    [link["href"] for link in detail_links],
+                )
+                self.assertEqual(
+                    [link["href"] for link in clone_links if "active" in link["class"]],
+                    [self.url("course_lesson_detail", source.pk)],
+                )
+
     def test_lesson_sidebars_use_contextual_navigation_in_one_container(self):
         class SidebarParser(HTMLParser):
             def __init__(self):
@@ -1092,6 +1249,20 @@ class CourseWorkflowTests(TestCase):
                     self.assertNotIn(self.url(route, self.draft.pk), links)
                 self.assertNotIn(self.url("course_members"), links)
                 self.assertNotIn(self.url("edit_course_lessons"), links)
+
+    def test_course_teacher_forms_highlight_the_parent_section(self):
+        self.login("teacher")
+        for route, args, tab in (
+            ("course_lesson_create", (), "edit_lesson"),
+            ("edit_course_lessons_new", (self.lesson.pk,), "edit_lesson"),
+            ("add_course_contest", (), "contests"),
+        ):
+            with self.subTest(route=route):
+                response = self.client.get(self.url(route, *args))
+                self.assertEqual(response.status_code, 200)
+                page = BeautifulSoup(response.content, "html.parser")
+                active = page.select(".left-sidebar .left-sidebar-item.active")
+                self.assertEqual([link["id"] for link in active], [f"{tab}-tab"])
 
     def test_staff_student_preview_keeps_hidden_scores_and_locks(self):
         self.login("teacher")
