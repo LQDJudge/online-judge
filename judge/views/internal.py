@@ -13,7 +13,7 @@ from django.contrib.auth.views import redirect_to_login
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Avg, Count, OuterRef, Q, Subquery, Sum
+from django.db.models import Avg, Count, Exists, OuterRef, Prefetch, Q, Subquery, Sum
 from django.http import (
     Http404,
     HttpResponseForbidden,
@@ -64,8 +64,14 @@ from judge.models import (
     AIUsageLog,
     BlogPost,
     CommentModerationLog,
+    Contest,
+    ContestProblem,
+    ContestPublicRequest,
+    ContestReviewRun,
+    CourseContest,
     Organization,
     Problem,
+    ProblemTranslation,
     ProblemType,
     Profile,
     ProfileModerationCase,
@@ -86,6 +92,7 @@ from judge.models.profile import (
 from judge.auto_review.verdict import batched_verdicts, verdict_for_run
 from judge.auto_review.publication import (
     decide_publication,
+    publication_decision_token,
     submit_publication,
     withdraw_publication,
 )
@@ -99,6 +106,7 @@ from judge.utils.problem_equivalence import (
     ProblemEquivalenceVerifier,
 )
 from judge.utils.problem_merge import ProblemMerge
+from judge.utils.public_visibility import is_site_public, site_public_contest_q
 from judge.utils.strings import safe_float_or_none
 from llm_service.config import CHATBOT_SUPPORTED_MODELS, DEFAULT_BOT_NAME
 
@@ -860,7 +868,7 @@ class InternalBridgeStatus(InternalView, TemplateView):
 
 class InternalProblemQueue(InternalView, ListView):
     model = Problem
-    title = _("Internal problem queue")
+    title = _("Publication Queue")
     template_name = "internal/problem_queue.html"
     paginate_by = 20
     context_object_name = "problems"
@@ -878,34 +886,174 @@ class InternalProblemQueue(InternalView, ListView):
             **kwargs,
         )
 
+    def paginate_queryset(self, queryset, page_size):
+        paginator = self.get_paginator(queryset, page_size)
+        page_number = self.request.GET.get(self.page_kwarg, 1)
+        # A queue action can remove the last row from the current page.
+        page = paginator.get_page(
+            paginator.num_pages if page_number == "last" else page_number
+        )
+        return paginator, page, page.object_list, page.has_other_pages()
+
     def setup_problem_filter(self, request):
         """Setup filter parameters similar to ProblemList.setup_problem_list"""
         self.search_query = None
-        self.author_query = []
         self.point_start = safe_float_or_none(request.GET.get("point_start"))
         self.point_end = safe_float_or_none(request.GET.get("point_end"))
-        self.current_tab = request.GET.get("tab", "public")
-        self.status_filter = request.GET.get("status", "")
-        # Auto-review verdict filter — accept only the two verdicts we expose
-        # in the UI; anything else (empty/junk) means "no verdict filter".
+        default_status = (
+            PublicRequest.PENDING
+            if self.current_tab == "request_public" and "problem_id" not in request.GET
+            else ""
+        )
+        self.status_filter = request.GET.get("status", default_status)
         verdict = request.GET.get("verdict", "")
-        self.verdict_filter = verdict if verdict in ("pass", "fail") else ""
-
-        # Handle author filter
-        if "authors" in request.GET:
-            try:
-                self.author_query = list(map(int, request.GET.getlist("authors")))
-            except ValueError:
-                pass
+        self.verdict_filter = verdict if verdict in ("pass", "fail", "stale") else ""
 
     def get_queryset(self):
-        """Enhanced queryset with filtering similar to ProblemList.get_normal_queryset"""
-        # Setup filters
+        self.current_tab = self.request.GET.get("tab", "public")
+        if self.current_tab not in (
+            "public",
+            "request_public",
+            "public_contests",
+            "contest_requests",
+        ):
+            self.current_tab = "public"
+        try:
+            self.author_query = list(map(int, self.request.GET.getlist("authors")))
+        except ValueError:
+            self.author_query = []
+        if self.is_contest_tab:
+            return self._get_contest_queryset()
+
         self.setup_problem_filter(self.request)
 
         if self.current_tab == "request_public":
             return self._get_request_public_queryset()
         return self._get_public_queue_queryset()
+
+    @property
+    def is_contest_tab(self):
+        return self.current_tab in ("public_contests", "contest_requests")
+
+    def get_template_names(self):
+        if self.is_contest_tab:
+            return ["internal/contest_queue.html"]
+        return super().get_template_names()
+
+    def get_context_object_name(self, object_list):
+        if self.is_contest_tab:
+            return "contests"
+        return super().get_context_object_name(object_list)
+
+    @staticmethod
+    def _pending_contests():
+        return Contest.objects.filter(
+            public_request__status=ContestPublicRequest.PENDING
+        ).exclude(site_public_contest_q())
+
+    def _get_contest_queryset(self):
+        self.search_query = self.request.GET.get("search", "").strip()
+        if self.current_tab == "contest_requests":
+            self.status_filter = self.request.GET.get(
+                "status", ContestPublicRequest.PENDING
+            )
+            if (
+                self.status_filter not in dict(ContestPublicRequest.STATUS_CHOICES)
+                and self.status_filter != "all"
+            ):
+                self.status_filter = ContestPublicRequest.PENDING
+            queryset = (
+                Contest.objects.filter(public_request__isnull=False)
+                .select_related(
+                    "public_request__requested_by__user",
+                    "public_request__reviewed_by__user",
+                    "public_request__review_run",
+                )
+                .order_by("public_request__updated_at", "pk")
+            )
+            if self.status_filter != "all":
+                queryset = queryset.filter(public_request__status=self.status_filter)
+            if self.status_filter == ContestPublicRequest.PENDING:
+                queryset = queryset.exclude(site_public_contest_q())
+        else:
+            queryset = Contest.objects.filter(site_public_contest_q()).order_by(
+                "-start_time", "-pk"
+            )
+        if self.search_query:
+            queryset = queryset.filter(
+                Q(key__icontains=self.search_query)
+                | Q(name__icontains=self.search_query)
+            )
+        if self.author_query:
+            queryset = queryset.filter(
+                Exists(
+                    Contest.authors.through.objects.filter(
+                        contest_id=OuterRef("pk"), profile_id__in=self.author_query
+                    )
+                )
+            )
+        if self.current_tab == "contest_requests":
+            if self.request.GET.get("verdict") in ("pass", "fail", "stale"):
+                self.verdict_filter = self.request.GET["verdict"]
+                verdicts = self._contest_review_verdicts(
+                    queryset.select_related(None)
+                    .select_related("public_request__review_run")
+                    .only(
+                        "public_request__review_run__status",
+                        "public_request__review_run__readiness",
+                        "public_request__review_run__current_stale",
+                    )
+                )
+                queryset = queryset.filter(
+                    pk__in=[
+                        pk
+                        for pk, verdict in verdicts.items()
+                        if verdict == self.verdict_filter
+                    ]
+                )
+            queryset = queryset.annotate(
+                queue_site_public=site_public_contest_q(),
+                queue_course_name=Subquery(
+                    CourseContest.objects.filter(contest_id=OuterRef("pk")).values(
+                        "course__name"
+                    )[:1]
+                ),
+            )
+        translated_name = ProblemTranslation.objects.filter(
+            problem_id=OuterRef("problem_id"), language=self.request.LANGUAGE_CODE
+        ).values("name")[:1]
+        return queryset.prefetch_related(
+            Prefetch(
+                "authors",
+                queryset=Profile.objects.select_related("user"),
+                to_attr="queue_authors",
+            ),
+            Prefetch(
+                "contest_problems",
+                queryset=ContestProblem.objects.filter(problem__isnull=False)
+                .select_related("problem")
+                .only("contest_id", "problem__code", "problem__name", "order", "points")
+                .annotate(translated_problem_name=Subquery(translated_name))
+                .order_by("order", "pk"),
+                to_attr="queue_problems",
+            ),
+        )
+
+    @staticmethod
+    def _contest_review_verdicts(contests):
+        contests = list(contests)
+        unbound_ids = [
+            contest.id
+            for contest in contests
+            if not contest.public_request.review_run_id
+        ]
+        _, verdicts = batched_verdicts(unbound_ids, ContestReviewRun, "contest_id")
+        verdicts.update(
+            (contest.id, verdict_for_run(contest.public_request.review_run))
+            for contest in contests
+            if contest.public_request.review_run_id
+        )
+        return verdicts
 
     def _get_public_queue_queryset(self):
         """Original public queue: public, non-org-private problems."""
@@ -943,7 +1091,7 @@ class InternalProblemQueue(InternalView, ListView):
                 return queryset.none()
             queryset = queryset.filter(pk=target_id)
 
-        if self.status_filter:
+        if self.status_filter not in ("", "all"):
             queryset = queryset.filter(public_request__status=self.status_filter)
 
         if self.status_filter == PublicRequest.PENDING:
@@ -1043,22 +1191,7 @@ class InternalProblemQueue(InternalView, ListView):
         context["page_type"] = "problem_queue"
         context["title"] = self.title
         context["current_tab"] = self.current_tab
-        context["status_filter"] = self.status_filter
-        context["verdict_filter"] = self.verdict_filter
-
-        # Add filter context data
-        context["search_query"] = getattr(self, "search_query", None)
-        context["author_query"] = Profile.objects.filter(
-            id__in=getattr(self, "author_query", [])
-        )
-
-        # Point range context
-        (
-            context["point_start"],
-            context["point_end"],
-            context["point_values"],
-        ) = self.get_noui_slider_points()
-
+        context["author_query"] = Profile.get_cached_instances(*self.author_query)
         # Request counts for tab badges. Mirror the request_public queue's
         # exclusion of already-site-public problems so the badge matches the
         # number of rows actually shown under the Pending filter.
@@ -1070,6 +1203,8 @@ class InternalProblemQueue(InternalView, ListView):
             )
             .count()
         )
+
+        context["pending_contest_request_count"] = self._pending_contests().count()
 
         # Build pagination URLs that preserve filter parameters
         query_params = self.request.GET.copy()
@@ -1083,6 +1218,40 @@ class InternalProblemQueue(InternalView, ListView):
         else:
             context["page_prefix"] = self.request.path + "?page="
             context["first_page_href"] = self.request.path
+
+        if self.is_contest_tab:
+            context.update(
+                search_query=self.search_query,
+                queue_now=timezone.now(),
+                status_filter=(
+                    self.status_filter if self.current_tab == "contest_requests" else ""
+                ),
+                verdict_filter=getattr(self, "verdict_filter", ""),
+                request_statuses=ContestPublicRequest.STATUS_CHOICES,
+            )
+            if self.current_tab == "contest_requests":
+                contests = list(context["contests"])
+                context["review_verdicts"] = self._contest_review_verdicts(contests)
+                context["contest_decision_tokens"] = {
+                    contest.id: publication_decision_token(contest.public_request)
+                    for contest in contests
+                    if contest.public_request.status == ContestPublicRequest.PENDING
+                }
+            return context
+
+        context["status_filter"] = self.status_filter
+        context["request_statuses"] = PublicRequest.STATUS_CHOICES
+        context["verdict_filter"] = self.verdict_filter
+
+        # Add filter context data
+        context["search_query"] = getattr(self, "search_query", None)
+
+        # Point range context
+        (
+            context["point_start"],
+            context["point_end"],
+            context["point_values"],
+        ) = self.get_noui_slider_points()
 
         # Auto-review status for the request_public tab.
         if self.current_tab == "request_public":
@@ -1224,6 +1393,25 @@ def mark_problem_private(request):
 
     problem.is_public = False
     problem.save()
+    return JsonResponse({"success": True})
+
+
+@require_POST
+@transaction.atomic
+def mark_contest_private(request, contest):
+    if not request.user.is_superuser:
+        return HttpResponseForbidden()
+    obj = get_object_or_404(Contest.objects.select_for_update(), key=contest)
+    if not is_site_public(obj):
+        return JsonResponse(
+            {
+                "success": False,
+                "error": _("This contest is no longer public site-wide."),
+            },
+            status=409,
+        )
+    obj.is_visible = False
+    obj.save(update_fields=["is_visible"])
     return JsonResponse({"success": True})
 
 

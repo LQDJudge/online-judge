@@ -2059,6 +2059,11 @@ urlpatterns = [
                     name="internal_mark_problem_private",
                 ),
                 re_path(
+                    r"^contest_queue/(?P<contest>\w+)/mark_private$",
+                    internal.mark_contest_private,
+                    name="internal_mark_contest_private",
+                ),
+                re_path(
                     r"^problem_tag$",
                     internal.problem_tag,
                     name="internal_problem_tag",

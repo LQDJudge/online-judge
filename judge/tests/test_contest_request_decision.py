@@ -85,6 +85,9 @@ class ContestRequestDecisionTest(TestCase):
             response, 'data-review-dialog="contest-request-decision-dialog"'
         )
         self.assertContains(response, 'id="contest-request-accept-dialog"')
+        self.assertContains(
+            response, 'href="/internal/problem_queue?tab=contest_requests&amp;status=P"'
+        )
         self.assertContains(response, reverse("contest_edit", args=[self.contest.key]))
         self.assertNotContains(
             response,

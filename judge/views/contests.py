@@ -718,15 +718,8 @@ class ContestMixin(object):
 
     @cached_property
     def can_view_problemset(self):
-        contest = self.object
-        return (
-            self.request.user.is_superuser
-            or self.is_editor
-            or self.is_tester
-            or (
-                contest.can_join
-                and (contest.ended or self.active_participation is not None)
-            )
+        return self.object.can_view_problemset(
+            self.request.user, self.active_participation
         )
 
     def should_bypass_access_check(self, contest):

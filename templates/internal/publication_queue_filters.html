@@ -1,0 +1,65 @@
+{% set queue_url = url('internal_problem_queue') %}
+{% set contest_tab = current_tab in ('public_contests', 'contest_requests') %}
+{% set requests_tab = current_tab in ('request_public', 'contest_requests') %}
+<section class="sidebox table-top-filters">
+  <div class="sidebox-content">
+    <form id="filter-form" method="get" action="{{ queue_url }}" role="search">
+      {% if current_tab != 'public' %}
+        <input type="hidden" name="tab" value="{{ current_tab }}">
+      {% endif %}
+      {% if not contest_tab and request.GET.get('problem_id') %}
+        <input type="hidden" name="problem_id" value="{{ request.GET.get('problem_id') }}">
+      {% endif %}
+      <div class="table-top-filter-bar">
+        <div class="filter-form-group queue-search">
+          <label class="bold-text margin-label" for="search">{{ _('Search') }}</label>
+          <div class="table-top-filter-search">
+            <i class="fa fa-search" aria-hidden="true"></i>
+            <input id="search" type="search" name="search" value="{{ search_query or '' }}"
+                   placeholder="{{ _('Search contests...') if contest_tab else _('Search problems...') }}">
+          </div>
+        </div>
+        <div class="filter-form-group">
+          <label class="bold-text margin-label" for="search-author">{{ _('Author') }}</label>
+          <select id="search-author" name="authors" multiple>
+            {% for author in author_query %}
+              <option value="{{ author.id }}" selected>{{ author.username }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% if requests_tab %}
+          <div class="filter-form-group">
+            <label class="bold-text margin-label" for="status">{{ _('Public request') }}</label>
+            <select id="status" name="status">
+              <option value="all"{% if status_filter in ('', 'all') %} selected{% endif %}>{{ _('All') }}</option>
+              {% for value, label in request_statuses %}
+                <option value="{{ value }}"{% if status_filter == value %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="filter-form-group">
+            <label class="bold-text margin-label" for="verdict">{{ _('Auto-review') }}</label>
+            <select id="verdict" name="verdict">
+              <option value="">{{ _('All') }}</option>
+              <option value="pass"{% if verdict_filter == 'pass' %} selected{% endif %}>{{ _('Pass') }}</option>
+              <option value="fail"{% if verdict_filter == 'fail' %} selected{% endif %}>{{ _('Fail') }}</option>
+              <option value="stale"{% if verdict_filter == 'stale' %} selected{% endif %}>{{ _('Needs re-review') }}</option>
+            </select>
+          </div>
+        {% endif %}
+        {% if not contest_tab and point_values %}
+          <div class="filter-form-group queue-point-range">
+            <span class="bold-text margin-label">{{ _('Point range') }}</span>
+            <div id="point-slider"></div>
+            <input id="point-start" type="hidden" name="point_start"{% if point_start != point_values.min %} value="{{ point_start }}"{% else %} disabled{% endif %}>
+            <input id="point-end" type="hidden" name="point_end"{% if point_end != point_values.max %} value="{{ point_end }}"{% else %} disabled{% endif %}>
+          </div>
+        {% endif %}
+        <button type="submit" class="action-btn">{{ _('Apply') }}</button>
+        {% if search_query or author_query or verdict_filter or (requests_tab and status_filter != 'P') or request.GET.get('point_start') or request.GET.get('point_end') or request.GET.get('problem_id') %}
+          <a href="{{ queue_url }}{% if current_tab != 'public' %}?tab={{ current_tab }}{% endif %}" class="action-btn outlined">{{ _('Clear') }}</a>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+</section>

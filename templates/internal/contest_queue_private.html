@@ -1,0 +1,17 @@
+<dialog id="queue-private-{{ contest.id }}" class="review-dialog" aria-labelledby="queue-private-heading-{{ contest.id }}">
+  <div class="review-dialog-heading">
+    <h3 id="queue-private-heading-{{ contest.id }}">{{ _('Make this contest private?') }}</h3>
+    <button type="button" class="review-text-button" data-review-close aria-label="{{ _('Close') }}">×</button>
+  </div>
+  <p><strong>{{ contest.name }}</strong></p>
+  <p>{{ _('The contest will disappear from the public contest list, and regular participants will lose access.') }}</p>
+  {% if contest.start_time <= queue_now and contest.end_time >= queue_now %}
+    <p><strong>{{ _('This contest is running. Making it private can interrupt participants.') }}</strong></p>
+  {% endif %}
+  <form class="coordinator-action-form" method="post" action="{{ url('internal_mark_contest_private', contest.key) }}">
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    <div class="review-dialog-actions">
+      <button type="submit" class="action-btn">{{ _('Mark private') }}</button>
+    </div>
+  </form>
+</dialog>

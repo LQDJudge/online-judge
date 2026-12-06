@@ -326,6 +326,13 @@
     }
 }
 
+.publication-queue-page {
+    .queue-card.pre-expand-blog,
+    .problem-container > .blog-box.pre-expand-blog {
+        padding-bottom: $space-md;
+    }
+}
+
 .show-more {
     display: flex;
     color: black;

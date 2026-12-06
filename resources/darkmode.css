@@ -12525,3 +12525,12 @@ dialog.review-dialog::backdrop {
     border-right-color: currentcolor;
     border-top-color: currentcolor;
 }
+.publication-queue-page .table-top-filters select:not(.select2-hidden-accessible) {
+    background-color: var(--darkreader-background-ffffff, #181a1b);
+    background-image: initial;
+    border-bottom-color: var(--darkreader-border-cccccc, #3e4446);
+    border-left-color: var(--darkreader-border-cccccc, #3e4446);
+    border-right-color: var(--darkreader-border-cccccc, #3e4446);
+    border-top-color: var(--darkreader-border-cccccc, #3e4446);
+    color: var(--darkreader-text-333333, #c8c3bc);
+}

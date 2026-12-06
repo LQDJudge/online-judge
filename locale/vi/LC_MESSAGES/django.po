@@ -11613,7 +11613,7 @@ msgstr "Hướng dẫn"
 
 #: templates/contest/problems.html:93 templates/problem/list.html:141
 msgid "Complete problemset"
-msgstr "Bộ đề bài"
+msgstr "Xem trọn bộ đề"
 
 #: templates/contest/problems.html:96 templates/problem/list.html:144
 #: templates/problem/problem.html:153
@@ -13629,25 +13629,23 @@ msgstr "Tìm bài tập..."
 #: templates/internal/problem_queue.html:702
 #: templates/problem/search-form.html:79
 msgid "Point range"
-msgstr "Mốc điểm"
+msgstr "Khoảng điểm"
 
 #: templates/internal/problem_queue.html:760
 msgid "Requested by"
-msgstr "Yêu cầu bởi"
+msgstr "Người gửi"
 
 #: templates/internal/problem_queue.html:763
 msgid "Reviewed by"
-msgstr "Duyệt bởi"
+msgstr "Người duyệt"
 
 #: templates/internal/problem_queue.html:785
-#, fuzzy
-#| msgid "No comments yet."
 msgid "No run yet"
-msgstr "Chưa có bình luận nào."
+msgstr "Chưa có lượt đánh giá"
 
 #: templates/internal/problem_queue.html:804
 msgid "Mark private"
-msgstr "Đánh dấu riêng tư"
+msgstr "Chuyển sang riêng tư"
 
 #: templates/internal/problem_queue.html:808
 #: templates/internal/problem_queue.html:830
@@ -21823,3 +21821,133 @@ msgstr "Các kỳ thi tính rating gần đây"
 #: templates/user/user-bookmarks.html:44
 msgid "Remove bookmark"
 msgstr "Bỏ lưu"
+
+msgid "Publication Queue"
+msgstr "Hàng đợi công khai"
+
+msgid "Public Problems"
+msgstr "Bài tập đã công khai"
+
+msgid "Problem Requests"
+msgstr "Yêu cầu công khai bài tập"
+
+msgid "Public Contests"
+msgstr "Kỳ thi đã công khai"
+
+msgid "Contest Requests"
+msgstr "Yêu cầu công khai kỳ thi"
+
+msgid "Open review"
+msgstr "Xem đánh giá"
+
+msgid "No pending contest requests."
+msgstr "Không có yêu cầu công khai kỳ thi nào đang chờ duyệt."
+
+msgid "No public contests."
+msgstr "Không có kỳ thi công khai nào."
+
+msgid ""
+"Accept by publishing through Problem Requests or Content, or reject this "
+"request with feedback."
+msgstr ""
+"Để chấp nhận, hãy công khai bài từ mục Yêu cầu công khai bài tập hoặc tab "
+"Nội dung. Nếu từ chối, hãy ghi lý do."
+
+msgid ""
+"Check the statement, limits, tags, points, and organization restrictions "
+"before publishing. Publish through Problem Requests, or enable Publicly "
+"visible in Content and save."
+msgstr ""
+"Trước khi công khai, hãy kiểm tra đề bài, giới hạn, nhãn, điểm và quyền truy"
+" cập của tổ chức. Bạn có thể công khai bài từ mục Yêu cầu công khai bài tập "
+"hoặc bật chế độ công khai trong tab Nội dung rồi lưu."
+
+msgid "No matching problems."
+msgstr "Không tìm thấy bài tập phù hợp."
+
+msgid "Publish contest?"
+msgstr "Công khai kỳ thi?"
+
+msgid ""
+"Accept by publishing through Contest Requests or the contest settings, or "
+"reject this request with feedback."
+msgstr ""
+"Bạn có thể công khai kỳ thi từ mục Yêu cầu công khai kỳ thi hoặc phần cài "
+"đặt kỳ thi. Nếu từ chối, hãy ghi lý do."
+
+msgid ""
+"Open Contest Requests to confirm publication. Publishing makes the contest "
+"public site-wide, clears its organization and private contestant lists, and "
+"locks editing. The requester is notified when the request is approved."
+msgstr ""
+"Mở mục Yêu cầu công khai kỳ thi để xác nhận. Kỳ thi sẽ được công khai trên "
+"toàn trang, xóa danh sách tổ chức và danh sách thí sinh được mời riêng, đồng"
+" thời khóa chỉnh sửa. Người gửi yêu cầu sẽ nhận được thông báo khi yêu cầu "
+"được chấp nhận."
+
+#, python-format
+msgid ""
+"This contest is part of %(course)s. Clone it outside the course or create a "
+"new contest to publish."
+msgstr ""
+"Kỳ thi này thuộc khóa học %(course)s. Hãy tạo bản sao bên ngoài khóa học "
+"hoặc tạo kỳ thi mới để công khai."
+
+msgid "Schedule"
+msgstr "Lịch thi"
+
+msgid ""
+"Publishing makes the contest visible site-wide, clears its organizations and"
+" private contestant list, and locks editing. The requester will be notified."
+msgstr ""
+"Kỳ thi sẽ được công khai trên toàn trang và khóa chỉnh sửa. Danh sách tổ "
+"chức và danh sách thí sinh được mời sẽ được xóa. Người gửi yêu cầu sẽ nhận "
+"được thông báo."
+
+msgid ""
+"The scheduled start time has passed. The problemset may become accessible "
+"immediately."
+msgstr ""
+"Đã qua giờ bắt đầu theo lịch. Bộ đề có thể hiển thị ngay khi công khai kỳ "
+"thi."
+
+msgid "New participants will need a join code."
+msgstr "Thí sinh mới cần mã tham gia để vào thi."
+
+msgid ""
+"This contest needs re-review. Check the current contest and problemset "
+"before publishing."
+msgstr ""
+"Kỳ thi cần được đánh giá lại. Hãy xem lại kỳ thi và bộ đề hiện tại trước khi"
+" công khai."
+
+msgid "Read the review warnings before publishing."
+msgstr "Hãy đọc các lưu ý trong kết quả đánh giá trước khi công khai."
+
+msgid ""
+"This contest has no passing review. Check the current contest and problemset"
+" before publishing."
+msgstr ""
+"Kỳ thi chưa có kết quả đánh giá đạt yêu cầu. Hãy xem lại kỳ thi và bộ đề "
+"hiện tại trước khi công khai."
+
+msgid "Set Rated separately in Admin if needed."
+msgstr "Nếu cần, hãy bật tính rating trong trang quản trị."
+
+msgid "Make this contest private?"
+msgstr "Chuyển kỳ thi sang chế độ riêng tư?"
+
+msgid ""
+"The contest will disappear from the public contest list, and regular "
+"participants will lose access."
+msgstr ""
+"Kỳ thi sẽ ẩn khỏi danh sách công khai. Thí sinh chỉ có quyền dự thi sẽ "
+"không thể truy cập."
+
+msgid "This contest is running. Making it private can interrupt participants."
+msgstr ""
+"Kỳ thi đang diễn ra. Chuyển sang chế độ riêng tư có thể làm gián đoạn phần "
+"thi của thí sinh."
+
+msgid "This contest is no longer public site-wide."
+msgstr "Kỳ thi này không còn được công khai trên toàn trang."

@@ -1,0 +1,61 @@
+<dialog id="queue-publish-{{ contest.id }}" class="review-dialog" aria-labelledby="queue-publish-heading-{{ contest.id }}">
+  <div class="review-dialog-heading">
+    <h3 id="queue-publish-heading-{{ contest.id }}">{{ _('Publish contest?') }}</h3>
+    <button type="button" class="review-text-button" data-review-close aria-label="{{ _('Close') }}">×</button>
+  </div>
+  <p><strong>{{ contest.name }}</strong></p>
+  {% if contest.queue_course_name is not none %}
+    <p>{{ _('This contest is part of %(course)s. Clone it outside the course or create a new contest to publish.', course=contest.queue_course_name) }}</p>
+  {% else %}
+    <p><strong>{{ _('Schedule') }}</strong><br>
+      <time datetime="{{ contest.start_time | date('c') }}">{{ contest.start_time | date(_('N j, Y, g:i a')) }}</time>
+      –
+      <time datetime="{{ contest.end_time | date('c') }}">{{ contest.end_time | date(_('N j, Y, g:i a')) }}</time>
+    </p>
+    <p>{{ _('Publishing makes the contest visible site-wide, clears its organizations and private contestant list, and locks editing. The requester will be notified.') }}</p>
+    {% set verdict = review_verdicts.get(contest.id) %}
+    {% if contest.start_time <= queue_now or contest.access_code or verdict != 'pass' %}
+      <ul>
+        {% if contest.start_time <= queue_now %}
+          <li>{{ _('The scheduled start time has passed. The problemset may become accessible immediately.') }}</li>
+        {% endif %}
+        {% if contest.access_code %}
+          <li>{{ _('New participants will need a join code.') }}</li>
+        {% endif %}
+        {% if verdict == 'stale' %}
+          <li>{{ _('This contest needs re-review. Check the current contest and problemset before publishing.') }}</li>
+        {% elif verdict == 'warning' %}
+          <li>{{ _('Read the review warnings before publishing.') }}</li>
+        {% elif verdict != 'pass' %}
+          <li>{{ _('This contest has no passing review. Check the current contest and problemset before publishing.') }}</li>
+        {% endif %}
+      </ul>
+    {% endif %}
+    <p>{{ _('Set Rated separately in Admin if needed.') }}</p>
+    <form class="coordinator-action-form" method="post" action="{{ url('contest_review_accept', contest.key) }}">
+      <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+      <input type="hidden" name="request_token" value="{{ contest_decision_tokens[contest.id] }}">
+      <div class="review-dialog-actions queue-publish-actions">
+        <a class="action-btn outlined" href="{{ url('admin:judge_contest_change', contest.id) }}">{{ _('Open Admin') }}</a>
+        <button type="submit" class="action-btn">{{ _('Publish') }}</button>
+      </div>
+    </form>
+  {% endif %}
+</dialog>
+<dialog id="queue-reject-{{ contest.id }}" class="review-dialog" aria-labelledby="queue-reject-heading-{{ contest.id }}">
+  <div class="review-dialog-heading">
+    <h3 id="queue-reject-heading-{{ contest.id }}">{{ _('Reject publication request') }}</h3>
+    <button type="button" class="review-text-button" data-review-close aria-label="{{ _('Close') }}">×</button>
+  </div>
+  <p><strong>{{ contest.name }}</strong></p>
+  <form class="coordinator-action-form" method="post" action="{{ url('contest_review_reject', contest.key) }}">
+    <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+    <input type="hidden" name="request_token" value="{{ contest_decision_tokens[contest.id] }}">
+    <input type="hidden" name="from_queue" value="1">
+    <label for="queue-reject-reason-{{ contest.id }}">{{ _('Reason for rejection') }}</label>
+    <textarea id="queue-reject-reason-{{ contest.id }}" name="feedback" rows="4" required></textarea>
+    <div class="review-dialog-actions">
+      <button type="submit" class="action-btn background-red white">{{ _('Reject request') }}</button>
+    </div>
+  </form>
+</dialog>

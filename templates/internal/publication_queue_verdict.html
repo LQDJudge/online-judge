@@ -1,0 +1,14 @@
+{% if v %}
+  <a href="{{ review_url }}{% if pr and pr.review_run_id %}?run_id={{ pr.review_run_id }}{% endif %}"
+     class="auto-review-badge auto-review-badge-{{ v }}">
+    {% if v == 'pass' %}<i class="fa fa-check" aria-hidden="true"></i> {{ _('Pass') }}
+    {% elif v == 'fail' %}<i class="fa fa-times" aria-hidden="true"></i> {{ _('Fail') }}
+    {% elif v == 'running' %}<i class="fa fa-spinner fa-spin" aria-hidden="true"></i> {{ _('Running') }}
+    {% elif v == 'error' %}<i class="fa fa-exclamation-triangle" aria-hidden="true"></i> {{ _('Error') }}
+    {% elif v in ('warning', 'manual', 'incomplete', 'stale', 'cancelled') %}
+      <i class="fa fa-exclamation-triangle" aria-hidden="true"></i> {{ {'warning': _('Ready with warnings'), 'manual': _('Manual review'), 'incomplete': _('Incomplete'), 'stale': _('Needs re-review'), 'cancelled': _('Cancelled')}[v] }}
+    {% endif %}
+  </a>
+{% else %}
+  <span class="auto-review-badge auto-review-badge-none">{{ _('No run yet') }}</span>
+{% endif %}

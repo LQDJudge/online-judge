@@ -1,0 +1,122 @@
+{% extends "internal/publication_queue_base.html" %}
+
+{% block js_media %}
+  <script src="{{ static('widgets/coordinator_review.js') }}"></script>
+  <script>
+    $(function () {
+      $('#search-author').select2({
+        placeholder: {{ _('Authors') | json | safe }},
+        width: '100%',
+        ajax: {
+          url: '{{ url("profile_select2") }}',
+          delay: 250,
+          cache: true,
+          processResults: function (data) {
+            return {results: data.results, pagination: {more: data.more}};
+          }
+        }
+      });
+    });
+  </script>
+{% endblock %}
+
+{% block queue_content %}
+  {% include "internal/publication_queue_filters.html" %}
+  {% for contest in contests %}
+    {% set pr = contest.public_request if current_tab == 'contest_requests' else none %}
+    {% set site_public = current_tab == 'public_contests' or contest.queue_site_public %}
+    {% set pending = pr and pr.status == 'P' and not site_public %}
+    {% set review_url = url('contest_review_dashboard', contest.key) %}
+    <div class="queue-entry">
+      <article class="blog-box queue-card">
+        <h3 class="problem-feed-name"><a href="{{ url('contest_view', contest.key) }}">{{ contest.name }}</a></h3>
+        {% if contest.queue_authors %}
+          <div class="problem-feed-info-entry">
+            <i class="far fa-pen-to-square" aria-hidden="true"></i>
+            <span class="pi-value">{{ link_users(contest.queue_authors) }}</span>
+          </div>
+        {% endif %}
+        <div class="queue-contest-schedule">
+          <time datetime="{{ contest.start_time | date('c') }}">{{ contest.start_time | date(_('N j, Y, g:i a')) }}</time> ·
+          {{ (contest.time_limit or contest.contest_window_length) | timedelta('localized-no-seconds') }} ·
+          {{ contest.get_format_name_display() }}
+        </div>
+        {% if pr %}
+          <div class="request-info">
+            <span class="request-status {{ 'blue' if pr.status == 'P' else ('green' if pr.status == 'A' else ('red' if pr.status == 'R' else 'gray')) }}">{{ pr.get_status_display() }}</span>
+            · {{ _('Requested by') }} {{ link_user(pr.requested_by) }}
+            <span class="gray">{{ (pr.updated_at if pr.status == 'P' else pr.created_at) | date(_("N j, Y, g:i a")) }}</span>
+            {% if pr.reviewed_by %}
+              · {{ _('Reviewed by') }} {{ link_user(pr.reviewed_by) }}
+            {% endif %}
+          </div>
+          {% if pr.feedback %}
+            <div class="feedback-box red"><i class="fa fa-comment" aria-hidden="true"></i> {{ pr.feedback }}</div>
+          {% endif %}
+          <div class="request-info">
+            <b>{{ _('Auto-review') }}:</b>
+            {% set v = review_verdicts.get(contest.id) %}
+            {% include "internal/publication_queue_verdict.html" %}
+            {% if not v %}
+              <a href="{{ review_url }}{% if pr.review_run_id %}?run_id={{ pr.review_run_id }}{% endif %}">{{ _('Open review') }}</a>
+            {% endif %}
+          </div>
+        {% endif %}
+        {% if contest.description %}
+          <div class="blog-description">
+            <div class="content-description">{{ contest.description|markdown(lazy_load=True)|reference|str|safe }}</div>
+            <button type="button" class="show-more" aria-expanded="false">{{ _("...More") }}</button>
+          </div>
+        {% endif %}
+        {% if contest.queue_problems %}
+          <div class="queue-problem-list">
+            <table class="table striped feed-problem-table">
+              <thead>
+                <tr><th scope="col">{{ _('Problem') }}</th><th scope="col">{{ _('Points') }}</th></tr>
+              </thead>
+              <tbody>
+                {% for row in contest.queue_problems %}
+                  <tr>
+                    <td><a href="{{ url('problem_detail', row.problem.code) }}">{{ row.translated_problem_name or row.problem.name }}</a></td>
+                    <td>{{ row.points | floatformat }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <div class="queue-problemset-link">
+            <a href="{{ url('contest_problemset', contest.key) }}">
+              <i class="fa fa-book black" aria-hidden="true"></i> {{ _('Complete problemset') }}
+            </a>
+          </div>
+        {% endif %}
+      </article>
+      {% if site_public %}
+        <div class="queue-actions">
+          <button class="action-btn" type="button" data-review-dialog="queue-private-{{ contest.id }}"><i class="fa fa-eye-slash" aria-hidden="true"></i> {{ _('Mark private') }}</button>
+        </div>
+      {% elif pending %}
+        <div class="queue-actions">
+          <button class="action-btn" type="button" data-review-dialog="queue-publish-{{ contest.id }}"><i class="fa fa-globe" aria-hidden="true"></i> {{ _('Publish') }}</button>
+          <button class="action-btn background-red white" type="button" data-review-dialog="queue-reject-{{ contest.id }}"><i class="fa fa-times" aria-hidden="true"></i> {{ _('Reject') }}</button>
+        </div>
+      {% endif %}
+    </div>
+    {% if site_public %}
+      {% include "internal/contest_queue_private.html" %}
+    {% elif pending %}
+      {% include "internal/contest_queue_decision.html" %}
+    {% endif %}
+  {% else %}
+    {% if search_query or author_query or verdict_filter or (current_tab == 'contest_requests' and status_filter != 'P') %}
+      <p>{{ _('No contests match your filters.') }}</p>
+    {% elif current_tab == 'contest_requests' %}
+      <p>{{ _('No pending contest requests.') }}</p>
+    {% else %}
+      <p>{{ _('No public contests.') }}</p>
+    {% endif %}
+  {% endfor %}
+  {% if page_obj.num_pages > 1 %}
+    {% include "list-pages.html" %}
+  {% endif %}
+{% endblock %}

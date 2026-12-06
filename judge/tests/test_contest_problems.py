@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.template.loader import render_to_string
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -150,6 +151,39 @@ class ContestProblemsTest(TestCase):
             ended.select("#contest-problems tbody td")[2].get_text(strip=True), "40"
         )
         self.assertIsNotNone(ended.select_one("#pdf_button"))
+
+    def test_feed_problemset_link_follows_contest_access(self):
+        problems_url = reverse("contest_problems", args=[self.contest.key])
+        problemset_url = reverse("contest_problemset", args=[self.contest.key])
+
+        def feed_card():
+            request = self.client.get(problems_url).wsgi_request
+            contest = Contest.objects.get(pk=self.contest.pk)
+            card = render_to_string(
+                "contest/feed/item.html", {"contest": contest}, request=request
+            )
+            return BeautifulSoup(card, "html.parser")
+
+        link = f'.feed-problem-table + p a[href="{problemset_url}"]'
+        card = feed_card()
+        self.assertIsNotNone(card.select_one(".feed-problem-table"))
+        self.assertIsNone(card.select_one(link))
+        self.assertIsNone(
+            self._page("contest_problemset").select_one(".problem-section")
+        )
+
+        self._join()
+        self.assertIsNotNone(feed_card().select_one(link))
+
+        self.contest.end_time = timezone.now() - timedelta(minutes=1)
+        self.contest.save(update_fields=["end_time"])
+        self.client.logout()
+        self.assertIsNotNone(feed_card().select_one(link))
+
+        self.contest.is_private = True
+        self.contest.save(update_fields=["is_private"])
+        self.assertIsNone(feed_card().select_one(link))
+        self.assertEqual(self.client.get(problemset_url).status_code, 403)
 
     def test_mixed_contest_labels_and_quiz_attempts(self):
         quiz = Quiz.objects.create(code="labelquiz", title="Label quiz")

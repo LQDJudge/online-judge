@@ -1,6 +1,6 @@
 <dialog id="contest-request-decision-dialog" class="review-dialog" aria-labelledby="contest-request-decision-heading">
   <div class="review-dialog-heading"><h3 id="contest-request-decision-heading">{{ _('Request decision') }}</h3><button type="button" class="review-text-button" data-review-close aria-label="{{ _('Close') }}">×</button></div>
-  <p>{{ _('Accept by completing publication in the contest settings, or reject this request with feedback.') }}</p>
+  <p>{{ _('Accept by publishing through Contest Requests or the contest settings, or reject this request with feedback.') }}</p>
   <div class="review-dialog-actions">
     <button type="button" class="action-btn outlined" data-review-dialog="contest-request-reject-dialog">{{ _('Reject request') }}</button>
     <button type="button" class="action-btn" data-review-dialog="contest-request-accept-dialog">{{ _('Accept') }}</button>
@@ -8,11 +8,10 @@
 </dialog>
 <dialog id="contest-request-accept-dialog" class="review-dialog" aria-labelledby="contest-request-accept-heading">
   <div class="review-dialog-heading"><h3 id="contest-request-accept-heading">{{ _('Accept publication request') }}</h3><button type="button" class="review-text-button" data-review-close aria-label="{{ _('Close') }}">×</button></div>
-  <p>{{ _('Check the contest settings before publishing: remove organization/private restrictions when appropriate, and enable Rated in Admin only for a rated contest.') }}</p>
-  <p>{{ _('Then enable Publicly visible and save. Publication approves the pending request, locks the contest, and notifies the requester. Included problems are not automatically published.') }}</p>
+  <p>{{ _('Open Contest Requests to confirm publication. Publishing makes the contest public site-wide, clears its organization and private contestant lists, and locks editing. The requester is notified when the request is approved.') }}</p>
   <div class="review-dialog-actions">
-    <a class="action-btn outlined" href="{{ url('admin:judge_contest_change', contest.id) }}">{{ _('Open Admin') }}</a>
-    <a class="action-btn" href="{{ url('contest_edit', contest.key) }}">{{ _('Open publication settings') }}</a>
+    <a class="action-btn outlined" href="{{ url('contest_edit', contest.key) }}">{{ _('Open publication settings') }}</a>
+    <a class="action-btn" href="{{ url('internal_problem_queue') }}?tab=contest_requests&amp;status=P">{{ _('Contest Requests') }}</a>
   </div>
 </dialog>
 <dialog id="contest-request-reject-dialog" class="review-dialog" aria-labelledby="contest-request-reject-heading">
