@@ -25,7 +25,8 @@
   </div>
 {% endif %}
 {% if contest.can_see_problems(request.user) %}
-  {% with contest_problems=contest.feed_contest_problems if contest.feed_contest_problems is defined else contest.contest_problems.select_related('problem').order_by('order') %}
+  {% set feed_entries = contest.feed_contest_problems if contest.feed_contest_problems is defined else contest.contest_problems.select_related('problem').order_by('order') %}
+  {% with contest_problems=feed_entries | selectattr('problem_id') | list %}
     {% if contest_problems %}
       <table class="table striped feed-problem-table">
         <thead>
@@ -36,17 +37,22 @@
         </thead>
         <tbody>
           {% for cp in contest_problems %}
-            {% if cp.problem %}
-              <tr>
-                <td>
-                  <a href="{{ url('problem_detail', cp.problem.code) }}">{{ cp.problem.translated_name(LANGUAGE_CODE) }}</a>
-                </td>
-                <td>{{ cp.points|floatformat }}</td>
-              </tr>
-            {% endif %}
+            <tr>
+              <td>
+                <a href="{{ url('problem_detail', cp.problem.code) }}">{{ cp.problem.translated_name(LANGUAGE_CODE) }}</a>
+              </td>
+              <td>{{ cp.points|floatformat }}</td>
+            </tr>
           {% endfor %}
         </tbody>
       </table>
+      {% if contest.can_view_problemset(request.user, request.participation) and contest.is_accessible_by(request.user) %}
+        <p>
+          <a href="{{ url('contest_problemset', contest.key) }}">
+            <i class="fa fa-book black" aria-hidden="true"></i> {{ _('Complete problemset') }}
+          </a>
+        </p>
+      {% endif %}
     {% endif %}
   {% endwith %}
 {% endif %}

@@ -475,6 +475,18 @@ class Contest(models.Model, PageVotable, Bookmarkable):
                 return True
         return self.can_join
 
+    def can_view_problemset(self, user, participation=None):
+        if user.is_superuser:
+            return True
+        if user.is_authenticated:
+            profile_id = user.profile.id
+            if profile_id in self.editor_ids or profile_id in self.tester_ids:
+                return True
+        return self.can_join and (
+            self.ended
+            or (participation is not None and participation.contest_id == self.pk)
+        )
+
     def can_see_full_scoreboard(self, user):
         if self.show_scoreboard:
             return True
