@@ -892,10 +892,15 @@
     }
 
     .course-description {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        max-width: 76ch;
         margin: 4px 0 0;
         color: $text-secondary;
         font-size: 0.93em;
         line-height: 1.5;
+        overflow: hidden;
         overflow-wrap: anywhere;
     }
 
