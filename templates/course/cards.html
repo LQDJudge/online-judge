@@ -17,7 +17,10 @@
           </span>
         </div>
         {% if course.about %}
-          <p class="course-description">{{ course.about|markdown|striptags|truncatewords(25) }}</p>
+          {% set description = course.about|markdown|striptags|trim %}
+          {% if description %}
+            <p class="course-description">{{ description }}</p>
+          {% endif %}
         {% endif %}
         <div class="course-details">
           <div class="course-meta">
