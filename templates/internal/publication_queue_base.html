@@ -1,0 +1,173 @@
+{% extends "two-column-content.html" %}
+
+{% block page_container_class %}{{ super() }} publication-queue-page{% endblock %}
+
+{% block media %}
+  {{ super() }}
+  <style>
+    .publication-queue-page .queue-tabs {
+      display: flex;
+      gap: 0;
+      flex-wrap: wrap;
+      margin-bottom: 1.5em;
+      border-bottom: 2px solid var(--border_gray, #ddd);
+    }
+
+    .publication-queue-page .queue-tab {
+      padding: 0.5em 1.2em;
+      text-decoration: none;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -2px;
+      font-weight: 500;
+    }
+
+    .publication-queue-page .queue-tab.active {
+      border-bottom-color: var(--theme_color, #1a5276);
+      font-weight: 700;
+    }
+
+    .publication-queue-page .queue-tab .badge {
+      display: inline-block;
+      padding: 0.15em 0.5em;
+      border-radius: 10px;
+      font-size: 0.8em;
+      font-weight: 600;
+      margin-left: 0.3em;
+      vertical-align: middle;
+    }
+
+    .publication-queue-page #filter-form .table-top-filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+    }
+
+    .publication-queue-page #filter-form .filter-form-group {
+      flex: 1 1 8rem;
+      min-width: 0;
+    }
+
+    .publication-queue-page #filter-form .queue-search {
+      flex-basis: 12rem;
+    }
+
+    .publication-queue-page #filter-form .queue-point-range {
+      flex-basis: 10rem;
+    }
+
+    .publication-queue-page .queue-point-range #point-slider {
+      margin: 1.5em 1em 0.65em;
+    }
+
+    .publication-queue-page .queue-entry {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 1em;
+      margin-bottom: 1.5em;
+      scroll-margin-top: 4em;
+    }
+
+    .publication-queue-page .queue-card {
+      min-width: 0;
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .publication-queue-page .queue-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5em;
+    }
+
+    .publication-queue-page .review-dialog-actions.queue-publish-actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: stretch;
+      width: fit-content;
+      max-width: 100%;
+      margin-inline-start: auto;
+    }
+
+    .publication-queue-page .queue-publish-actions > .action-btn {
+      box-sizing: border-box;
+      justify-content: center;
+      font-family: inherit;
+      line-height: normal;
+      text-align: center;
+    }
+
+    .publication-queue-page .queue-contest-schedule {
+      clear: both;
+      margin-top: 0.3em;
+    }
+
+    .publication-queue-page .queue-problemset-link {
+      margin-top: 0.7em;
+    }
+
+    .publication-queue-page .queue-problem-list {
+      overflow-x: auto;
+    }
+
+    .publication-queue-page .request-info {
+      font-size: 0.85em;
+      margin-top: 0.3em;
+    }
+
+    .publication-queue-page .request-status {
+      display: inline-block;
+      padding: 0.15em 0.5em;
+      border-radius: 3px;
+      font-size: 0.85em;
+      font-weight: 600;
+    }
+
+    .publication-queue-page .feedback-box {
+      margin-top: 0.5em;
+      padding: 0.5em;
+      border-left: 3px solid;
+      font-size: 0.9em;
+      overflow-wrap: anywhere;
+    }
+
+    @media (max-width: 640px) {
+      .publication-queue-page .queue-entry {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.5em;
+      }
+
+      .publication-queue-page .queue-actions {
+        flex-direction: row;
+        flex-wrap: wrap;
+      }
+    }
+  </style>
+{% endblock %}
+
+{% block left_sidebar %}
+  {% include "internal/left-sidebar.html" %}
+{% endblock %}
+
+{% block middle_content %}
+  {% set queue_url = url('internal_problem_queue') %}
+  <div class="queue-tabs" role="navigation" aria-label="{{ _('Publication Queue') }}">
+    <a class="queue-tab{% if current_tab == 'public' %} active{% endif %}"
+       href="{{ queue_url }}"{% if current_tab == 'public' %} aria-current="page"{% endif %}>{{ _('Public Problems') }}</a>
+    <a class="queue-tab{% if current_tab == 'request_public' %} active{% endif %}"
+       href="{{ queue_url }}?tab=request_public"{% if current_tab == 'request_public' %} aria-current="page"{% endif %}>
+      {{ _('Problem Requests') }}
+      {% if pending_request_count %}
+        <span class="badge background-red white">{{ pending_request_count }}</span>
+      {% endif %}
+    </a>
+    <a class="queue-tab{% if current_tab == 'public_contests' %} active{% endif %}"
+       href="{{ queue_url }}?tab=public_contests"{% if current_tab == 'public_contests' %} aria-current="page"{% endif %}>{{ _('Public Contests') }}</a>
+    <a class="queue-tab{% if current_tab == 'contest_requests' %} active{% endif %}"
+       href="{{ queue_url }}?tab=contest_requests"{% if current_tab == 'contest_requests' %} aria-current="page"{% endif %}>
+      {{ _('Contest Requests') }}
+      {% if pending_contest_request_count %}
+        <span class="badge background-red white">{{ pending_contest_request_count }}</span>
+      {% endif %}
+    </a>
+  </div>
+  {% block queue_content %}{% endblock %}
+{% endblock %}

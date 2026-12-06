@@ -40,7 +40,7 @@
   {% if problem.is_public and not problem.is_organization_private %}
     {% if pr and request.user.is_superuser %}
       <a class="publish-pill publish-approved"
-         href="{{ url('internal_problem_queue') }}?tab=request_public&problem_id={{ problem.id }}&search={{ problem.code | urlencode }}#problem-row-{{ problem.id }}"
+         href="{{ url('internal_problem_queue') }}?tab=request_public&status=all&problem_id={{ problem.id }}&search={{ problem.code | urlencode }}#problem-row-{{ problem.id }}"
          title="{{ _('Open in admin queue') }}"><i class="fa fa-check"></i>{{ _('Approved') }}</a>
     {% else %}
       <span class="publish-pill publish-approved"><i class="fa fa-check"></i>{{ _('Approved') }}</span>

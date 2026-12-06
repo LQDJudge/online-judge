@@ -328,24 +328,40 @@ def contest_request_cancel(request, contest):
 
 @require_POST
 def contest_review_accept(request, contest):
-    """Publish the requested contest, subject to review or an override."""
+    """Publish a contest. Queue confirmations bind to the pending request."""
     if not request.user.is_authenticated or not request.user.is_superuser:
         return HttpResponseForbidden()
     contest_obj = get_object_or_404(Contest, key=contest)
     feedback = request.POST.get("feedback", "").strip()
+    request_token = request.POST.get("request_token")
     try:
         with transaction.atomic():
             contest_obj = Contest.objects.select_for_update().get(pk=contest_obj.pk)
-            pending = ContestPublicRequest.objects.filter(
-                contest=contest_obj, status=ContestPublicRequest.PENDING
+            course_name = contest_obj.course.values_list(
+                "course__name", flat=True
             ).first()
-            if pending and pending.review_run_id:
+            if course_name is not None:
+                raise ValidationError(
+                    _(
+                        "This contest is part of %(course)s. Clone it outside the course or create a new contest to publish."
+                    )
+                    % {"course": course_name}
+                )
+            if (
+                request_token is not None
+                or ContestPublicRequest.objects.filter(
+                    contest=contest_obj,
+                    status=ContestPublicRequest.PENDING,
+                    review_run__isnull=False,
+                ).exists()
+            ):
                 decide_publication(
                     contest_obj,
                     request.user,
                     feedback=feedback,
                     override_reason=request.POST.get("override_reason", ""),
                     publish=True,
+                    expected_request_token=request_token,
                 )
             else:
                 publish_without_review(
@@ -353,6 +369,8 @@ def contest_review_accept(request, contest):
                     request.user,
                     request.POST.get("override_reason", ""),
                 )
+            contest_obj.organizations.clear()
+            contest_obj.private_contestants.clear()
     except ValidationError as exc:
         return JsonResponse(
             {"success": False, "error": "; ".join(exc.messages)}, status=400
@@ -391,13 +409,13 @@ def contest_review_reject(request, contest):
         return JsonResponse(
             {"success": False, "error": "; ".join(exc.messages)}, status=400
         )
-    return JsonResponse(
-        {
-            "success": True,
-            "redirect": reverse("contest_review_dashboard", args=[contest_obj.key])
-            + "?tab=discussion",
-        }
-    )
+    result = {"success": True}
+    if request.POST.get("from_queue") != "1":
+        result["redirect"] = (
+            reverse("contest_review_dashboard", args=[contest_obj.key])
+            + "?tab=discussion"
+        )
+    return JsonResponse(result)
 
 
 # ----------------------------------------------------------------------------

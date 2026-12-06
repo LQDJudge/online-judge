@@ -1,108 +1,7 @@
-{% extends "two-column-content.html" %}
+{% extends "internal/publication_queue_base.html" %}
 {% block two_col_media %}
+  {{ super() }}
   <link rel="stylesheet" href="{{ static('libs/nouislider.min.css') }}">
-  <style>
-    #search-author {
-      width: 100%;
-    }
-
-    .point-input {
-      height: 2em;
-      padding-top: 4px;
-    }
-
-    .filter-form-group {
-      margin-bottom: 1em;
-    }
-
-    .bold-text {
-      font-weight: bold;
-    }
-
-    .margin-label {
-      margin-bottom: 0.5em;
-      display: block;
-    }
-
-    .form-submit-group {
-      display: flex;
-      gap: 10px;
-      margin-top: 1em;
-    }
-
-    .compact-filter {
-      max-width: 400px;
-      margin-bottom: 20px;
-    }
-
-    .queue-tabs {
-      display: flex;
-      gap: 0;
-      margin-bottom: 1.5em;
-      border-bottom: 2px solid var(--border_gray, #ddd);
-    }
-
-    .queue-tab {
-      padding: 0.5em 1.2em;
-      text-decoration: none;
-      border-bottom: 2px solid transparent;
-      margin-bottom: -2px;
-      font-weight: 500;
-    }
-
-    .queue-tab.active {
-      border-bottom-color: var(--theme_color, #1a5276);
-      font-weight: 700;
-    }
-
-    .queue-tab .badge {
-      display: inline-block;
-      padding: 0.15em 0.5em;
-      border-radius: 10px;
-      font-size: 0.8em;
-      font-weight: 600;
-      margin-left: 0.3em;
-      vertical-align: middle;
-    }
-
-    .status-filters {
-      display: flex;
-      gap: 0.5em;
-      margin-bottom: 1em;
-      flex-wrap: wrap;
-    }
-
-    .status-filter {
-      padding: 0.3em 0.8em;
-      border-radius: 4px;
-      text-decoration: none;
-      font-size: 0.9em;
-    }
-
-    .status-filter.active {
-      font-weight: 700;
-    }
-
-    .request-info {
-      font-size: 0.85em;
-      margin-top: 0.3em;
-    }
-
-    .request-status {
-      display: inline-block;
-      padding: 0.15em 0.5em;
-      border-radius: 3px;
-      font-size: 0.85em;
-      font-weight: 600;
-    }
-
-    .feedback-box {
-      margin-top: 0.5em;
-      padding: 0.5em;
-      border-left: 3px solid;
-      font-size: 0.9em;
-    }
-  </style>
 {% endblock %}
 {% block js_media %}
   <script type="text/javascript">
@@ -115,19 +14,6 @@
     <script src="{{ static('libs/nouislider.min.js') }}" type="text/javascript"></script>
     <script type="text/javascript">
       $(function () {
-    // Filter form functionality
-        var $form = $('form#filter-form');
-        var $search = $('#search');
-
-        function prep_form() {
-          $search.prop('disabled', !$search.val());
-        }
-
-        function clean_submit() {
-          prep_form();
-          $form.submit();
-        }
-
         $('#search-author').select2({
           multiple: 1,
           placeholder: '{{ _('Authors') }}...',
@@ -137,22 +23,6 @@
             cache: true,
           }
         });
-
-    // Auto-review verdict — styled dropdown to match the sidebar's other
-    // filters. `minimumResultsForSearch: Infinity` hides the search box since
-    // there are only a few fixed options.
-        $('#verdict').select2({
-          minimumResultsForSearch: Infinity,
-          width: '100%',
-        });
-
-    // Handle Enter key press in search input
-        $search.keypress(function (e) {
-          if (e.keyCode == 13)
-            $('#go').click();
-        });
-
-        $('#go').click(clean_submit);
 
     // Point range slider
         var intFormatter = {
@@ -652,326 +522,220 @@
   {% endcompress %}
 {% endblock %}
 
-{% block left_sidebar %}
-  {% include "internal/left-sidebar.html" %}
-{% endblock %}
-
-{% block middle_content %}
+{% block queue_content %}
   {% csrf_token %}
 
-<!-- Queue Tabs -->
-  <div class="queue-tabs">
-    <a class="queue-tab {% if current_tab == 'public' %}active{% endif %}"
-       href="{{ url('internal_problem_queue') }}">
-      {{ _('Public Queue') }}
-    </a>
-    <a class="queue-tab {% if current_tab == 'request_public' %}active{% endif %}"
-       href="{{ url('internal_problem_queue') }}?tab=request_public">
-      {{ _('Request Public') }}
-      {% if pending_request_count %}
-        <span class="badge background-red white">{{ pending_request_count }}</span>
-      {% endif %}
-    </a>
-  </div>
-
-  {% if current_tab == 'request_public' %}
-<!-- Status Filters for Request Public tab -->
-    <div class="status-filters">
-      <a class="status-filter action-btn {% if not status_filter %}background-gray{% endif %}"
-         href="{{ url('internal_problem_queue') }}?tab=request_public">{{ _('All') }}</a>
-      <a class="status-filter action-btn {% if status_filter == 'P' %}background-gray{% endif %}"
-         href="{{ url('internal_problem_queue') }}?tab=request_public&status=P">{{ _('Pending') }}</a>
-      <a class="status-filter action-btn {% if status_filter == 'A' %}background-gray{% endif %}"
-         href="{{ url('internal_problem_queue') }}?tab=request_public&status=A">{{ _('Approved') }}</a>
-      <a class="status-filter action-btn {% if status_filter == 'R' %}background-gray{% endif %}"
-         href="{{ url('internal_problem_queue') }}?tab=request_public&status=R">{{ _('Rejected') }}</a>
-    </div>
-  {% endif %}
-
-<!-- Problem Filter Section -->
-  <div class="sidebox compact-filter">
-    <h3 class="colored-text"><i class="fa fa-search"></i>{{ _('Problem search') }}</h3>
-    <div class="sidebox-content">
-      <form id="filter-form" name="form" action="" method="get">
-        {% if current_tab == 'request_public' %}
-          <input type="hidden" name="tab" value="request_public">
-          {% if status_filter %}
-            <input type="hidden" name="status" value="{{ status_filter }}">
-          {% endif %}
-        {% endif %}
-        <div>
-          <input id="search" type="text" name="search" value="{{ search_query or '' }}"
-                 placeholder="{{ _('Search problems...') }}">
-        </div>
-
-        <div class="filter-form-group">
-          <label class="bold-text margin-label" for="search-author"><i class="non-italics">{{ _('Author') }}</i></label>
-          <select id="search-author" name="authors" multiple>
-            {% for author in author_query %}
-              <option value="{{ author.id }}" selected>
-                {{ author.username }}
-              </option>
-            {% endfor %}
-          </select>
-        </div>
-
-        {% if current_tab == 'request_public' %}
-          <div class="filter-form-group">
-            <label class="bold-text margin-label" for="verdict"><i class="non-italics">{{ _('Auto-review') }}</i></label>
-            <select id="verdict" name="verdict" style="width: 100%">
-              <option value="">{{ _('All') }}</option>
-              <option value="pass"{% if verdict_filter == 'pass' %} selected{% endif %}>{{ _('Pass') }}</option>
-              <option value="fail"{% if verdict_filter == 'fail' %} selected{% endif %}>{{ _('Fail') }}</option>
-            </select>
-          </div>
-        {% endif %}
-
-        {% if point_values %}
-          <div class="filter-form-group">
-            <div class="bold-text margin-label">{{ _('Point range') }}</div>
-            <div id="point-slider"></div>
-          </div>
-        {% endif %}
-
-        <input id="point-start" type="hidden" name="point_start" {% if point_start and point_start !=point_values.min
-               %}value="{{ point_start }}" {% else %}disabled{% endif %}>
-<input id="point-end" type="hidden" name="point_end" {% if point_end and point_end !=point_values.max
-       %}value="{{ point_end }}" {% else %}disabled{% endif %}>
-
-<div class="form-submit-group">
-  <div id="go" class="action-btn">{{ _('Go') }}</div>
-  {% if search_query or author_query or verdict_filter or (point_start and point_start != point_values.min) or (point_end and
-  point_end != point_values.max) %}
-  <a href="{{ request.path }}{% if current_tab == 'request_public' %}?tab=request_public{% endif %}" class="action-btn background-gray">{{ _('Clear') }}</a>
-  {% endif %}
-</div>
-</form>
-</div>
-</div>
-
-{% if page_obj.num_pages > 1 %}
-  <div style="margin-top:10px;">{% include "list-pages.html" %}</div>
-  <br>
-{% endif %}
-{% for problem in problems %}
+  {% include "internal/publication_queue_filters.html" %}
+  {% for problem in problems %}
   {# `id="problem-row-{N}"` lets the review dashboard's publish-status pills
      link directly to a specific row via URL fragment (#problem-row-123).
      Browser scrolls it into view automatically — no JS required. #}
-  <div id="problem-row-{{ problem.id }}" class="problem-container" style="display: flex; gap: 1em;">
-    <div class="blog-box" style="width: 100%">
-      <h3 class="problem-feed-name">
-        <a href="{{ url('problem_detail', problem.code) }}">
-          {{ problem.name }}
-        </a>
-      </h3>
-      {% with authors=problem.get_authors() %}
-        {% if authors %}
-          <div class="problem-feed-info-entry">
-            <i class="far fa-pen-to-square"></i>
-            <span class="pi-value">{{ link_users(authors) }}</span>
-          </div>
-        {% endif %}
-      {% endwith %}
-      <div class="problem-feed-types">
-        <i class="fa fa-tag"></i>
-        {% for type in problem.get_types_name() %}
-          <span class="type-tag">{{ type }}</span>{% if not loop.last %}, {% endif %}
-        {% endfor %}, *{{problem.points | int}}
-      </div>
-
-      {% if current_tab == 'request_public' %}
-        {% set pr = problem.public_request %}
-        {% if pr %}
-          <div class="request-info">
-            <span class="request-status {{ 'blue' if pr.status == 'P' else ('green' if pr.status == 'A' else 'red') }}">
-              {{ pr.get_status_display() }}
-            </span>
-            &middot; {{ _('Requested by') }} {{ link_user(pr.requested_by) }}
-            <span class="gray">{{ pr.created_at | date(_("N j, Y, g:i a")) }}</span>
-            {% if pr.reviewed_by %}
-              &middot; {{ _('Reviewed by') }} {{ link_user(pr.reviewed_by) }}
-            {% endif %}
-          </div>
-          {% if pr.feedback %}
-            <div class="feedback-box red">
-              <i class="fa fa-comment"></i> {{ pr.feedback }}
+    <div id="problem-row-{{ problem.id }}" class="problem-container" style="display: flex; gap: 1em;">
+      <div class="blog-box" style="width: 100%">
+        <h3 class="problem-feed-name">
+          <a href="{{ url('problem_detail', problem.code) }}">
+            {{ problem.name }}
+          </a>
+        </h3>
+        {% with authors=problem.get_authors() %}
+          {% if authors %}
+            <div class="problem-feed-info-entry">
+              <i class="far fa-pen-to-square"></i>
+              <span class="pi-value">{{ link_users(authors) }}</span>
             </div>
           {% endif %}
-        {% endif %}
-        <div class="request-info">
-          <b>{{ _('Auto-review') }}:</b>
-          {% set v = review_verdicts.get(problem.id) %}
-          {% if v %}
-            <a href="{{ url('problem_review_dashboard', problem.code) }}{% if pr and pr.review_run_id %}?run_id={{ pr.review_run_id }}{% endif %}"
-               class="auto-review-badge auto-review-badge-{{ v }}">
-              {% if v == 'pass' %}<i class="fa fa-check"></i> {{ _('Pass') }}
-              {% elif v == 'fail' %}<i class="fa fa-times"></i> {{ _('Fail') }}
-              {% elif v == 'running' %}<i class="fa fa-spinner fa-spin"></i> {{ _('Running') }}
-              {% elif v == 'error' %}<i class="fa fa-exclamation-triangle"></i> {{ _('Error') }}
-              {% elif v in ('warning', 'manual', 'incomplete', 'stale', 'cancelled') %}<i class="fa fa-exclamation-triangle"></i> {{ {'warning': _('Ready with warnings'), 'manual': _('Manual review'), 'incomplete': _('Incomplete'), 'stale': _('Needs re-review'), 'cancelled': _('Cancelled')}[v] }}
-              {% endif %}
-            </a>
-          {% else %}
-            <span class="auto-review-badge auto-review-badge-none">{{ _('No run yet') }}</span>
-          {% endif %}
+        {% endwith %}
+        <div class="problem-feed-types">
+          <i class="fa fa-tag"></i>
+          {% for type in problem.get_types_name() %}
+            <span class="type-tag">{{ type }}</span>{% if not loop.last %}, {% endif %}
+          {% endfor %}, *{{problem.points | int}}
         </div>
-      {% endif %}
 
-      <div class="blog-description">
-        <div class='content-description'>
-          {{ problem.description|markdown(lazy_load=True)|reference|str|safe }}
-          {% if problem.pdf_description %}
-            <embed src="{{url('problem_pdf_description', problem.code)}}" width="100%" height="500" type="application/pdf"
-                   style="margin-top: 0.5em">
+        {% if current_tab == 'request_public' %}
+          {% set pr = problem.public_request %}
+          {% if pr %}
+            <div class="request-info">
+              <span class="request-status {{ 'blue' if pr.status == 'P' else ('green' if pr.status == 'A' else 'red') }}">
+                {{ pr.get_status_display() }}
+              </span>
+              &middot; {{ _('Requested by') }} {{ link_user(pr.requested_by) }}
+              <span class="gray">{{ pr.created_at | date(_("N j, Y, g:i a")) }}</span>
+              {% if pr.reviewed_by %}
+                &middot; {{ _('Reviewed by') }} {{ link_user(pr.reviewed_by) }}
+              {% endif %}
+            </div>
+            {% if pr.feedback %}
+              <div class="feedback-box red">
+                <i class="fa fa-comment"></i> {{ pr.feedback }}
+              </div>
+            {% endif %}
           {% endif %}
+          <div class="request-info">
+            <b>{{ _('Auto-review') }}:</b>
+            {% set v = review_verdicts.get(problem.id) %}
+            {% set review_url = url('problem_review_dashboard', problem.code) %}
+            {% include "internal/publication_queue_verdict.html" %}
+          </div>
+        {% endif %}
+
+        <div class="blog-description">
+          <div class='content-description'>
+            {{ problem.description|markdown(lazy_load=True)|reference|str|safe }}
+            {% if problem.pdf_description %}
+              <embed src="{{url('problem_pdf_description', problem.code)}}" width="100%" height="500" type="application/pdf"
+                     style="margin-top: 0.5em">
+            {% endif %}
+          </div>
+          <div class="show-more"> {{_("...More")}} </div>
         </div>
-        <div class="show-more"> {{_("...More")}} </div>
       </div>
-    </div>
-    <div style="display: flex; flex-direction: column; gap: 0.5em; min-width: fit-content;">
-      {% if current_tab == 'public' %}
-        <button class="mark-private-button action-btn" data-problem-id="{{ problem.id }}">
-          <i class="fa fa-eye-slash"></i> {{_("Mark private")}}
-        </button>
-        {% if request.user.is_superuser %}
-          <button class="problem-tag-button action-btn" data-problem-code="{{ problem.code }}">
-            <i class="fa fa-magic"></i> {{_("Problem Tag")}}
+      <div style="display: flex; flex-direction: column; gap: 0.5em; min-width: fit-content;">
+        {% if current_tab == 'public' %}
+          <button class="mark-private-button action-btn" data-problem-id="{{ problem.id }}">
+            <i class="fa fa-eye-slash"></i> {{_("Mark private")}}
           </button>
+          {% if request.user.is_superuser %}
+            <button class="problem-tag-button action-btn" data-problem-code="{{ problem.code }}">
+              <i class="fa fa-magic"></i> {{_("Problem Tag")}}
+            </button>
+            <button class="improve-markdown-button action-btn" data-problem-code="{{ problem.code }}">
+              <i class="fa fa-magic"></i> {{_("Improve Markdown")}}
+            </button>
+          {% endif %}
+        {% elif current_tab == 'request_public' %}
+          {% set pr = problem.public_request %}
+          {% if (not problem.is_public or problem.is_organization_private) and pr and pr.status != 'A' %}
+            <button class="publish-button action-btn" data-problem-id="{{ problem.id }}">
+              <i class="fa fa-globe"></i> {{_("Publish")}}
+            </button>
+          {% endif %}
+          {% if pr and pr.status == 'P' %}
+            <button class="reject-button action-btn background-red white" data-problem-id="{{ problem.id }}" data-problem-name="{{ problem.name }}">
+              <i class="fa fa-times"></i> {{_("Reject")}}
+            </button>
+          {% endif %}
           <button class="improve-markdown-button action-btn" data-problem-code="{{ problem.code }}">
             <i class="fa fa-magic"></i> {{_("Improve Markdown")}}
           </button>
-        {% endif %}
-      {% elif current_tab == 'request_public' %}
-        {% set pr = problem.public_request %}
-        {% if (not problem.is_public or problem.is_organization_private) and pr and pr.status != 'A' %}
-          <button class="publish-button action-btn" data-problem-id="{{ problem.id }}">
-            <i class="fa fa-globe"></i> {{_("Publish")}}
+          <button class="problem-tag-button action-btn" data-problem-code="{{ problem.code }}">
+            <i class="fa fa-tag"></i> {{_("Problem Tag")}}
           </button>
         {% endif %}
-        {% if pr and pr.status == 'P' %}
-          <button class="reject-button action-btn background-red white" data-problem-id="{{ problem.id }}" data-problem-name="{{ problem.name }}">
-            <i class="fa fa-times"></i> {{_("Reject")}}
-          </button>
-        {% endif %}
-        <button class="improve-markdown-button action-btn" data-problem-code="{{ problem.code }}">
-          <i class="fa fa-magic"></i> {{_("Improve Markdown")}}
-        </button>
-        <button class="problem-tag-button action-btn" data-problem-code="{{ problem.code }}">
-          <i class="fa fa-tag"></i> {{_("Problem Tag")}}
-        </button>
-      {% endif %}
+      </div>
     </div>
-  </div>
-{% endfor %}
-{% if page_obj.num_pages > 1 %}
-  <div style="margin-top:10px;">{% include "list-pages.html" %}</div>
-{% endif %}
+  {% else %}
+    <p>{{ _('No matching problems.') }}</p>
+  {% endfor %}
+  {% if page_obj.num_pages > 1 %}
+    <div style="margin-top:10px;">{% include "list-pages.html" %}</div>
+  {% endif %}
 
 <!-- Suggestion Modal (Problem Tag) -->
-<div id="suggestion-modal" class="suggestion-modal">
-  <div class="suggestion-modal-content">
-    <div class="suggestion-modal-header">
-      <h3 id="modal-title">{{_("Suggestion Tag")}}</h3>
-      <span class="close">&times;</span>
-    </div>
-
-    <!-- Success Content -->
-    <div id="success-content">
-      <div id="success-info" class="alert alert-info">
-        <p><strong>{{_("AI Analysis Results")}}</strong></p>
-        <p>{{_("Review and modify the AI suggestions before applying them to the problem.")}}</p>
+  <div id="suggestion-modal" class="suggestion-modal">
+    <div class="suggestion-modal-content">
+      <div class="suggestion-modal-header">
+        <h3 id="modal-title">{{_("Suggestion Tag")}}</h3>
+        <span class="close">&times;</span>
       </div>
 
-      <form id="suggestion-form">
-        <div class="form-group">
-          <label for="suggested-points">{{_("Points")}}</label>
-          <input type="number" id="suggested-points" min="1" max="1000" step="1">
-          <div id="points-predicted" class="predicted-badge" style="display: none;"></div>
+    <!-- Success Content -->
+      <div id="success-content">
+        <div id="success-info" class="alert alert-info">
+          <p><strong>{{_("AI Analysis Results")}}</strong></p>
+          <p>{{_("Review and modify the AI suggestions before applying them to the problem.")}}</p>
         </div>
 
-        <div class="form-group">
-          <label for="suggested-types">{{_("Problem Types")}}</label>
-          <select id="suggested-types" multiple="multiple">
-          </select>
-          <div id="types-predicted" class="predicted-badge" style="display: none;"></div>
+        <form id="suggestion-form">
+          <div class="form-group">
+            <label for="suggested-points">{{_("Points")}}</label>
+            <input type="number" id="suggested-points" min="1" max="1000" step="1">
+            <div id="points-predicted" class="predicted-badge" style="display: none;"></div>
+          </div>
+
+          <div class="form-group">
+            <label for="suggested-types">{{_("Problem Types")}}</label>
+            <select id="suggested-types" multiple="multiple">
+            </select>
+            <div id="types-predicted" class="predicted-badge" style="display: none;"></div>
+          </div>
+        </form>
+      </div>
+
+      <div class="suggestion-actions">
+        <button type="button" class="action-btn background-gray cancel-modal">{{_("Cancel")}}</button>
+        <button type="button" class="action-btn" id="apply-suggestions">{{_("Apply Changes")}}</button>
+      </div>
+    </div>
+  </div>
+
+<!-- Exceptional publication confirmation -->
+  <div id="publication-override-modal" class="suggestion-modal" role="dialog" aria-modal="true" aria-labelledby="publication-override-title" aria-describedby="publication-override-explanation">
+    <div class="suggestion-modal-content">
+      <div class="suggestion-modal-header">
+        <h3 id="publication-override-title">{{ _('Publish problem?') }}</h3>
+        <button type="button" class="close" aria-label="{{ _('Close') }}">&times;</button>
+      </div>
+      <form id="publication-override-form">
+        <p id="publication-override-explanation">{{ _('This makes the problem public and removes organization restrictions. Check the current content and review before publishing; the review may be outdated, incomplete, or have findings.') }}</p>
+        <p id="publication-override-error" class="red" role="alert"></p>
+        <div class="suggestion-actions">
+          <button type="submit" class="action-btn" id="submit-publication-override">{{ _('Publish anyway') }}</button>
         </div>
       </form>
     </div>
-
-    <div class="suggestion-actions">
-      <button type="button" class="action-btn background-gray cancel-modal">{{_("Cancel")}}</button>
-      <button type="button" class="action-btn" id="apply-suggestions">{{_("Apply Changes")}}</button>
-    </div>
   </div>
-</div>
-
-<!-- Exceptional publication confirmation -->
-<div id="publication-override-modal" class="suggestion-modal" role="dialog" aria-modal="true" aria-labelledby="publication-override-title" aria-describedby="publication-override-explanation">
-  <div class="suggestion-modal-content">
-    <div class="suggestion-modal-header">
-      <h3 id="publication-override-title">{{ _('Publish problem?') }}</h3>
-      <button type="button" class="close" aria-label="{{ _('Close') }}">&times;</button>
-    </div>
-    <form id="publication-override-form">
-      <p id="publication-override-explanation">{{ _('This makes the problem public and removes organization restrictions. Check the current content and review before publishing; the review may be outdated, incomplete, or have findings.') }}</p>
-      <p id="publication-override-error" class="red" role="alert"></p>
-      <div class="suggestion-actions">
-        <button type="submit" class="action-btn" id="submit-publication-override">{{ _('Publish anyway') }}</button>
-      </div>
-    </form>
-  </div>
-</div>
 
 <!-- Reject Modal -->
-<div id="reject-modal" class="suggestion-modal">
-  <div class="suggestion-modal-content">
-    <div class="suggestion-modal-header">
-      <h3 id="reject-modal-title">{{_("Reject")}}</h3>
-      <span class="close">&times;</span>
-    </div>
+  <div id="reject-modal" class="suggestion-modal">
+    <div class="suggestion-modal-content">
+      <div class="suggestion-modal-header">
+        <h3 id="reject-modal-title">{{_("Reject")}}</h3>
+        <span class="close">&times;</span>
+      </div>
 
-    <div style="padding: 1em;">
-      <div class="form-group">
-        <label for="reject-feedback"><b>{{_("Feedback for the author")}}</b></label>
-        <textarea id="reject-feedback" rows="4" style="width: 100%; margin-top: 0.5em; padding: 0.5em;"
-                  placeholder="{{_('Explain why this request is being rejected...')}}"></textarea>
+      <div style="padding: 1em;">
+        <div class="form-group">
+          <label for="reject-feedback"><b>{{_("Feedback for the author")}}</b></label>
+          <textarea id="reject-feedback" rows="4" style="width: 100%; margin-top: 0.5em; padding: 0.5em;"
+                    placeholder="{{_('Explain why this request is being rejected...')}}"></textarea>
+        </div>
+      </div>
+
+      <div class="suggestion-actions">
+        <button type="button" class="action-btn background-gray cancel-modal">{{_("Cancel")}}</button>
+        <button type="button" class="action-btn background-red white" id="submit-reject">{{_("Reject")}}</button>
       </div>
     </div>
-
-    <div class="suggestion-actions">
-      <button type="button" class="action-btn background-gray cancel-modal">{{_("Cancel")}}</button>
-      <button type="button" class="action-btn background-red white" id="submit-reject">{{_("Reject")}}</button>
-    </div>
   </div>
-</div>
 
 <!-- Improve Markdown Preview Modal -->
-<div id="markdown-modal" class="suggestion-modal">
-  <div class="suggestion-modal-content" style="max-width: 800px;">
-    <div class="suggestion-modal-header">
-      <h3>{{_("Improved Markdown Preview")}}</h3>
-      <span class="close">&times;</span>
-    </div>
-
-    <div style="padding: 0 1em;">
-      <div class="queue-tabs" style="margin-bottom: 0;">
-        <a class="queue-tab active" id="markdown-tab-source" href="javascript:void(0)">{{_("Source")}}</a>
-        <a class="queue-tab" id="markdown-tab-preview" href="javascript:void(0)">{{_("Preview")}}</a>
+  <div id="markdown-modal" class="suggestion-modal">
+    <div class="suggestion-modal-content" style="max-width: 800px;">
+      <div class="suggestion-modal-header">
+        <h3>{{_("Improved Markdown Preview")}}</h3>
+        <span class="close">&times;</span>
       </div>
-    </div>
 
-    <div style="padding: 0 1em 1em;">
-      <div id="markdown-source-pane">
-        <textarea id="markdown-preview-content" style="width: 100%; min-height: 400px; font-family: monospace; font-size: 13px; padding: 10px; resize: vertical;"></textarea>
+      <div style="padding: 0 1em;">
+        <div class="queue-tabs" style="margin-bottom: 0;">
+          <a class="queue-tab active" id="markdown-tab-source" href="javascript:void(0)">{{_("Source")}}</a>
+          <a class="queue-tab" id="markdown-tab-preview" href="javascript:void(0)">{{_("Preview")}}</a>
+        </div>
       </div>
-      <div id="markdown-rendered-pane" class="content-description" style="display: none; min-height: 400px; max-height: 600px; overflow-y: auto; padding: 10px;">
-      </div>
-    </div>
 
-    <div class="suggestion-actions">
-      <button type="button" class="action-btn background-gray cancel-modal">{{_("Cancel")}}</button>
-      <button type="button" class="action-btn" id="apply-markdown">{{_("Apply")}}</button>
+      <div style="padding: 0 1em 1em;">
+        <div id="markdown-source-pane">
+          <textarea id="markdown-preview-content" style="width: 100%; min-height: 400px; font-family: monospace; font-size: 13px; padding: 10px; resize: vertical;"></textarea>
+        </div>
+        <div id="markdown-rendered-pane" class="content-description" style="display: none; min-height: 400px; max-height: 600px; overflow-y: auto; padding: 10px;">
+        </div>
+      </div>
+
+      <div class="suggestion-actions">
+        <button type="button" class="action-btn background-gray cancel-modal">{{_("Cancel")}}</button>
+        <button type="button" class="action-btn" id="apply-markdown">{{_("Apply")}}</button>
+      </div>
     </div>
   </div>
-</div>
 {% endblock %}

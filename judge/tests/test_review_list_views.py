@@ -328,6 +328,166 @@ class ReviewListViewTest(TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertFalse(response.context["problems"])
 
+    def test_problem_requests_default_to_pending_and_keep_public_history(self):
+        self.client.force_login(self.admin_profile.user)
+        Problem.objects.filter(pk=self.p_admin.pk).update(is_public=True)
+        Problem.dirty_cache(self.p_admin.pk)
+        PublicRequest.objects.create(
+            problem=self.p_author, requested_by=self.author_profile
+        )
+        public_request = PublicRequest.objects.create(
+            problem=self.p_admin,
+            requested_by=self.admin_profile,
+            status=PublicRequest.APPROVED,
+        )
+        url = "/internal/problem_queue"
+        response = self.client.get(url, {"tab": "request_public"})
+        self.assertContains(response, '<option value="P" selected>')
+        self.assertEqual(
+            [p.pk for p in response.context["problems"]], [self.p_author.pk]
+        )
+
+        for status, expected in (
+            ("all", {self.p_author.pk, self.p_admin.pk}),
+            ("A", {self.p_admin.pk}),
+        ):
+            response = self.client.get(url, {"tab": "request_public", "status": status})
+            self.assertEqual({p.pk for p in response.context["problems"]}, expected)
+
+        PublicRequest.objects.filter(pk=public_request.pk).update(
+            status=PublicRequest.PENDING
+        )
+        response = self.client.get(url, {"tab": "request_public"})
+        self.assertEqual(
+            [p.pk for p in response.context["problems"]], [self.p_author.pk]
+        )
+        dashboard = self.client.get("/problems/review/", {"search": self.p_admin.code})
+        link = html.fromstring(dashboard.content).xpath(
+            '//a[contains(@class, "publish-approved") and contains(@href, "#problem-row-%s")]/@href'
+            % self.p_admin.pk
+        )[0]
+        queue = self.client.get(link)
+        self.assertEqual([p.pk for p in queue.context["problems"]], [self.p_admin.pk])
+        bookmarked = self.client.get(link.replace("&status=all", ""))
+        self.assertEqual(
+            [p.pk for p in bookmarked.context["problems"]], [self.p_admin.pk]
+        )
+
+    def test_publication_queue_contest_tabs_require_superuser(self):
+        for tab in ("public_contests", "contest_requests"):
+            url = "/internal/problem_queue?tab=" + tab
+            self.assertEqual(self.client.get(url).status_code, 302)
+        self.client.force_login(self.author_profile.user)
+        for tab in ("public_contests", "contest_requests"):
+            response = self.client.get("/internal/problem_queue", {"tab": tab})
+            self.assertEqual(response.status_code, 403)
+
+    def test_public_contests_queue_excludes_restricted_contests(self):
+        ContestProblem.objects.create(
+            contest=self.c_author, problem=self.p_author, order=1, points=100
+        )
+        Contest.objects.filter(pk=self.c_author.pk).update(is_visible=True)
+        Contest.objects.filter(pk=self.c_unrequested.pk).update(
+            is_visible=True, is_organization_private=True
+        )
+        self.client.force_login(self.admin_profile.user)
+        response = self.client.get(
+            "/internal/problem_queue", {"tab": "public_contests"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [c.pk for c in response.context["contests"]], [self.c_author.pk]
+        )
+        self.assertEqual(response.context["pending_contest_request_count"], 0)
+        self.assertContains(response, 'action="/internal/problem_queue"')
+        self.assertContains(response, 'href="/contest/ca/problemset"')
+        self.assertContains(response, "Complete problemset")
+        self.assertContains(
+            response, 'action="/internal/contest_queue/ca/mark_private"'
+        )
+        self.assertNotContains(response, 'href="/contest/ca/review')
+        response = self.client.get(
+            "/internal/problem_queue",
+            {"tab": "public_contests", "authors": self.outsider_profile.pk},
+        )
+        self.assertFalse(response.context["contests"])
+
+    def test_contest_request_queue_uses_latest_submission_time_and_bound_review(self):
+        now = timezone.now()
+        original = ContestPublicRequest.objects.get(contest=self.c_author)
+        run = ContestReviewRun.objects.filter(contest=self.c_author).get()
+        ContestPublicRequest.objects.filter(pk=original.pk).update(
+            created_at=now - timezone.timedelta(days=10),
+            updated_at=now,
+            review_run=run,
+        )
+        older = ContestPublicRequest.objects.create(
+            contest=self.c_unrequested, requested_by=self.admin_profile
+        )
+        ContestPublicRequest.objects.filter(pk=older.pk).update(
+            updated_at=now - timezone.timedelta(days=1)
+        )
+        ContestProblem.objects.create(
+            contest=self.c_author, problem=self.p_admin, order=2, points=200
+        )
+        ContestProblem.objects.create(
+            contest=self.c_author, problem=self.p_author, order=1, points=100
+        )
+
+        self.client.force_login(self.admin_profile.user)
+        url = "/internal/problem_queue"
+        response = self.client.get(url, {"tab": "contest_requests"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["pending_contest_request_count"], 2)
+        self.assertEqual(
+            [c.pk for c in response.context["contests"]],
+            [self.c_unrequested.pk, self.c_author.pk],
+        )
+        page = html.fromstring(response.content)
+        self.assertEqual(
+            page.xpath('//article[.//a[@href="/contest/ca"]]//tbody/tr/td[1]/a/text()'),
+            [self.p_author.name, self.p_admin.name],
+        )
+        self.assertContains(response, 'href="/contest/ca/review?run_id=%s"' % run.pk)
+        self.assertContains(response, 'action="/contest/ca/review/accept"')
+        self.assertContains(response, 'action="/contest/ca/review/reject"')
+        self.assertContains(response, 'href="/user/author1"')
+        with patch.object(InternalProblemQueue, "paginate_by", 1):
+            second_page = self.client.get(url, {"tab": "contest_requests", "page": 2})
+            self.assertEqual(
+                [c.pk for c in second_page.context["contests"]], [self.c_author.pk]
+            )
+            self.assertEqual(second_page.context["pending_contest_request_count"], 2)
+            self.assertIn("tab=contest_requests", second_page.context["page_prefix"])
+
+        ContestPublicRequest.objects.filter(pk=original.pk).update(
+            status=ContestPublicRequest.WITHDRAWN
+        )
+        with patch.object(InternalProblemQueue, "paginate_by", 1):
+            refreshed = self.client.get(url, {"tab": "contest_requests", "page": 2})
+        self.assertEqual(refreshed.status_code, 200)
+        self.assertEqual(refreshed.context["page_obj"].number, 1)
+        self.assertEqual(
+            [row.pk for row in refreshed.context["contests"]], [self.c_unrequested.pk]
+        )
+        ContestReviewRun.objects.filter(pk=run.pk).update(current_stale=True)
+        pin = self.client.get(
+            url,
+            {
+                "tab": "contest_requests",
+                "status": ContestPublicRequest.WITHDRAWN,
+                "verdict": "stale",
+                "search": "ca",
+                "authors": self.author_profile.pk,
+            },
+        )
+        self.assertEqual(
+            [row.pk for row in pin.context["contests"]], [self.c_author.pk]
+        )
+        self.assertContains(pin, "Needs re-review")
+        self.assertContains(pin, "Withdrawn")
+        self.assertNotContains(pin, 'action="/internal/contest_queue/ca/mark_private"')
+
     def test_review_list_status_colors(self):
         self.client.force_login(self.admin_profile.user)
         cases = (
