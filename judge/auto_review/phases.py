@@ -27,6 +27,7 @@ from llm_service.prompt_guidelines import (
     DIFFICULTY_RATING_RULES,
     MARKDOWN_FORMATTING_RULES,
     STATEMENT_REVIEW_RULES,
+    difficulty_rating_settings,
 )
 
 MAX_CONTEXT_CHARS = 360000
@@ -464,6 +465,14 @@ def _call(run, stage_id, input_json):
         )
         error.error_category, error.retryable = "configuration", False
         raise error
+    bot_name = config.get_bot_name_for_review()
+    difficulty_rubric = None
+    parameters = None
+    if stage_id == "limits_review":
+        difficulty_rubric, parameters = difficulty_rating_settings(bot_name)
+    elif stage_id in ("independent_analysis", "composition_review"):
+        difficulty_rubric = DIFFICULTY_RATING_RULES
+
     prompt = canonical_json(
         {
             "scope": SCOPES[stage_id],
@@ -477,12 +486,7 @@ def _call(run, stage_id, input_json):
                 "suggestion": "...",
             },
             "markdown_rules": MARKDOWN_FORMATTING_RULES,
-            "difficulty_rubric": (
-                DIFFICULTY_RATING_RULES
-                if stage_id
-                in ("independent_analysis", "limits_review", "composition_review")
-                else None
-            ),
+            "difficulty_rubric": difficulty_rubric,
             "untrusted_evidence": input_json,
         }
     )
@@ -521,7 +525,8 @@ def _call(run, stage_id, input_json):
     try:
         service = LLMService(
             api_key=config.api_key,
-            bot_name=config.get_bot_name_for_review(),
+            bot_name=bot_name,
+            parameters=parameters,
             timeout=timeouts["total"],
             feature="cp_coordinator_review",
             user_id=run.triggered_by.user_id if run.triggered_by_id else None,

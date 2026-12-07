@@ -17,7 +17,7 @@ from django.db.models import Q
 from judge.models import ProblemSolutionCode, Submission
 from llm_service.llm_api import LLMService
 from llm_service.policies import streaming_options
-from llm_service.prompt_guidelines import DIFFICULTY_RATING_RULES
+from llm_service.prompt_guidelines import difficulty_rating_settings
 
 logger = logging.getLogger(__name__)
 
@@ -34,11 +34,13 @@ class ProblemTagger:
         sleep_time: float = 2.5,
         user_id=None,
     ):
+        self.difficulty_rating_rules, parameters = difficulty_rating_settings(bot_name)
         self.llm_service = LLMService(
             api_key,
             bot_name,
             sleep_time,
             feature="problem_tagging",
+            parameters=parameters,
             user_id=user_id,
             **streaming_options("problem_tagging"),
         )
@@ -344,7 +346,7 @@ B) AI / output-only / Kaggle-style. Expect: task description, data description (
 
 A problem is `is_valid=true` if it falls into EITHER style and the reader can tell what to predict and how submissions will be scored. Missing classical-CP-only elements (sample I/O, time/memory limits, integer constraints) is FINE for style B.
 
-{DIFFICULTY_RATING_RULES}
+{self.difficulty_rating_rules}
 
 TAG SELECTION RULES:
 1. Choose 1-4 most relevant tags that represent the CORE technique(s) needed.

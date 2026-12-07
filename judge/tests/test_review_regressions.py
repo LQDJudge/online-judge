@@ -18,18 +18,31 @@ from judge.views.problem_data import ProblemValidatorSaveView
 
 @override_settings(LANGUAGE_CODE="en")
 class ReviewInputRegressionTests(SimpleTestCase):
-    def test_problem_tagger_includes_shared_difficulty_rules(self):
-        tagger = ProblemTagger.__new__(ProblemTagger)
-        tagger.llm_service = Mock()
-        tagger.llm_service.call_llm_with_files.return_value = (
-            '{"is_valid": true, "points": 1000, "tags": ["dp"]}'
-        )
-        result = tagger.analyze_and_tag_problem("Statement", ["dp"])
-        self.assertTrue(result["is_valid"])
-        self.assertIn(
-            "DIFFICULTY",
-            tagger.llm_service.call_llm_with_files.call_args.args[2].upper(),
-        )
+    def test_problem_tagger_selects_hydrogen_prompt_and_request_parameters(self):
+        cases = [
+            ("Gemini-3-Flash", {}),
+            ("Gemini-4-Hydrogen", {"thinking_level": "high", "web_search": True}),
+            ("gemini-4-hydrogen", {"thinking_level": "high", "web_search": True}),
+        ]
+        for model, parameters in cases:
+            with self.subTest(model=model):
+                tagger = ProblemTagger(api_key="offline", bot_name=model)
+                with patch.object(tagger.llm_service, "_get_response") as response:
+                    response.return_value = (
+                        '{"is_valid": true, "points": 1673, "tags": ["dp", "unknown"]}'
+                    )
+                    result = tagger.analyze_and_tag_problem("Statement", ["dp"])
+
+                response.assert_called_once()
+                system, user = response.call_args.args[0]
+                self.assertIn("DIFFICULTY RATING GUIDELINES", system.content)
+                self.assertEqual(
+                    "FINAL SCORE CALIBRATION" in system.content, bool(parameters)
+                )
+                self.assertEqual(user.parameters, parameters)
+                self.assertTrue(result["is_valid"])
+                self.assertEqual(result["points"], 1673)
+                self.assertEqual(result["tags"], ["dp"])
 
     def test_validator_save_rejects_invalid_input_cleanly(self):
         view = ProblemValidatorSaveView()
