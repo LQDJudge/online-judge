@@ -1,6 +1,7 @@
 """Offline streaming regressions: no network, provider charges or long sleeps."""
 
 import asyncio
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -285,6 +286,52 @@ class StreamDeadlineTests(SimpleTestCase):
         self.assertEqual(caught.exception.raw_response, error.raw_response)
         self.assertTrue(provider.call_args.kwargs["raise_errors"])
         self.assertEqual(provider.call_args.kwargs["timeout"], 480)
+
+    @patch("judge.auto_review.phases.get_config")
+    @patch("judge.auto_review.phases.LLMService")
+    def test_review_calibrates_only_new_hydrogen_difficulty_scores(
+        self, provider, config
+    ):
+        config.return_value.api_key = "offline"
+        cases = [
+            ("Gemini-4-Hydrogen", "problem", "limits_review", True),
+            ("Gemini-3-Flash", "problem", "limits_review", False),
+            ("Gemini-4-Hydrogen", "problem", "independent_analysis", False),
+            ("Gemini-4-Hydrogen", "contest", "composition_review", False),
+        ]
+        for bot_name, kind, stage, calibrates in cases:
+            with self.subTest(bot_name=bot_name, stage=stage):
+                config.return_value.get_bot_name_for_review.return_value = bot_name
+                response = {
+                    "assessment": "pass",
+                    "feedback": "Assessment completed.",
+                    "findings": [],
+                    "evidence": {
+                        "analysis": {"approach": "A sample analysis."},
+                        "difficulty": 1673,
+                        "rationale": "A sample rating.",
+                    },
+                }
+                provider.return_value.call_llm.return_value = json.dumps(response)
+                result = _call(run_fixture(), stage, {"kind": kind})
+                prompt = json.loads(provider.return_value.call_llm.call_args.args[0])
+
+                self.assertEqual(result["evidence"]["difficulty"], 1673)
+                self.assertIn(
+                    "DIFFICULTY RATING GUIDELINES", prompt["difficulty_rubric"]
+                )
+                self.assertEqual(
+                    "FINAL SCORE CALIBRATION" in prompt["difficulty_rubric"],
+                    calibrates,
+                )
+                self.assertEqual(
+                    provider.call_args.kwargs["parameters"],
+                    (
+                        {"thinking_level": "high", "web_search": True}
+                        if calibrates
+                        else None
+                    ),
+                )
 
     @override_settings(REVIEW_LLM_TIMEOUT=600)
     @patch("judge.auto_review.phases.LLMService")
