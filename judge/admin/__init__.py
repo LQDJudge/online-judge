@@ -21,6 +21,7 @@ from judge.admin.organization import (
     OrganizationAdmin,
     OrganizationRequestAdmin,
     OfficialSchoolAdmin,
+    OrganizationApiKeyAdmin,
 )
 from judge.admin.problem import ProblemAdmin, ProblemPointsVoteAdmin
 from judge.admin.profile import ProfileAdmin, RegistrationAdmin, UserAdmin
@@ -60,6 +61,7 @@ from judge.models import (
     NavigationBar,
     Organization,
     OfficialSchool,
+    OrganizationApiKey,
     OrganizationRequest,
     Problem,
     ProblemGroup,
@@ -96,6 +98,7 @@ admin.site.register(MiscConfig)
 admin.site.register(NavigationBar, NavigationBarAdmin)
 admin.site.register(Organization, OrganizationAdmin)
 admin.site.register(OfficialSchool, OfficialSchoolAdmin)
+admin.site.register(OrganizationApiKey, OrganizationApiKeyAdmin)
 admin.site.register(OrganizationRequest, OrganizationRequestAdmin)
 admin.site.register(Problem, ProblemAdmin)
 admin.site.register(ProblemGroup, ProblemGroupAdmin)

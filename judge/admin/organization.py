@@ -9,7 +9,11 @@ from django.utils.html import format_html
 from django.utils.translation import gettext, gettext_lazy as _
 from reversion.admin import VersionAdmin
 
-from judge.models import Organization, OfficialSchool, Profile
+from judge.models import (
+    OfficialSchool,
+    Organization,
+    Profile,
+)
 from judge.services.official_school import (
     can_manage_school,
     configure_school,
@@ -354,3 +358,50 @@ class OrganizationRequestAdmin(admin.ModelAdmin):
 
     username.short_description = _("username")
     username.admin_order_field = "user__user__username"
+
+
+class OrganizationApiKeyAdmin(admin.ModelAdmin):
+    list_display = (
+        "name",
+        "prefix",
+        "is_active",
+        "can_manage_members",
+        "can_read_results",
+        "can_link_accounts",
+        "last_used_at",
+    )
+    list_filter = ("is_active",)
+    search_fields = ("name", "prefix")
+    filter_horizontal = ("organizations",)
+    readonly_fields = ("prefix", "created_by", "created_at", "last_used_at")
+
+    def has_module_permission(self, request):
+        return request.user.is_superuser
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_add_permission(self, request):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def save_model(self, request, obj, form, change):
+        full_key = None
+        if not change:
+            full_key = obj.issue()
+            obj.created_by = request.profile
+        super().save_model(request, obj, form, change)
+        if full_key:
+            messages.warning(
+                request,
+                format_html(
+                    "{} <code>{}</code>",
+                    _("Copy this key now. It will not be shown again:"),
+                    full_key,
+                ),
+            )

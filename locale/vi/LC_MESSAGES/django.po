@@ -21951,3 +21951,55 @@ msgstr ""
 
 msgid "This contest is no longer public site-wide."
 msgstr "Kỳ thi này không còn được công khai trên toàn trang."
+
+#: judge/models/organization_api.py
+msgid "manage members"
+msgstr "Quản lý thành viên"
+
+#: judge/models/organization_api.py
+msgid "read member results"
+msgstr "Đọc kết quả thành viên"
+
+#: judge/models/organization_api.py
+msgid "verify accounts"
+msgstr "Xác minh tài khoản"
+
+#: judge/models/organization_api.py
+msgid "return URL after linking"
+msgstr "Địa chỉ quay về sau khi liên kết"
+
+#: judge/models/organization_api.py
+msgid "Where a user is sent after agreeing to link their account."
+msgstr "Nơi người dùng được chuyển tới sau khi đồng ý liên kết tài khoản."
+
+#: judge/models/organization_api.py
+msgid "active"
+msgstr "Đang dùng"
+
+#: judge/models/organization_api.py
+msgid "last used at"
+msgstr "Lần dùng gần nhất"
+
+#: judge/models/organization_api.py
+msgid "organization API key"
+msgstr "khoá API của nhóm"
+
+#: judge/models/organization_api.py
+msgid "organization API keys"
+msgstr "khoá API của nhóm"
+
+#: judge/admin/organization.py
+msgid "Copy this key now. It will not be shown again:"
+msgstr "Hãy sao chép khoá này ngay, khoá sẽ không hiện lại:"
+
+#: judge/views/api/org_api.py
+msgid "This link request is not valid."
+msgstr "Yêu cầu liên kết này không hợp lệ."
+
+#: judge/views/api/org_api.py
+msgid "Link your account"
+msgstr "Liên kết tài khoản"
+
+#: templates/organization/api-link.html
+msgid "%(name)s wants to know your LQDOJ username (%(user)s)."
+msgstr "%(name)s muốn biết tên tài khoản LQDOJ của bạn (%(user)s)."

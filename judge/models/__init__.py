@@ -1,6 +1,7 @@
 from reversion import revisions
 
 from judge.models.official_school import OfficialSchool
+from judge.models.organization_api import OrganizationApiKey
 from judge.models.choices import (
     ACE_THEMES,
     TIMEZONE,
