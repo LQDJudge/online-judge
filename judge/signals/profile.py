@@ -7,7 +7,7 @@ from judge.models import Profile, Organization
 from judge.models.profile import (
     _get_profile,
     get_profile_public_identity,
-    invalidate_standings_on_commit,
+    invalidate_top_users_on_commit,
 )
 
 
@@ -32,14 +32,14 @@ def check_standings_activity_change(
 
 @receiver(post_save, sender=User)
 def on_user_save(sender, instance, **kwargs):
-    if getattr(instance, "_standings_activity_changed", False):
-        invalidate_standings_on_commit()
     try:
         profile = instance.profile
         _get_profile.dirty(profile.id)
         get_profile_public_identity.dirty(profile.id)
     except:
-        pass
+        return
+    if getattr(instance, "_standings_activity_changed", False):
+        invalidate_top_users_on_commit([profile.id])
 
 
 @receiver(m2m_changed, sender=Profile.organizations.through)

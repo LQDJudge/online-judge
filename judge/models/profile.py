@@ -1,12 +1,9 @@
 from operator import mul
 import os
 from datetime import datetime
-from functools import partial
-from uuid import uuid4
 
 from django.conf import settings
 from django.contrib.auth.models import User
-from django.core.cache import cache
 from django.core.validators import RegexValidator
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, models, transaction
@@ -40,27 +37,6 @@ __all__ = [
     "UsernameModerationCase",
     "DYNAMIC_EFFECT_CHOICES",
 ]
-
-STANDINGS_CACHE_VERSION_KEY = "profile-standings-version"
-
-
-def get_standings_cache_version():
-    return cache.get_or_set(STANDINGS_CACHE_VERSION_KEY, lambda: uuid4().hex, None)
-
-
-def invalidate_standings_on_commit():
-    transaction.on_commit(
-        lambda: cache.set(STANDINGS_CACHE_VERSION_KEY, uuid4().hex, None)
-    )
-
-
-standings_cache = partial(
-    cache_wrapper,
-    timeout=1800,
-    transaction_sensitive=True,
-    key_version=get_standings_cache_version,
-)
-
 
 TSHIRT_SIZES = (
     ("S", "Small (S)"),
@@ -769,11 +745,8 @@ class Profile(CacheableModel):
             .exists()
         )
         super().save(*args, **kwargs)
-        get_points_rank.dirty(self.id)
-        get_rating_rank.dirty(self.id)
-        get_contribution_rank.dirty(self.id)
         if listing_changed:
-            invalidate_standings_on_commit()
+            invalidate_top_users_on_commit([self.pk])
 
     class Meta:
         indexes = [
@@ -792,28 +765,22 @@ class Profile(CacheableModel):
         verbose_name_plural = _("user profiles")
 
 
-@standings_cache(prefix="grr")
 def get_rating_rank(profile):
-    if profile.rating:
-        return get_standings_rank(profile, "rating", profile.rating)
+    return get_standings_rank(profile, "rating")
 
 
-@standings_cache(prefix="gpr")
 def get_points_rank(profile):
-    return get_standings_rank(profile, "performance_points", profile.performance_points)
+    return get_standings_rank(profile, "performance_points", include_zero=True)
 
 
-@standings_cache(prefix="gcrank")
 def get_contribution_rank(profile):
-    if profile.contribution_points:
-        return get_standings_rank(
-            profile, "contribution_points", profile.contribution_points
-        )
+    return get_standings_rank(profile, "contribution_points")
 
 
-def get_standings_rank(profile, field, value):
+def get_standings_rank(profile, field, *, include_zero=False):
     eligible = Profile.eligible_for_standings()
-    if eligible.filter(pk=profile.pk).exists():
+    value = eligible.filter(pk=profile.pk).values_list(field, flat=True).first()
+    if value or (include_zero and value == 0):
         return eligible.filter(**{f"{field}__gt": value}).count() + 1
 
 
@@ -1101,7 +1068,12 @@ def _get_about(profile_id):
     return results[0]
 
 
-@standings_cache(prefix="Pgtrpi", expected_type=list)
+@cache_wrapper(
+    prefix="standings-top-rating",
+    timeout=1800,
+    expected_type=list,
+    transaction_sensitive=True,
+)
 def _get_top_rating_profile_inner(organization_id):
     qs = (
         Profile.eligible_for_standings()
@@ -1118,7 +1090,12 @@ def get_top_rating_profile(organization_id=None):
     return Profile.get_cached_instances(*profile_ids)
 
 
-@standings_cache(prefix="Pgtspi", expected_type=list)
+@cache_wrapper(
+    prefix="standings-top-score",
+    timeout=1800,
+    expected_type=list,
+    transaction_sensitive=True,
+)
 def _get_top_score_profile_inner(organization_id=None):
     qs = (
         Profile.eligible_for_standings()
@@ -1135,7 +1112,12 @@ def get_top_score_profile(organization_id=None):
     return Profile.get_cached_instances(*profile_ids)
 
 
-@standings_cache(prefix="Pgtcpi2", expected_type=list)
+@cache_wrapper(
+    prefix="standings-top-contribution",
+    timeout=1800,
+    expected_type=list,
+    transaction_sensitive=True,
+)
 def _get_top_contribution_profile_inner(organization_id=None):
     qs = (
         Profile.eligible_for_standings()
@@ -1157,6 +1139,26 @@ def get_top_contribution_profile(organization_id=None):
     for profile in profiles:
         profile.contribution_points = scores.get(profile.id, 0)
     return profiles
+
+
+def invalidate_top_users_on_commit(profile_ids):
+    """Clear top-user lists for the site and the affected profiles' organizations."""
+
+    def invalidate():
+        scopes = [(None,)] + [
+            (org_id,)
+            for org_id in Profile.organizations.through.objects.filter(
+                profile_id__in=profile_ids
+            )
+            .order_by()
+            .values_list("organization_id", flat=True)
+            .distinct()
+        ]
+        _get_top_rating_profile_inner.dirty_multi(scopes)
+        _get_top_score_profile_inner.dirty_multi(scopes)
+        _get_top_contribution_profile_inner.dirty_multi(scopes)
+
+    transaction.on_commit(invalidate)
 
 
 def _get_organization_batch(args_list):

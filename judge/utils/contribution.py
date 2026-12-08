@@ -451,8 +451,7 @@ def purge_downvotes_from(flagged_voter_ids):
         "comments_rescored": int,
       }
 
-    The caller is responsible for dirtying get_contribution_rank and
-    recomputing Profile.contribution_points.
+    The caller is responsible for recomputing Profile.contribution_points.
     """
     if not flagged_voter_ids:
         return _empty_purge_stats()
@@ -477,8 +476,7 @@ def _purge_downvote_rows(pv_rows, cv_rows):
     affected PageVote.score / Comment.score, and dirty the same caches the
     normal vote path dirties. Shared by purge_downvotes_from (global, by voter)
     and purge_brigade_downvotes (surgical, by voter+author). Returns a stats
-    dict. The caller dirties get_contribution_rank and recomputes
-    Profile.contribution_points.
+    dict. The caller recomputes Profile.contribution_points.
     """
     stats = _empty_purge_stats()
 
@@ -773,7 +771,7 @@ def purge_brigade_downvotes(brigades):
     (their votes on other authors are left untouched). `brigades` is the dict
     returned by detect_targeted_downvote_brigades. Returns the same stats dict
     as purge_downvotes_from. The caller recomputes affected authors'
-    contribution_points and dirties get_contribution_rank.
+    contribution_points.
     """
     if not brigades:
         return _empty_purge_stats()

@@ -38,18 +38,12 @@ def filter_args(args_list):
 
 
 def cache_wrapper(
-    prefix,
-    timeout=None,
-    expected_type=None,
-    batch_fn=None,
-    transaction_sensitive=False,
-    key_version=None,
+    prefix, timeout=None, expected_type=None, batch_fn=None, transaction_sensitive=False
 ):
     """Cache results; opt out inside transactions for mutable authorization data.
 
     Transaction-sensitive results neither read nor populate shared cache until
     commit. Callers still invalidate before writes and again after commit.
-    A key_version callback can invalidate a family of cached results together.
     """
 
     def decorator(func):
@@ -65,9 +59,6 @@ def cache_wrapper(
             key = prefix + ":" + ":".join(args_list)
             key = "".join("_" if ord(char) <= 32 else char for char in key)
             return key
-
-        def versioned_key(key, version):
-            return f"{key}:{version}" if version is not None else key
 
         owner = f"{func.__module__}.{func.__qualname__}"
         existing = _CACHE_PREFIXES.get(prefix)
@@ -86,8 +77,7 @@ def cache_wrapper(
         def wrapper(*args, **kwargs):
             if transaction_sensitive and connection.in_atomic_block:
                 return func(*args, **kwargs)
-            version = key_version() if key_version else None
-            cache_key = versioned_key(get_key(*args, **kwargs), version)
+            cache_key = get_key(*args, **kwargs)
             result = cache.get(cache_key)
 
             if result is not None and _validate_type(cache_key, result):
@@ -101,8 +91,7 @@ def cache_wrapper(
             return result
 
         def dirty(*args, **kwargs):
-            version = key_version() if key_version else None
-            cache_key = versioned_key(get_key(*args, **kwargs), version)
+            cache_key = get_key(*args, **kwargs)
             cache.delete(cache_key)
 
         def batch(args_list):
@@ -129,8 +118,7 @@ def cache_wrapper(
                     if batch_fn
                     else [func(*args) for args in args_list]
                 )
-            version = key_version() if key_version else None
-            keys = [versioned_key(get_key(*args), version) for args in args_list]
+            keys = [get_key(*args) for args in args_list]
             key_to_args = dict(zip(keys, args_list))
 
             results = cache.get_many(keys)
@@ -161,8 +149,7 @@ def cache_wrapper(
             return [None if r == NONE_RESULT else r for r in final_results]
 
         def dirty_multi(args_list):
-            version = key_version() if key_version else None
-            keys = [versioned_key(get_key(*args), version) for args in args_list]
+            keys = [get_key(*args) for args in args_list]
             cache.delete_many(keys)
 
         wrapper.dirty = dirty

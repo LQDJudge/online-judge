@@ -243,6 +243,11 @@ class StandingsEligibilityCacheTest(TransactionTestCase):
             get_top_contribution_profile,
         )
 
+        def assert_widgets(expected):
+            for widget in widgets:
+                for scope in (None, group.pk):
+                    self.assertEqual([p.pk for p in widget(scope)], expected)
+
         def assert_standings(rank, expected):
             for rank_helper in rank_helpers:
                 self.assertEqual(rank_helper(second), rank)
@@ -250,13 +255,11 @@ class StandingsEligibilityCacheTest(TransactionTestCase):
                 self.assertIsNone(rank_helper(inactive))
                 if leader.pk not in expected:
                     self.assertIsNone(rank_helper(leader))
-            for widget in widgets:
-                for scope in (None, group.pk):
-                    self.assertEqual([p.pk for p in widget(scope)], expected)
+            assert_widgets(expected)
 
         assert_standings(2, [leader.pk, second.pk])
         with self.assertNumQueries(0):
-            assert_standings(2, [leader.pk, second.pk])
+            assert_widgets([leader.pk, second.pk])
 
         leader.user.is_active = False
         leader.user.save(update_fields=["is_active"])

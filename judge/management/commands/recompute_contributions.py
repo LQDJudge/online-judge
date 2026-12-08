@@ -1,7 +1,6 @@
 from django.core.management.base import BaseCommand
 
 from judge.models import Profile
-from judge.models.profile import get_contribution_rank
 from judge.utils.contribution import (
     bulk_compute_contributions,
     compute_contribution,
@@ -71,7 +70,6 @@ class Command(BaseCommand):
                 contribution_points=new_points,
             )
             Profile.dirty_cache(profile.id)
-            get_contribution_rank.dirty(Profile(id=profile.id))
             self.stdout.write(
                 self.style.SUCCESS(
                     f"Updated {username}: contribution_points = {new_points}"
@@ -157,8 +155,6 @@ class Command(BaseCommand):
             contribution_points=0
         )
         Profile.dirty_cache(*previous_profile_ids)
-        # cache_wrapper keys Profile arguments by ID; no model instances needed.
-        get_contribution_rank.dirty_multi([(pid,) for pid in previous_profile_ids])
         self.stdout.write(f"  Reset {updated} profiles to 0")
 
         batch_size = 500
@@ -170,7 +166,6 @@ class Command(BaseCommand):
                 Profile.objects.filter(id=pid).update(
                     contribution_points=scores[pid],
                 )
-                get_contribution_rank.dirty(Profile(id=pid))
                 updated += 1
             Profile.dirty_cache(*batch)
             self.stdout.write(

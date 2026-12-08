@@ -46,6 +46,7 @@ from django.contrib.sites.shortcuts import get_current_site
 from reversion import revisions
 
 from chat_box.models import Room, RoomBan, UserRoom
+from judge.caching import cache_wrapper
 from judge.forms import (
     EditOrganizationForm,
     AddOrganizationForm,
@@ -93,7 +94,6 @@ from judge.views.feed import FeedView
 from judge.models.profile import (
     get_top_rating_profile,
     get_top_score_profile,
-    standings_cache,
 )
 from judge.services.member_batches import organization_member_plan
 from judge.services.official_school import (
@@ -123,8 +123,13 @@ def _pending_join_request_id(organization, profile):
     )
 
 
-@standings_cache(prefix="Pgtcpi4", expected_type=list)
-def _get_top_contributors_inner(organization_id):
+@cache_wrapper(
+    prefix="organization-contribution-scores",
+    timeout=1800,
+    expected_type=list,
+    transaction_sensitive=True,
+)
+def _get_organization_contribution_scores(organization_id):
     """
     Calculate contribution scores for users in a community.
     All contributions are credited to authors (post authors get post votes, comment authors get comment votes).
@@ -199,14 +204,7 @@ def _get_top_contributors_inner(organization_id):
 
     # Calculate total scores: posts*3 + post_votes*3 + comments*1 + comment_votes*1
     results = []
-    eligible_ids = set(
-        Profile.eligible_for_standings()
-        .filter(pk__in=scores)
-        .values_list("pk", flat=True)
-    )
     for profile_id, data in scores.items():
-        if profile_id not in eligible_ids:
-            continue
         total = (
             data["posts"] * 3
             + data["post_votes"] * 3
@@ -227,12 +225,18 @@ def _get_top_contributors_inner(organization_id):
 
     # Sort by total score descending
     results.sort(key=lambda x: -x[1])
-    return results[:10]
+    return results
 
 
 def get_top_contributors(organization_id):
     """Get top contributors for a community organization"""
-    results = _get_top_contributors_inner(organization_id)
+    scores = _get_organization_contribution_scores(organization_id)
+    eligible_ids = set(
+        Profile.eligible_for_standings()
+        .filter(pk__in=[row[0] for row in scores])
+        .values_list("pk", flat=True)
+    )
+    results = [row for row in scores if row[0] in eligible_ids][:10]
     if not results:
         return []
 
