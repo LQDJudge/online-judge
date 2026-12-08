@@ -88,6 +88,7 @@ from judge.models.problem_review import ProblemReviewRun
 from judge.models.profile import (
     dirty_profile_public_identity_for_user,
     get_profile_public_identity,
+    invalidate_top_users_on_commit,
 )
 from judge.auto_review.verdict import batched_verdicts, verdict_for_run
 from judge.auto_review.publication import (
@@ -2828,6 +2829,8 @@ class InternalProfileModeration(InternalView, ListView):
                 disabled_user_count = User.objects.filter(pk__in=user_ids).update(
                     is_active=False
                 )
+                if profile_ids:
+                    invalidate_top_users_on_commit(profile_ids)
                 updated_case_count = cases.filter(user_id__in=user_ids).update(
                     status=ProfileModerationCase.STATUS_REVIEWED,
                     decision=ProfileModerationCase.DECISION_BLOCK,

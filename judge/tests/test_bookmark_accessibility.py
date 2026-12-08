@@ -333,4 +333,63 @@ class BookmarkAccessibilityTestCase(TestCase):
             [public.name],
         )
         ranking_url = reverse("contest_ranking", args=[public.key])
-        self.assertContains(response, f'href="{ranking_url}?user={self.user.username}"')
+        self.assertContains(
+            response, f'href="{ranking_url}?user={self.user.username}&amp;virtual=0"'
+        )
+
+    def test_recent_rated_contest_links_to_the_standings_rank(self):
+        self.profile.rating = 1500
+        self.profile.save(update_fields=["rating"])
+        contest = self._create_contest("recent_rated_disqualified")
+        participation = ContestParticipation.objects.create(
+            contest=contest,
+            user=self.profile,
+            real_start=contest.start_time,
+            score=200,
+        )
+        for username, score, virtual in [
+            ("runner_up", 100, ContestParticipation.LIVE),
+            ("disqualified_tie", -9999, ContestParticipation.LIVE),
+            ("virtual_leader", 300, 1),
+        ]:
+            user = User.objects.create_user(username=username)
+            profile, _ = Profile.objects.get_or_create(
+                user=user, defaults={"language": self.language}
+            )
+            ContestParticipation.objects.create(
+                contest=contest,
+                user=profile,
+                score=score,
+                virtual=virtual,
+                is_disqualified=score == -9999,
+                real_start=contest.start_time,
+            )
+        Rating.objects.create(
+            user=self.profile,
+            contest=contest,
+            participation=participation,
+            rank=1,
+            rating=1500,
+            mean=1500,
+            performance=1500,
+            last_rated=contest.end_time,
+        )
+        url = reverse("user_page", args=[self.user.username])
+        response = self.client.get(url, HTTP_ACCEPT_LANGUAGE="en")
+        self.assertEqual(response.context["recent_rated_contests"][0]["ranking"], 1)
+
+        ContestParticipation.objects.filter(pk=participation.pk).update(
+            is_disqualified=True, score=-9999
+        )
+        response = self.client.get(url, HTTP_ACCEPT_LANGUAGE="en")
+        recent = response.context["recent_rated_contests"][0]
+        standings = self.client.get(recent["rank_link"])
+        self.assertEqual(standings.context["my_rank"], 2)
+        self.assertEqual(recent["ranking"], standings.context["my_rank"])
+        self.assertContains(response, '&amp;virtual=0">2</a>')
+
+        contest.scoreboard_visibility = Contest.SCOREBOARD_AFTER_CONTEST
+        contest.save(update_fields=["scoreboard_visibility"])
+        response = Client().get(url)
+        self.assertIsNone(response.context["recent_rated_contests"][0]["ranking"])
+        self.assertNotContains(response, '&amp;virtual=0">2</a>')

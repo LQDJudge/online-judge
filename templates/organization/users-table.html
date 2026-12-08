@@ -1,5 +1,7 @@
 {% extends "user/users-table.html" %}
 
+{% block rank_cell %}{{ rank if rank is not none else "—" }}{% endblock %}
+
 {% block row_extra %}
   {% if not user.should_hide_public_identity(request.user) %}{{ super() }}{% endif %}
 {% endblock %}

@@ -1,10 +1,33 @@
 from django.contrib.auth.models import User
 from django.db import transaction
-from django.db.models.signals import post_save, m2m_changed
+from django.db.models.signals import post_save, pre_save, m2m_changed
 from django.dispatch import receiver
 
 from judge.models import Profile, Organization
-from judge.models.profile import _get_profile, get_profile_public_identity
+from judge.models.profile import (
+    _get_profile,
+    get_profile_public_identity,
+    invalidate_top_users_on_commit,
+)
+
+
+@receiver(pre_save, sender=User)
+def check_standings_activity_change(
+    sender, instance, raw, update_fields, using, **kwargs
+):
+    instance._standings_activity_changed = (
+        not raw
+        and not instance._state.adding
+        and (
+            "is_active" in update_fields
+            if update_fields is not None
+            else "is_active" in instance.__dict__
+            and sender.objects.using(using)
+            .filter(pk=instance.pk)
+            .exclude(is_active=instance.is_active)
+            .exists()
+        )
+    )
 
 
 @receiver(post_save, sender=User)
@@ -14,7 +37,9 @@ def on_user_save(sender, instance, **kwargs):
         _get_profile.dirty(profile.id)
         get_profile_public_identity.dirty(profile.id)
     except:
-        pass
+        return
+    if getattr(instance, "_standings_activity_changed", False):
+        invalidate_top_users_on_commit([profile.id])
 
 
 @receiver(m2m_changed, sender=Profile.organizations.through)

@@ -832,7 +832,10 @@ class UsernameModerationInternalViewTest(TestCase):
         self.client.login(username="admin", password="pw")
         url = reverse("internal_username_moderation") + "?decision=review"
 
-        with self.captureOnCommitCallbacks(execute=True):
+        with (
+            self.captureOnCommitCallbacks(execute=True),
+            patch("judge.views.internal.invalidate_top_users_on_commit") as invalidate,
+        ):
             response = self.client.post(
                 url,
                 {
@@ -842,6 +845,10 @@ class UsernameModerationInternalViewTest(TestCase):
             )
 
         self.assertRedirects(response, url, fetch_redirect_response=False)
+        invalidate.assert_called_once()
+        self.assertCountEqual(
+            invalidate.call_args.args[0], [self.user.profile.id, second_profile.id]
+        )
         self.user.refresh_from_db()
         second_user.refresh_from_db()
         unrelated_user.refresh_from_db()

@@ -91,7 +91,10 @@ from judge.views.select2 import user_search_result
 from judge.views.submission import SubmissionsListBase
 from judge.utils.feed import build_home_feed
 from judge.views.feed import FeedView
-from judge.models.profile import get_top_rating_profile, get_top_score_profile
+from judge.models.profile import (
+    get_top_rating_profile,
+    get_top_score_profile,
+)
 from judge.services.member_batches import organization_member_plan
 from judge.services.official_school import (
     bulk_enroll_school,
@@ -120,8 +123,13 @@ def _pending_join_request_id(organization, profile):
     )
 
 
-@cache_wrapper(prefix="Pgtcpi4", timeout=1800, expected_type=list)
-def _get_top_contributors_inner(organization_id):
+@cache_wrapper(
+    prefix="organization-contribution-scores",
+    timeout=1800,
+    expected_type=list,
+    transaction_sensitive=True,
+)
+def _get_organization_contribution_scores(organization_id):
     """
     Calculate contribution scores for users in a community.
     All contributions are credited to authors (post authors get post votes, comment authors get comment votes).
@@ -217,12 +225,18 @@ def _get_top_contributors_inner(organization_id):
 
     # Sort by total score descending
     results.sort(key=lambda x: -x[1])
-    return results[:10]
+    return results
 
 
 def get_top_contributors(organization_id):
     """Get top contributors for a community organization"""
-    results = _get_top_contributors_inner(organization_id)
+    scores = _get_organization_contribution_scores(organization_id)
+    eligible_ids = set(
+        Profile.eligible_for_standings()
+        .filter(pk__in=[row[0] for row in scores])
+        .values_list("pk", flat=True)
+    )
+    results = [row for row in scores if row[0] in eligible_ids][:10]
     if not results:
         return []
 
@@ -887,17 +901,22 @@ class OrganizationUsers(
             args=[self.organization.id, self.organization.slug],
         )
         if context["users"]:
-            Profile.prefetch_cache_public_identity(
-                *[user.pk for user in context["users"]]
+            page_ids = [user.pk for user in context["users"]]
+            Profile.prefetch_cache_public_identity(*page_ids)
+            standings = Profile.eligible_for_standings().filter(
+                organizations=self.organization
+            )
+            eligible_ids = set(
+                standings.filter(pk__in=page_ids).values_list("pk", flat=True)
             )
             rank_map = build_profile_rank_map(
-                self.roster_queryset,
-                context["users"],
+                standings,
+                [user for user in context["users"] if user.pk in eligible_ids],
                 self.order,
                 self.all_sorts,
                 combine_counts=True,
             )
-            context["users"] = [(rank_map[u.id], u) for u in context["users"]]
+            context["users"] = [(rank_map.get(u.id), u) for u in context["users"]]
         else:
             context["users"] = []
 

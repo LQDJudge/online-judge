@@ -143,7 +143,6 @@ def recalculate_ratings(ranking, old_mean, times_ranked, historical_p):
 
 def rate_contest(contest):
     from judge.models import Rating, Profile
-    from judge.models.profile import get_rating_rank
     from judge.utils.users import get_contest_ratings
 
     rating_subquery = Rating.objects.filter(user=OuterRef("user"))
@@ -239,7 +238,6 @@ def rate_contest(contest):
         def _dirty_caches():
             Profile.dirty_cache(*user_ids)
             get_contest_ratings.dirty_multi([(uid,) for uid in user_ids])
-            get_rating_rank.dirty_multi([(uid,) for uid in user_ids])
 
         transaction.on_commit(_dirty_caches)
 

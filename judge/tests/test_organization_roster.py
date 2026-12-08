@@ -4,12 +4,19 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from bs4 import BeautifulSoup
 
-from judge.models import Language, Organization, Profile, UsernameModerationCase
+from judge.models import (
+    BlogPost,
+    Language,
+    Organization,
+    Profile,
+    UsernameModerationCase,
+)
 from judge.services.official_school import create_school, enroll_school
-from judge.views.organization import OrganizationUsers
+from judge.views.organization import OrganizationUsers, get_top_contributors
 
 
 class OrganizationRosterTests(TestCase):
@@ -120,6 +127,34 @@ class OrganizationRosterTests(TestCase):
         self.client.force_login(self.root.user)
         response = self.client.get(self.roster_url, {"search": self.alpha.username})
         self.assertEqual(response.context_data["users"][0][1], self.alpha)
+
+    def test_inactive_member_stays_on_roster_without_affecting_standings(self):
+        user = self.top.user
+        user.is_active = False
+        user.save(update_fields=["is_active"])
+        response = self.client.get(self.roster_url, {"order": "-contribution_points"})
+        self.assertEqual(
+            response.context_data["users"],
+            [(None, self.top), (1, self.alpha), (2, self.beta)],
+        )
+
+    def test_top_contributors_use_standings_eligibility(self):
+        user = self.top.user
+        user.is_active = False
+        user.save(update_fields=["is_active"])
+        for author in (self.top, self.unlisted, self.alpha):
+            post = BlogPost.objects.create(
+                title=author.username,
+                slug=author.username,
+                visible=True,
+                publish_on=timezone.now(),
+            )
+            post.authors.add(author)
+            post.organizations.add(self.group)
+        self.assertEqual(
+            [profile.pk for profile in get_top_contributors(self.group.pk)],
+            [self.alpha.pk],
+        )
 
     def test_bulk_add_shortcut_follows_group_and_school_permissions(self):
         school = create_school(

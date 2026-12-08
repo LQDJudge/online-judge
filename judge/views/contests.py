@@ -1629,6 +1629,7 @@ ContestRankingProfile = namedtuple(
 )
 
 BestSolutionData = namedtuple("BestSolutionData", "code points time state is_pretested")
+LIVE_RANKING_ORDER = ("is_disqualified", "-score", "cumtime", "tiebreaker", "id")
 
 
 def get_ranking_queryset(contest, queryset=None, show_final=False):
@@ -1639,7 +1640,7 @@ def get_ranking_queryset(contest, queryset=None, show_final=False):
         return queryset.order_by(
             "is_disqualified", "-score_final", "cumtime_final", "tiebreaker", "id"
         )
-    return queryset.order_by("is_disqualified", "-score", "cumtime", "tiebreaker", "id")
+    return queryset.order_by(*LIVE_RANKING_ORDER)
 
 
 def get_contest_problems(contest):

@@ -38,7 +38,7 @@ from judge.models.comment import (
     get_visible_top_level_comment_count,
     mute_comment_author,
 )
-from judge.models.profile import Profile, get_contribution_rank
+from judge.models.profile import Profile
 from judge.tasks.omni_moderation import enqueue_omni, record_omni_pending
 from judge.auto_review.comment_notify import notify_review_comment
 from judge.utils.contribution import is_content_public
@@ -482,4 +482,3 @@ def _update_contribution_for_comment_vote(comment_id, delta):
         contribution_points=F("contribution_points") + delta
     )
     Profile.dirty_cache(comment.author_id)
-    get_contribution_rank.dirty(Profile(id=comment.author_id))

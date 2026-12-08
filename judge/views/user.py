@@ -1,6 +1,8 @@
 import json
 from datetime import datetime, timezone as datetime_timezone
 from collections import defaultdict
+from itertools import groupby
+from operator import itemgetter
 from urllib.parse import urlencode
 
 from django.core.cache import cache
@@ -39,6 +41,7 @@ from judge.models import (
     BlogPost,
     Problem,
     Contest,
+    ContestParticipation,
     Solution,
     BestSubmission,
     ProfileModerationCase,
@@ -75,7 +78,7 @@ from judge.utils.views import (
 from judge.utils.infinite_paginator import InfinitePaginationMixin
 from judge.utils.celery import redirect_to_task_status
 
-from .contests import ContestRanking
+from .contests import ContestRanking, LIVE_RANKING_ORDER, compute_ranks
 from .select2 import UserSearchSelect2View
 
 __all__ = [
@@ -208,6 +211,50 @@ EPOCH = datetime(1970, 1, 1, tzinfo=datetime_timezone.utc)
 class UserAboutPage(UserPage):
     template_name = "user/user-about.html"
 
+    def get_recent_rated_contests(self, ratings, rating_data):
+        recent = ratings[:5]
+        contests = {
+            contest.key: contest
+            for contest in Contest.get_visible_contests(self.request.user).filter(
+                key__in=[rating["contest_key"] for rating in recent]
+            )
+        }
+        rows = (
+            ContestParticipation.objects.filter(
+                contest_id__in=[
+                    contest.pk
+                    for contest in contests.values()
+                    if contest.show_scoreboard
+                ],
+                virtual=ContestParticipation.LIVE,
+            )
+            .order_by("contest_id", *LIVE_RANKING_ORDER)
+            .values_list("contest_id", "user_id", "score", "cumtime", "tiebreaker")
+            .iterator()
+        )
+        ranks = {
+            contest_id: compute_ranks(
+                (row[1:] for row in contest_rows), target_ids={self.object.pk}
+            ).get(self.object.pk)
+            for contest_id, contest_rows in groupby(rows, key=itemgetter(0))
+        }
+        entries = []
+        for rating, entry in zip(recent, rating_data):
+            contest = contests.get(rating["contest_key"])
+            if contest is None:
+                continue
+            entries.append(
+                dict(
+                    entry,
+                    contest_link=contest.get_absolute_url(),
+                    ranking=ranks.get(contest.pk),
+                    rank_link=reverse("contest_ranking", args=(contest.key,))
+                    + "?"
+                    + urlencode({"user": self.object.username, "virtual": "0"}),
+                )
+            )
+        return entries
+
     def get_context_data(self, **kwargs):
         context = super(UserAboutPage, self).get_context_data(**kwargs)
         ratings = get_contest_ratings(self.object.id)
@@ -238,17 +285,9 @@ class UserAboutPage(UserPage):
             if not (
                 context["show_disabled_profile_only"] or context["hide_public_identity"]
             ):
-                recent = zip(ratings[:5], rating_data[:5])
-                visible_keys = set(
-                    Contest.get_visible_contests(self.request.user)
-                    .filter(key__in=[rating["contest_key"] for rating in ratings[:5]])
-                    .values_list("key", flat=True)
+                context["recent_rated_contests"] = self.get_recent_rated_contests(
+                    ratings, rating_data
                 )
-                context["recent_rated_contests"] = [
-                    entry
-                    for rating, entry in recent
-                    if rating["contest_key"] in visible_keys
-                ]
 
         context["awards"] = get_awards(self.object)
 
@@ -553,7 +592,7 @@ def edit_profile(request):
 
 
 def leaderboard_profiles(request):
-    profiles = Profile.objects.filter(is_unlisted=False)
+    profiles = Profile.eligible_for_standings()
     if request.organization:
         profiles = profiles.filter(organizations=request.organization)
     if request.GET.get("friend") == "true":
