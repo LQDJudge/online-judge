@@ -2,10 +2,19 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.core.cache import cache
+from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 
-from judge.models import Friend, Language, Profile
+from judge.models import Friend, Language, Organization, Profile
+from judge.models.profile import (
+    get_contribution_rank,
+    get_points_rank,
+    get_rating_rank,
+    get_top_contribution_profile,
+    get_top_rating_profile,
+    get_top_score_profile,
+)
 from judge.utils.profile_ranks import build_profile_rank_map
 from judge.views.user import UserList
 
@@ -88,7 +97,10 @@ class BuildProfileRankMapTest(TestCase):
         target = self.make_profile("find_target", rating=1500)
         self.make_profile("find_unfollowed", rating=2000)
         unlisted = self.make_profile("find_unlisted", rating=2000, is_unlisted=True)
-        for profile in (first, target, unlisted):
+        inactive = self.make_profile("find_inactive", rating=2100)
+        inactive.user.is_active = False
+        inactive.user.save(update_fields=["is_active"])
+        for profile in (first, target, unlisted, inactive):
             Friend.make_follow(viewer, profile)
         self.client.force_login(viewer.user)
 
@@ -122,11 +134,11 @@ class BuildProfileRankMapTest(TestCase):
                     self.assertEqual(sort_query["friend"], ["true"])
                     self.assertNotIn("page", sort_query)
 
-        response = self.client.get(
-            reverse("user_ranking_redirect"),
-            {"friend": "true", "handle": "find_unfollowed"},
-        )
-        self.assertEqual(response.status_code, 404)
+        for handle in ("find_unfollowed", "find_inactive", "find_unlisted"):
+            response = self.client.get(
+                reverse("user_ranking_redirect"), {"friend": "true", "handle": handle}
+            )
+            self.assertEqual(response.status_code, 404)
 
     def test_friends_redirects_anonymous_visitors_back_after_login(self):
         response = self.client.get(reverse("user_list"), {"friend": "true"})
@@ -193,3 +205,75 @@ class BuildProfileRankMapTest(TestCase):
             )
 
         self.assertEqual(rank_map, {first.id: 1, second.id: 2})
+
+
+class StandingsEligibilityCacheTest(TransactionTestCase):
+    fixtures = ["language_small"]
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def profile(self, username, score, *, active=True, unlisted=False):
+        return Profile.objects.create(
+            user=User.objects.create_user(username=username, is_active=active),
+            language=Language.objects.first(),
+            rating=score,
+            performance_points=score,
+            contribution_points=score,
+            is_unlisted=unlisted,
+        )
+
+    def test_disabling_and_restoring_updates_warm_ranks_and_widgets(self):
+        leader = self.profile("eligible_leader", 200)
+        second = self.profile("eligible_second", 100)
+        unlisted = self.profile("eligible_unlisted", 300, active=False, unlisted=True)
+        inactive = self.profile("eligible_inactive", 400, active=False)
+        group = Organization.objects.create(
+            name="Eligibility Group",
+            slug="eligibility-group",
+            short_name="Eligibility",
+            registrant=leader,
+        )
+        group.members.add(leader, second, unlisted, inactive)
+        rank_helpers = (get_rating_rank, get_points_rank, get_contribution_rank)
+        widgets = (
+            get_top_rating_profile,
+            get_top_score_profile,
+            get_top_contribution_profile,
+        )
+
+        def assert_standings(rank, expected):
+            for rank_helper in rank_helpers:
+                self.assertEqual(rank_helper(second), rank)
+                self.assertIsNone(rank_helper(unlisted))
+                self.assertIsNone(rank_helper(inactive))
+                if leader.pk not in expected:
+                    self.assertIsNone(rank_helper(leader))
+            for widget in widgets:
+                for scope in (None, group.pk):
+                    self.assertEqual([p.pk for p in widget(scope)], expected)
+
+        assert_standings(2, [leader.pk, second.pk])
+        with self.assertNumQueries(0):
+            assert_standings(2, [leader.pk, second.pk])
+
+        leader.user.is_active = False
+        leader.user.save(update_fields=["is_active"])
+        assert_standings(1, [second.pk])
+        response = self.client.get(reverse("user_list"), {"order": "-rating"})
+        self.assertEqual(response.context["users"], [(1, second)])
+
+        unlisted.user.is_active = True
+        unlisted.user.save(update_fields=["is_active"])
+        unlisted.refresh_from_db()
+        self.assertTrue(unlisted.is_unlisted)
+        assert_standings(1, [second.pk])
+
+        leader.user.is_active = True
+        leader.user.save()
+        assert_standings(2, [leader.pk, second.pk])
+
+        leader.is_unlisted = True
+        leader.save(update_fields=["is_unlisted"])
+        assert_standings(1, [second.pk])

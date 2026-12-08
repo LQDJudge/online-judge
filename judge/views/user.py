@@ -592,7 +592,7 @@ def edit_profile(request):
 
 
 def leaderboard_profiles(request):
-    profiles = Profile.objects.filter(is_unlisted=False)
+    profiles = Profile.eligible_for_standings()
     if request.organization:
         profiles = profiles.filter(organizations=request.organization)
     if request.GET.get("friend") == "true":

@@ -827,6 +827,7 @@ class UsernameModerationInternalViewTest(TestCase):
         )
         profile_identity = get_profile_public_identity(self.user.profile.id)
         second_identity = get_profile_public_identity(second_profile.id)
+        standings_version = profile_models.get_standings_cache_version()
         self.assertTrue(profile_identity["is_active"])
         self.assertTrue(second_identity["is_active"])
         self.client.login(username="admin", password="pw")
@@ -842,6 +843,9 @@ class UsernameModerationInternalViewTest(TestCase):
             )
 
         self.assertRedirects(response, url, fetch_redirect_response=False)
+        self.assertNotEqual(
+            profile_models.get_standings_cache_version(), standings_version
+        )
         self.user.refresh_from_db()
         second_user.refresh_from_db()
         unrelated_user.refresh_from_db()
