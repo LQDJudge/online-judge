@@ -212,10 +212,16 @@
                       {% for entry in recent_rated_contests %}
                         <tr>
                           <td>
-                            <a href="{{ entry.link }}">{{ entry.label }}</a>
+                            <a href="{{ entry.contest_link }}">{{ entry.label }}</a>
                             <small>{{ entry.date }}</small>
                           </td>
-                          <td>{{ entry.ranking }}</td>
+                          <td>
+                            {% if entry.ranking is not none %}
+                              <a href="{{ entry.rank_link }}">{{ entry.ranking }}</a>
+                            {% else %}
+                              —
+                            {% endif %}
+                          </td>
                           <td>{{ rating_number(entry.rating) }}</td>
                         </tr>
                       {% endfor %}
