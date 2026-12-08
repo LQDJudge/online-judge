@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block body %}
+  <div class="form-area">
+    <p>{{ _('%(name)s wants to know your LQDOJ username (%(user)s).', name=key.name, user=request.user.username) }}</p>
+    <form method="post">
+      {% csrf_token %}
+      <button type="submit" class="button">{{ _('Allow') }}</button>
+      <a class="button btn-gray" href="{{ url('home') }}">{{ _('Cancel') }}</a>
+    </form>
+  </div>
+{% endblock %}

@@ -66,6 +66,7 @@ from judge.views import (
     direct_upload,
 )
 from judge.views import package_import
+from judge.views.api import org_api
 from judge.views import quiz_import
 from judge.views import document_library
 from judge.views import review as problem_review
@@ -2302,6 +2303,28 @@ urlpatterns = [
         r"^api/upload/pagedown/$",
         direct_upload.pagedown_upload_config,
         name="pagedown_upload_config",
+    ),
+    # Organization API keys (key-authenticated, see judge/views/api/org_api.py)
+    re_path(
+        r"^api/org/v1/organizations/(?P<org_id>\d+)/members$",
+        org_api.org_members,
+        name="org_api_members",
+    ),
+    re_path(
+        r"^api/org/v1/organizations/(?P<org_id>\d+)/results$",
+        org_api.org_results,
+        name="org_api_results",
+    ),
+    re_path(
+        r"^api/org/v1/organizations/(?P<org_id>\d+)/contests/(?P<contest>\w+)/ranking$",
+        org_api.org_contest_ranking,
+        name="org_api_contest_ranking",
+    ),
+    re_path(r"^api/org/v1/link$", org_api.link_start, name="org_api_link"),
+    re_path(
+        r"^api/org/v1/link/exchange$",
+        org_api.link_exchange,
+        name="org_api_link_exchange",
     ),
     re_path(
         r"^submission/upload-config$",
