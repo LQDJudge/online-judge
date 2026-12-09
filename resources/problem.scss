@@ -670,6 +670,11 @@ ul.problem-list {
         .fa {
             margin-right: 0.4em;
         }
+
+        &.dragover {
+            border-color: $theme_color;
+            background: $color-soft-accent-bg;
+        }
     }
 
     #id_language {
@@ -726,6 +731,11 @@ ul.problem-list {
         columns: 10 7em;
         padding-left: 1.5em;
         padding-top: 0.5em;
+    }
+
+    #editor.dragover {
+        outline: 2px dashed $theme_color;
+        outline-offset: 2px;
     }
 }
 
