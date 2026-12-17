@@ -1,4 +1,5 @@
 {% extends "two-column-content.html" %}
+{% from "widgets/field_label.html" import field_label with context %}
 
 {% block js_media %}
   {{ form.media.js }}
@@ -43,7 +44,7 @@
                 <!-- Content Tab -->
         <div class="tab-pane active" id="pane-content">
           <div class="form-row">
-            <label for="{{ form.code.id_for_label }}"><b>{{ _('Problem Code') }}{% if form.code.field.required %}<span class="red"> * </span>{% endif %}:</b></label>
+            {{ field_label(form.code, _('Problem Code')) }}
             {{ form.code }}
             {% if form.code.errors %}
               <div class="alert alert-danger alert-dismissable">
@@ -55,7 +56,7 @@
           </div>
 
           <div class="form-row">
-            <label for="{{ form.name.id_for_label }}"><b>{{ _('Problem Name') }}{% if form.name.field.required %}<span class="red"> * </span>{% endif %}:</b></label>
+            {{ field_label(form.name, _('Problem Name')) }}
             {{ form.name }}
             {% if form.name.errors %}
               <div class="alert alert-danger alert-dismissable">
@@ -66,13 +67,15 @@
             {% endif %}
           </div>
 
+          {% include "widgets/comment_mode.html" %}
+
           <div class="form-row checkbox-field">
-            <label for="{{ form.is_public.id_for_label }}"><b>{{ form.is_public.label }}{% if form.is_public.field.required %}<span class="red"> * </span>{% endif %}:</b></label>
+            {{ field_label(form.is_public) }}
             {{ form.is_public }}
           </div>
 
           <div class="form-row">
-            <label for="{{ form.organizations.id_for_label }}"><b>{{ _('Organizations') }}{% if form.organizations.field.required %}<span class="red"> * </span>{% endif %}:</b></label>
+            {{ field_label(form.organizations, _('Organizations')) }}
             {{ form.organizations }}
             {% if form.organizations.errors %}
               <div class="alert alert-danger alert-dismissable">
@@ -96,7 +99,7 @@
           </div>
 
           <div class="form-row">
-            <label for="{{ form.authors.id_for_label }}"><b>{{ _('Authors') }}{% if form.authors.field.required %}<span class="red"> * </span>{% endif %}:</b></label>
+            {{ field_label(form.authors, _('Authors')) }}
             {{ form.authors }}
             {% if form.authors.errors %}
               <div class="alert alert-danger alert-dismissable">
@@ -108,7 +111,7 @@
           </div>
 
           <div class="form-row">
-            <label for="{{ form.curators.id_for_label }}"><b>{{ _('Curators') }}{% if form.curators.field.required %}<span class="red"> * </span>{% endif %}:</b></label>
+            {{ field_label(form.curators, _('Curators')) }}
             {{ form.curators }}
             {% if form.curators.errors %}
               <div class="alert alert-danger alert-dismissable">
@@ -120,7 +123,7 @@
           </div>
 
           <div class="form-row">
-            <label for="{{ form.testers.id_for_label }}"><b>{{ _('Testers') }}{% if form.testers.field.required %}<span class="red"> * </span>{% endif %}:</b></label>
+            {{ field_label(form.testers, _('Testers')) }}
             {{ form.testers }}
             {% if form.testers.errors %}
               <div class="alert alert-danger alert-dismissable">
@@ -167,7 +170,7 @@
                 <!-- Metadata Tab -->
         <div class="tab-pane" id="pane-metadata">
           <div class="form-row">
-            <label for="{{ form.types.id_for_label }}"><b>{{ _('Problem Types') }}{% if form.types.field.required %}<span class="red"> * </span>{% endif %}:</b></label>
+            {{ field_label(form.types, _('Problem Types')) }}
             {{ form.types }}
             {% if form.types.errors %}
               <div class="alert alert-danger alert-dismissable">
@@ -179,7 +182,7 @@
           </div>
 
           <div class="form-row">
-            <label for="{{ form.group.id_for_label }}"><b>{{ _('Problem Group') }}{% if form.group.field.required %}<span class="red"> * </span>{% endif %}:</b></label>
+            {{ field_label(form.group, _('Problem Group')) }}
             {{ form.group }}
             {% if form.group.errors %}
               <div class="alert alert-danger alert-dismissable">
@@ -194,7 +197,7 @@
 
           <div class="inline-fields">
             <div class="form-row">
-              <label for="{{ form.points.id_for_label }}"><b>{{ _('Points') }}{% if form.points.field.required %}<span class="red"> * </span>{% endif %}:</b></label>
+              {{ field_label(form.points, _('Points')) }}
               {{ form.points }}
               {% if form.points.errors %}
                 <div class="alert alert-danger alert-dismissable">
@@ -206,20 +209,20 @@
             </div>
 
             <div class="form-row checkbox-field">
-              <label for="{{ form.partial.id_for_label }}"><b>{{ form.partial.label }}{% if form.partial.field.required %}<span class="red"> * </span>{% endif %}:</b></label>
+              {{ field_label(form.partial) }}
               {{ form.partial }}
             </div>
           </div>
 
           <div class="form-row checkbox-field">
-            <label for="{{ form.short_circuit.id_for_label }}"><b>{{ form.short_circuit.label }}{% if form.short_circuit.field.required %}<span class="red"> * </span>{% endif %}:</b></label>
+            {{ field_label(form.short_circuit) }}
             {{ form.short_circuit }}
           </div>
 
           <hr>
 
           <div class="form-row">
-            <label for="{{ form.time_limit.id_for_label }}"><b>{{ _('Time Limit (s)') }}{% if form.time_limit.field.required %}<span class="red"> * </span>{% endif %}:</b></label>
+            {{ field_label(form.time_limit, _('Time Limit (s)')) }}
             {{ form.time_limit }}
             {% if form.time_limit.errors %}
               <div class="alert alert-danger alert-dismissable">
@@ -258,7 +261,7 @@
           <hr>
 
           <div class="form-row">
-            <label for="{{ form.allowed_languages.id_for_label }}"><b>{{ _('Allowed Languages') }}{% if form.allowed_languages.field.required %}<span class="red"> * </span>{% endif %}:</b></label>
+            {{ field_label(form.allowed_languages, _('Allowed Languages')) }}
             <div class="checkbox-list">
               <div class="form-check">
                 <input type="checkbox" class="form-check-input" id="select-all-languages">

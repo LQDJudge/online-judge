@@ -9,6 +9,7 @@ from reversion_compare.admin import CompareVersionAdmin
 
 
 from judge.dblock import LockModel
+from judge.comment_settings import CommentSettingsForm
 from judge.models import NavigationBar
 from judge.widgets import (
     AdminHeavySelect2MultipleWidget,
@@ -49,7 +50,7 @@ class NavigationBarAdmin(DraggableMPTTAdmin):
         return result
 
 
-class BlogPostForm(ModelForm):
+class BlogPostForm(CommentSettingsForm):
     def __init__(self, *args, **kwargs):
         super(BlogPostForm, self).__init__(*args, **kwargs)
         if "authors" in self.fields:
@@ -91,6 +92,7 @@ class BlogPostAdmin(CompareVersionAdmin):
                     "visible",
                     "is_locked",
                     "sticky",
+                    "comment_mode",
                     "publish_on",
                     "organizations",
                 )

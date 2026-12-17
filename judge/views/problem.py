@@ -1197,8 +1197,12 @@ def problem_submit(request, problem, submission=None):
                     except ContestProblem.DoesNotExist:
                         model = form.save()
                     else:
-                        if not can_submit_current_contest_problem(
-                            request, profile.current_contest
+                        if (
+                            not can_submit_current_contest_problem(
+                                request, profile.current_contest
+                            )
+                            or profile.lock_current_contest_id()
+                            != profile.current_contest_id
                         ):
                             raise PermissionDenied()
 

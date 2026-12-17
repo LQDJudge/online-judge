@@ -15,34 +15,21 @@
     overflow-x: auto;
 
     .sortable-table {
-        width: 100%;
-        border-collapse: collapse;
-        background-color: white;
-        border-radius: 6px;
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-
         th, td {
             padding: 0.6em 0.75em;
             vertical-align: middle;
         }
 
-        thead th {
-            background-color: $theme_color;
-            color: white;
-            border-bottom: none;
-            font-weight: 600;
-        }
-
-        tbody tr {
+        // Hidden template and deleted rows follow the last visible assignment.
+        tbody > tr:nth-last-child(1 of .sortable-row:not(.sortable-template, .sortable-deleted)) > td {
             border-bottom: 1px solid $border_gray;
-            background-color: white;
 
-            &:hover {
-                background-color: rgba($theme_color, 0.05);
+            &:first-child {
+                border-bottom-left-radius: $radius-lg;
             }
 
             &:last-child {
-                border-bottom: none;
+                border-bottom-right-radius: $radius-lg;
             }
         }
     }
@@ -79,7 +66,9 @@
     // Delete column
     .sortable-delete-header,
     .sortable-delete-cell {
-        width: 60px;
+        width: 5em;
+        min-width: 5em;
+        white-space: nowrap;
         text-align: center;
     }
 

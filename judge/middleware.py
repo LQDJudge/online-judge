@@ -120,6 +120,9 @@ class ContestMiddleware(object):
         else:
             request.in_contest = False
             request.participation = None
+        request.contest_chat_locked = (
+            request.in_contest and request.participation.contest.use_clarifications
+        )
         return self.get_response(request)
 
 

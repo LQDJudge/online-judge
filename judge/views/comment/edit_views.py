@@ -10,7 +10,7 @@ from judge.models import Comment, CommentModerationLog
 from judge.utils.views import TitleMixin
 from judge.tasks.omni_moderation import enqueue_omni, record_omni_pending
 from judge.views.comment.forms import CommentEditForm
-from judge.views.comment.mixins import CommentMixin
+from judge.views.comment.mixins import CommentMixin, is_comment_locked
 from judge.views.comment.utils import add_mention_notifications
 
 
@@ -52,7 +52,13 @@ class CommentEditAjax(LoginRequiredMixin, CommentMixin, UpdateView):
     def get_object(self, queryset=None):
         comment = super(CommentEditAjax, self).get_object(queryset)
         profile = self.request.profile
-        if profile != comment.author or profile.mute or comment.hidden:
+        if (
+            self.comment_mode
+            or is_comment_locked(self.request)
+            or profile != comment.author
+            or profile.mute
+            or comment.hidden
+        ):
             raise Http404()
         return comment
 

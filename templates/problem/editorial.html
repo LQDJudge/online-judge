@@ -1,12 +1,16 @@
 {% extends "common-content.html" %}
 
 {% block content_js_media %}
-  {% include "comments/media-js.html" %}
+  {% if not comments_hidden %}
+    {% include "comments/media-js.html" %}
+  {% endif %}
   {% include "actionbar/media-js.html" %}
 {% endblock %}
 
 {% block content_media %}
-  {% include "comments/media-css.html" %}
+  {% if not comments_hidden %}
+    {% include "comments/media-css.html" %}
+  {% endif %}
 {% endblock %}
 
 {% block header %}
@@ -32,5 +36,7 @@
     {% endcache %}
   </div>
   {% include "actionbar/list.html" %}
-  {% include "comments/list.html" %}
+  {% if not comments_hidden %}
+    {% include "comments/list.html" %}
+  {% endif %}
 {% endblock %}

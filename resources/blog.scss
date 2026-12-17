@@ -957,8 +957,7 @@
     .blog-edit-field {
         margin-bottom: 1.25em;
 
-        > label {
-            display: block;
+        &:not(.editor-inline-row) > .field-with-help {
             margin-bottom: 0.4em;
         }
 
@@ -969,9 +968,15 @@
         }
     }
 
-    .blog-edit-help {
-        display: block;
-        margin-top: 0.3em;
+    #comment_mode-field {
+        align-items: center;
+        column-gap: 0.75em;
+        margin-bottom: 1.25em;
+
+        select {
+            width: 9em;
+            max-width: 100%;
+        }
     }
 
     .blog-edit-actions {

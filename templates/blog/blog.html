@@ -1,12 +1,16 @@
 {% extends "base.html" %}
 
 {% block js_media %}
-  {% include "comments/media-js.html" %}
+  {% if not comments_hidden %}
+    {% include "comments/media-js.html" %}
+  {% endif %}
   {% include "actionbar/media-js.html" %}
 {% endblock %}
 
 {% block media %}
-  {% include "comments/media-css.html" %}
+  {% if not comments_hidden %}
+    {% include "comments/media-css.html" %}
+  {% endif %}
 {% endblock %}
 
 {% block title_row %}
@@ -72,6 +76,8 @@
       {% set actionbar_report_url = url('new_blog_post_ticket', post.id) %}
     {% endif %}
     {% include "actionbar/list.html" %}
-    {% include "comments/list.html" %}
+    {% if not comments_hidden %}
+      {% include "comments/list.html" %}
+    {% endif %}
   </div>
 {% endblock %}

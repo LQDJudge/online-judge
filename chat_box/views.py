@@ -1,5 +1,6 @@
 import math
 import re
+from functools import wraps
 
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
@@ -156,6 +157,14 @@ class ChatView(ListView):
         ]
 
     def get(self, request, *args, **kwargs):
+        if request.contest_chat_locked:
+            return generic_message(
+                request,
+                self.title,
+                _("Chat is disabled during this contest."),
+                status=403,
+            )
+
         request_room = kwargs["room_id"]
         redirected_room = False
         page_size = self.follow_up_page_size
@@ -754,7 +763,7 @@ def mute_message(request):
 
 
 def check_valid_message(request, room, membership):
-    if request.in_contest and request.participation.contest.use_clarifications:
+    if request.contest_chat_locked:
         raise RoomPermissionDenied(_("Chat is disabled during this contest."))
 
     body = request.POST["body"].strip()
@@ -940,7 +949,18 @@ def post_message(request):
     return JsonResponse(ret)
 
 
+def contest_chat_allowed(view):
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        if request.contest_chat_locked:
+            return HttpResponseForbidden(_("Chat is disabled during this contest."))
+        return view(request, *args, **kwargs)
+
+    return wrapped
+
+
 @login_required
+@contest_chat_allowed
 @transaction.atomic
 def react_message(request):
     """Add / change / remove the requesting user's single reaction on a message.
@@ -1209,6 +1229,7 @@ def reply_render_context(messages, viewer=None):
 
 
 @login_required
+@contest_chat_allowed
 def reaction_list(request):
     """Render the capped list of users who reacted to a message.
 
@@ -1297,6 +1318,7 @@ def can_access_room(request, room):
 
 
 @login_required
+@contest_chat_allowed
 def chat_message_ajax(request):
     if request.method != "GET":
         return HttpResponseBadRequest()
@@ -1337,6 +1359,7 @@ def chat_message_ajax(request):
 
 
 @login_required
+@contest_chat_allowed
 def update_last_seen(request, **kwargs):
     if "room_id" in kwargs:
         room_id = kwargs["room_id"]
@@ -1372,6 +1395,7 @@ def get_user_online_status(profile):
     return is_online
 
 
+@contest_chat_allowed
 def user_online_status_ajax(request):
     if request.method != "GET":
         return HttpResponseBadRequest()
@@ -1486,6 +1510,7 @@ def get_status_context(profile, include_ignored=False, section=None):
 
 
 @login_required
+@contest_chat_allowed
 def online_status_ajax(request):
     lobby = get_lobby()
     lobby_membership = get_membership(lobby, request.profile)
@@ -1513,6 +1538,7 @@ def online_status_ajax(request):
 
 
 @login_required
+@contest_chat_allowed
 def get_or_create_room(request):
     if request.method == "GET":
         decrypted_other_id = request.GET.get("other")

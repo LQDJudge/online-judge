@@ -47,6 +47,7 @@ from django.views.generic import ListView, DetailView, View, CreateView
 from django.views.generic.edit import FormView
 from reversion import revisions
 
+from judge.comment_settings import CommentSettingsForm
 from judge.forms import (
     LessonCloneForm,
     AddCourseForm,
@@ -870,6 +871,10 @@ class CourseLessonDetail(CourseAccessibleMixin, DetailView):
 class CourseLessonForm(forms.ModelForm):
     class Meta:
         model = CourseLesson
+        help_texts = {
+            "points": _("The weight of this lesson in the overall course grade."),
+            "is_visible": _("Hidden lessons are only visible to course staff."),
+        }
         fields = ["title", "is_visible", "points", "content", "order"]
         widgets = {
             "title": forms.TextInput(),
@@ -906,6 +911,7 @@ CourseLessonFormSet = inlineformset_factory(
 class CourseLessonProblemForm(ModelForm):
     class Meta:
         model = CourseLessonProblem
+        help_texts = {"score": _("The weight of this problem in the lesson grade.")}
         fields = ["order", "problem", "score", "lesson"]
         widgets = {
             "problem": HeavySelect2Widget(
@@ -2183,7 +2189,7 @@ class CourseLessonUserQuizAttemptsAjax(CourseAccessibleMixin, View):
         )
 
 
-class AddCourseContestForm(forms.ModelForm):
+class AddCourseContestForm(CommentSettingsForm):
     points = forms.IntegerField(label=_("Points"))
 
     class Meta:
@@ -2794,9 +2800,7 @@ class CourseEditForm(DirectUploadFormMixin, forms.ModelForm):
             data_view="organization_select2", attrs={"style": "width: 100%"}
         ),
         label=_("Organizations"),
-        help_text=_(
-            "Select organizations for this course. Leave empty for public course."
-        ),
+        help_text=_("If not empty, only these organizations may see the course"),
     )
 
     # Read-only field for displaying current organizations to non-superusers
@@ -2819,9 +2823,7 @@ class CourseEditForm(DirectUploadFormMixin, forms.ModelForm):
         required=False,
         widget=HTMLDisplayWidget(),
         label=_("Publicly Visible"),
-        help_text=_(
-            "Whether this course is visible to all users (read-only for assistants)."
-        ),
+        help_text=_("Only teachers can change course visibility."),
     )
 
     is_open_display = forms.CharField(
@@ -2865,13 +2867,15 @@ class CourseEditForm(DirectUploadFormMixin, forms.ModelForm):
             "course_image": _("Course Image"),
         }
         help_texts = {
-            "name": _("Required. Maximum 128 characters."),
-            "about": _("Optional. Detailed description of the course."),
             "slug": _(
                 "Required. Course name shown in URL. Only alphanumeric characters and hyphens."
             ),
-            "is_public": _("Whether this course is visible to all users"),
-            "is_open": _("If checked, users can join this course"),
+            "is_public": _(
+                "Make the course visible within the selected organizations, or to everyone if none are selected."
+            ),
+            "is_open": _(
+                "Allow eligible users to join a public course without an invitation."
+            ),
             "course_image": _(
                 "Optional. Upload an image for the course (maximum 5MB)."
             ),

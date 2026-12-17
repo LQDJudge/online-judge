@@ -1,3 +1,4 @@
+{% from "widgets/field_label.html" import field_label with context %}
 {# Reusable form template for quiz forms - matches organization form pattern #}
 {% if form.errors %}
   <div class="alert alert-danger alert-dismissable">
@@ -16,29 +17,20 @@
 {% for field in form %}
   {% if not field.is_hidden %}
     {% set is_checkbox = field.field.widget.__class__.__name__ == 'CheckboxInput' %}
-    <div class="quiz-field-row{% if is_checkbox %} quiz-field-row-checkbox{% endif %}">
-      {{ field.errors }}
+    {% set inline = field.name in ('code', 'title', 'time_limit', 'authors', 'curators', 'testers') %}
+    <div class="quiz-field-row{% if inline or is_checkbox %} editor-inline-row{% endif %}">
+      {{ field_label(field) }}
       {% if is_checkbox %}
-        <label for="{{ field.id_for_label }}" class="quiz-checkbox-label">
-          {{ field }}
-          <b>{{ field.label }}{% if field.field.required %}<span class="red"> * </span>{% endif %}</b>
-        </label>
-        {% if field.help_text %}
-          <small class="quiz-help-text"><i class="fa fa-exclamation-circle"></i> {{ field.help_text|safe }}</small>
-        {% endif %}
+        {{ field }}
       {% else %}
-        <label for="{{ field.id_for_label }}">
-          <b>{{ field.label }}{% if field.field.required %}<span class="red"> * </span>{% endif %}:</b>
-        </label>
-        <div class="quiz-field-wrapper" id="quiz-field-wrapper-{{ field.html_name }}">
+        <div class="quiz-field-wrapper{% if inline %} editor-inline-control{% endif %}" id="quiz-field-wrapper-{{ field.html_name }}">
           {{ field }}
         </div>
-        {% if field.help_text %}
-          <small class="quiz-help-text"><i class="fa fa-exclamation-circle"></i> {{ field.help_text|safe }}</small>
-        {% endif %}
       {% endif %}
+      {{ field.errors }}
     </div>
   {% else %}
+    {{ field.errors }}
     {{ field }}
   {% endif %}
 {% endfor %}

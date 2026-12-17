@@ -2201,7 +2201,7 @@ a.contest-clarification-problem:hover {
         gap: 0.4em 0.75em;
         margin-bottom: 1em;
 
-        > .contest-field-label {
+        > .field-with-help {
             flex: 0 0 auto;
             margin: 0;
             font-weight: 600;
@@ -2220,7 +2220,7 @@ a.contest-clarification-problem:hover {
     .form-row.form-row-block {
         display: block;
 
-        > .contest-field-label {
+        > .field-with-help {
             display: flex;
             margin-bottom: 0.4em;
         }
@@ -2229,58 +2229,6 @@ a.contest-clarification-problem:hover {
             display: block;
             margin-top: 0.4em;
             font-size: 0.9em;
-        }
-    }
-
-    .contest-field-label {
-        display: inline-flex;
-        align-items: baseline;
-        gap: 0.35em;
-
-        label {
-            margin: 0;
-        }
-    }
-
-    .contest-field-help {
-        display: inline-block;
-    }
-
-    .contest-field-help-button {
-        border: 0;
-        padding: 0.2em;
-        background: transparent;
-        box-shadow: none;
-        color: $theme_color;
-        font: inherit;
-        cursor: pointer;
-
-        &:focus-visible {
-            outline: 2px solid $theme_color;
-            outline-offset: 2px;
-            border-radius: 50%;
-        }
-    }
-
-    .contest-field-help-panel {
-        position: fixed;
-        z-index: 1000;
-        box-sizing: border-box;
-        width: 25em;
-        max-width: calc(100vw - 16px);
-        max-height: min(20em, calc(100vh - 16px));
-        overflow: auto;
-        padding: 0.85em 1em;
-        border: 1px solid $border_gray;
-        border-radius: 8px;
-        background: $background_light_gray;
-        color: $widget_black;
-        font-size: 0.9em;
-        font-weight: normal;
-        line-height: 1.5;
-
-        &[hidden] {
-            display: none;
         }
     }
 
@@ -2342,6 +2290,12 @@ a.contest-clarification-problem:hover {
         width: 50% !important;
         max-width: none !important;
         min-width: 0;
+    }
+
+    // Let a longer label borrow space from the select before wrapping.
+    .contest-inline-fields .select2-container {
+        flex: 1 1 9em;
+        max-width: 50% !important;
     }
 
     // Long-form widgets remain full width.

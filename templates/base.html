@@ -176,15 +176,17 @@
 
         <div style="display: flex; font-size: larger; align-items: center; height: 100%; gap: 1em; padding-left: 2em;">
           {% if request.user.is_authenticated %}
-            <span title="{{_('Chat')}}">
-              <a id="chat-icon" href="{{ url('chat', '') }}" class="fab fa-weixin navbar-icon" aria-hidden="true"
-                 style="font-size: 22.5px;">
-                {% set unread_chat = request.profile.get_num_unread_chat_boxes() %}
-                {% if unread_chat %}
-                  <sub class="unread_boxes">{{unread_chat}}</sub>
-                {% endif %}
-              </a>
-            </span>
+            {% if not request.contest_chat_locked %}
+              <span title="{{_('Chat')}}">
+                <a id="chat-icon" href="{{ url('chat', '') }}" class="fab fa-weixin navbar-icon" aria-hidden="true"
+                   style="font-size: 22.5px;">
+                  {% set unread_chat = request.profile.get_num_unread_chat_boxes() %}
+                  {% if unread_chat %}
+                    <sub class="unread_boxes">{{unread_chat}}</sub>
+                  {% endif %}
+                </a>
+              </span>
+            {% endif %}
 
             {% set unseen_cnt = request.profile.get_num_unseen_notifications() %}
             <span title="{{_('Notification')}}" class="{{ 'notification-open' if unseen_cnt > 0 }}">

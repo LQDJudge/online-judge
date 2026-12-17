@@ -16,6 +16,7 @@ import reversion
 from reversion_compare.admin import CompareVersionAdmin
 
 from django_ace import AceWidget
+from judge.comment_settings import CommentSettingsForm
 from judge.models import (
     Contest,
     ContestProblem,
@@ -172,7 +173,7 @@ class ContestProblemInline(admin.TabularInline):
     rejudge_column.short_description = ""
 
 
-class ContestForm(ModelForm):
+class ContestForm(CommentSettingsForm):
     def __init__(self, *args, **kwargs):
         super(ContestForm, self).__init__(*args, **kwargs)
         if "rate_exclude" in self.fields:
@@ -186,6 +187,11 @@ class ContestForm(ModelForm):
         self.fields["view_contest_scoreboard"].widget.can_add_related = False
 
     class Meta:
+        help_texts = {
+            "is_rated": _(
+                "Allow this contest to count toward user ratings after it ends."
+            ),
+        }
         widgets = {
             "authors": AdminHeavySelect2MultipleWidget(data_view="profile_select2"),
             "curators": AdminHeavySelect2MultipleWidget(data_view="profile_select2"),
@@ -241,6 +247,7 @@ class ContestAdmin(CompareVersionAdmin):
                     "is_visible",
                     "is_locked",
                     "use_clarifications",
+                    "comment_mode",
                     "hide_problem_tags",
                     "public_scoreboard",
                     "scoreboard_visibility",
@@ -252,7 +259,15 @@ class ContestAdmin(CompareVersionAdmin):
         ),
         (
             _("Scheduling"),
-            {"fields": ("start_time", "end_time", "time_limit", "freeze_after")},
+            {
+                "fields": (
+                    "start_time",
+                    "end_time",
+                    "time_limit",
+                    "end_attempt_on_leave",
+                    "freeze_after",
+                )
+            },
         ),
         (
             _("Details"),

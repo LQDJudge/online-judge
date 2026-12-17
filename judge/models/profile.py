@@ -668,6 +668,16 @@ class Profile(CacheableModel):
 
     calculate_points.alters_data = True
 
+    def lock_current_contest_id(self):
+        """Serialize participation changes and contest writes in an atomic block."""
+        return (
+            Profile.objects.select_for_update()
+            .values_list("current_contest_id", flat=True)
+            .get(pk=self.pk)
+        )
+
+    lock_current_contest_id.alters_data = True
+
     def remove_contest(self):
         self.current_contest = None
         self.save()

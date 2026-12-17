@@ -8,7 +8,9 @@
 
 {% block js_media %}
   {% include "contest/media-js.html" %}
-  {% include "comments/media-js.html" %}
+  {% if not comments_hidden %}
+    {% include "comments/media-js.html" %}
+  {% endif %}
   {% include "actionbar/media-js.html" %}
   {% include "contest/contest-datetime-js.html" %}
   {% include "contest/pdf-problemset-js.html" %}
@@ -25,7 +27,9 @@
 {% endblock %}
 
 {% block two_col_media %}
-  {% include "comments/media-css.html" %}
+  {% if not comments_hidden %}
+    {% include "comments/media-css.html" %}
+  {% endif %}
 {% endblock %}
 
 {% block middle_content %}
@@ -34,7 +38,10 @@
   {% if request.user.is_authenticated %}
     {% if contest.can_join or is_editor or is_tester %}
       {% set in_contest = contest.is_in_contest(request.user) %}
-      {% if contest.ended %}
+      {% if request.in_contest and not in_contest and request.participation.requires_explicit_finish %}
+        <p>{{ _('End your attempt in %(contest)s before joining another contest.', contest=request.participation.contest.name) }}</p>
+        <a class="action-btn" href="{{ url('contest_view', request.participation.contest.key) }}">{{ _('Return to current contest') }}</a>
+      {% elif contest.ended %}
 {# Allow users to leave the virtual contest #}
         {% if in_contest %}
           <form action="{{ url('contest_leave', contest.key) }}" method="post" class="contest-join-pseudotab">
@@ -54,12 +61,14 @@
         {% if in_contest %}
           <form action="{{ url('contest_leave', contest.key) }}" method="post" class="contest-join-pseudotab">
             {% csrf_token %}
-            <input type="submit" class="action-btn large" value="
-                                                                 {%- if request.participation.spectate %}
-                                                                   {{- _('Stop spectating') -}}
-                                                                 {% else %}
-                                                                   {{- _('Leave contest') -}}
-                                                                 {% endif %}">
+            {% if request.participation.spectate %}
+              <input type="submit" class="action-btn large" value="{{ _('Stop spectating') }}">
+            {% elif request.participation.requires_explicit_finish %}
+              <input type="hidden" name="finish_attempt" value="{{ request.participation.pk }}" disabled>
+              <input type="submit" class="action-btn large" value="{{ _('End attempt') }}">
+            {% else %}
+              <input type="submit" class="action-btn large" value="{{ _('Leave contest') }}">
+            {% endif %}
           </form>
         {% elif is_editor or is_tester or live_participation.ended %}
           <form action="{{ url('contest_join', contest.key) }}" method="post" class="contest-join-pseudotab">
@@ -69,7 +78,8 @@
         {% else %}
           <form action="{{ url('contest_join', contest.key) }}" method="post" class="contest-join-pseudotab">
             {% csrf_token %}
-            <input type="submit" class="action-btn large {% if not has_joined %}first-join{% endif %}"
+            <input type="submit" class="action-btn large {% if not has_joined %}join-warning{% endif %}"
+                   {% if contest.end_attempt_on_leave %}data-end-on-leave{% endif %}
                    value="{{ _('Continue') if has_joined else _('Join contest') }}">
           </form>
         {% endif %}
@@ -108,6 +118,8 @@
 
 <div style="clear: both"></div>
 {% include "actionbar/list.html" %}
-{% include "comments/list.html" %}
+{% if not comments_hidden %}
+  {% include "comments/list.html" %}
+{% endif %}
 <iframe name="raw_problemset" id="raw_problemset" style="visibility: hidden;width: 0; height: 0;"></iframe>
 {% endblock %}

@@ -5,19 +5,17 @@ from unittest.mock import MagicMock, patch
 
 from celery.exceptions import Retry
 from django.contrib.admin.models import LogEntry
-from django.contrib.admin.sites import AdminSite
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Permission, User
 from django.contrib.messages import get_messages
 from django.core.cache import cache
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import Client, RequestFactory, TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from registration.models import RegistrationProfile
 
-from judge.admin.profile import UserAdmin
 import judge.models.profile as profile_models
 from judge.models import (
     Language,
@@ -1190,33 +1188,122 @@ class UsernameModerationUserAdminTest(TestCase):
 
     def setUp(self):
         cache.clear()
-        self.model_admin = UserAdmin(User, AdminSite())
-        self.request = RequestFactory().post("/admin/auth/user/1/change/")
-        self.request.user = self.admin_user
+        self.user = User.objects.create_user(username="admin_form_user")
+        self.profile = Profile.objects.create(user=self.user, language=self.language)
+        self.url = reverse("admin:auth_user_change", args=(self.user.pk,))
+        self.client.force_login(self.admin_user)
 
-    def test_user_admin_identity_visibility_is_read_only(self):
-        user = User.objects.create_user(username="admin_form_user")
-        form_class = self.model_admin.get_form(self.request, user)
-        self.assertNotIn("hide_public_identity", form_class.base_fields)
-        self.assertIn("is_active", form_class.base_fields)
-        self.assertFalse(self.model_admin.hide_public_identity(user))
-
-    def test_user_admin_cannot_bypass_restore_for_hidden_account(self):
-        user = User.objects.create_user(username="admin_form_user")
-        Profile.objects.create(user=user, language=self.language)
-        case = ProfileModerationCase.objects.create(user=user, username=user.username)
+    def suspend(self):
+        case = ProfileModerationCase.objects.create(
+            user=self.user, username=self.user.username
+        )
         case.disable_user()
-        form_class = self.model_admin.get_form(self.request, user)
-        self.assertTrue(self.model_admin.hide_public_identity(user))
-        self.assertNotIn("is_active", form_class.base_fields)
+        return case
 
-        user.is_active = True
-        self.model_admin.save_model(
-            self.request, user, SimpleNamespace(changed_data=["is_active"]), change=True
+    def form_data(self, was_active, was_hidden, **changes):
+        return {
+            "username": self.user.username,
+            "initial-is_active": str(was_active),
+            "initial-hide_public_identity": str(was_hidden),
+            **changes,
+        }
+
+    def test_superuser_can_restore_sign_in_and_visibility_in_one_save(self):
+        case = self.suspend()
+        RegistrationProfile.objects.create_profile(self.user)
+        response = self.client.get(self.url)
+        self.assertContains(response, 'name="is_active"')
+        self.assertContains(response, 'name="hide_public_identity"')
+        self.assertContains(
+            response, 'name="initial-hide_public_identity" value="True"'
+        )
+        self.assertTrue(
+            get_profile_public_identity(self.profile.pk)["public_identity_hidden"]
         )
 
-        user.refresh_from_db()
-        self.assertFalse(user.is_active)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                self.url, self.form_data(False, True, is_active="on")
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.user.refresh_from_db()
+        case.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+        self.assertFalse(case.public_identity_hidden)
+        self.assertEqual(case.decision, ProfileModerationCase.DECISION_BLOCK)
+        self.assertFalse(RegistrationProfile.objects.get(user=self.user).activated)
+        self.assertFalse(
+            get_profile_public_identity(self.profile.pk)["public_identity_hidden"]
+        )
+        log = LogEntry.objects.get(user=self.admin_user, object_id=str(self.user.pk))
+        self.assertIn("Active", log.get_change_message())
+        self.assertIn("Public identity hidden", log.get_change_message())
+
+    def test_superuser_can_hide_an_inactive_account(self):
+        response = self.client.post(
+            self.url, self.form_data(True, False, hide_public_identity="on")
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+        case = ProfileModerationCase.objects.get(
+            user=self.user, public_identity_hidden=True
+        )
+        self.assertEqual(case.source, ProfileModerationCase.SOURCE_MANUAL)
+        self.assertEqual(case.status, ProfileModerationCase.STATUS_REVIEWED)
+        self.assertEqual(case.moderator, self.admin_profile)
+
+    def test_superuser_cannot_save_an_active_hidden_account(self):
+        response = self.client.post(
+            self.url,
+            self.form_data(True, False, is_active="on", hide_public_identity="on"),
+        )
+
+        self.assertContains(
+            response, "An active account cannot have a hidden public identity."
+        )
+        self.assertFalse(ProfileModerationCase.objects.filter(user=self.user).exists())
+        self.assertFalse(LogEntry.objects.filter(user=self.admin_user).exists())
+
+    def test_stale_admin_form_cannot_undo_a_new_suspension(self):
+        case = self.suspend()
+        response = self.client.post(
+            self.url, self.form_data(True, False, is_active="on", first_name="Updated")
+        )
+
+        self.assertContains(response, "Account visibility or activity changed.")
+        self.user.refresh_from_db()
+        case.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+        self.assertTrue(case.public_identity_hidden)
+        self.assertEqual(self.user.first_name, "")
+
+    def test_staff_user_cannot_edit_either_flag(self):
+        case = self.suspend()
+        staff = User.objects.create_user(username="user_editor", is_staff=True)
+        Profile.objects.create(user=staff, language=self.language)
+        staff.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="auth", codename="change_user"
+            )
+        )
+        self.client.force_login(staff)
+        response = self.client.get(self.url)
+        self.assertNotContains(response, 'name="is_active"')
+        self.assertNotContains(response, 'name="hide_public_identity"')
+
+        response = self.client.post(
+            self.url, self.form_data(False, True, is_active="on", first_name="Updated")
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.user.refresh_from_db()
+        case.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+        self.assertTrue(case.public_identity_hidden)
+        self.assertEqual(self.user.first_name, "Updated")
 
 
 class UsernameModerationAuditCommandTest(TestCase):

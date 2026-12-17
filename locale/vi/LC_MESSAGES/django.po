@@ -21951,3 +21951,173 @@ msgstr ""
 
 msgid "This contest is no longer public site-wide."
 msgstr "Kỳ thi này không còn được công khai trên toàn trang."
+
+msgid "Account visibility or activity changed. Reload the page and try again."
+msgstr "Trạng thái hoạt động hoặc hiển thị của tài khoản đã thay đổi. Hãy tải lại trang và thử lại."
+
+msgid "An active account cannot have a hidden public identity."
+msgstr "Không thể ẩn danh tính công khai của tài khoản đang hoạt động."
+
+msgid "Public identity hidden in Django admin."
+msgstr "Đã ẩn danh tính công khai trong trang quản trị Django."
+
+msgid "Enabled"
+msgstr "Bật"
+
+msgid "Read-only"
+msgstr "Chỉ đọc"
+
+msgid "Read-only keeps existing comments visible without allowing changes or votes. Disabled hides the discussion until you reopen it."
+msgstr "Chế độ chỉ đọc cho phép xem bình luận hiện có nhưng không thể thêm, sửa hay bình chọn. Khi tắt bình luận, toàn bộ cuộc thảo luận sẽ được ẩn cho đến khi bạn bật lại."
+
+msgid "Comments are read-only."
+msgstr "Bình luận đang ở chế độ chỉ đọc."
+
+msgid "Page comments"
+msgstr "Bình luận trang"
+
+msgid "Applies to everyone on the contest page, including visitors who have not joined. Read-only keeps existing comments visible. Disabled hides them."
+msgstr "Áp dụng cho tất cả mọi người trên trang kỳ thi, kể cả người chưa tham gia. Chế độ chỉ đọc vẫn hiển thị bình luận hiện có. Tắt bình luận sẽ ẩn chúng."
+
+msgid "Mute participants"
+msgstr "Tắt chat và bình luận khi thi"
+
+msgid "While participating, users cannot access chat or post comments anywhere on the site. Contest problems show clarifications instead of comments."
+msgstr "Trong khi dự thi, thí sinh không thể vào trang trò chuyện hoặc đăng bình luận trên toàn trang web. Các bài trong kỳ thi sẽ hiển thị thông báo thay cho bình luận."
+
+msgid "Allow this contest to count toward user ratings after it ends."
+msgstr ""
+"Cho phép tính kết quả kỳ thi vào điểm xếp hạng của người dùng sau khi kỳ thi"
+" kết thúc."
+
+msgid ""
+"Excludes this user from global rankings. Login and contest results are "
+"unaffected."
+msgstr ""
+"Ẩn người dùng khỏi bảng xếp hạng chung. Người dùng vẫn có thể đăng nhập và "
+"kết quả thi không thay đổi."
+
+msgid "Choose when participants can see the standings during the contest."
+msgstr "Chọn thời điểm thí sinh có thể xem bảng xếp hạng trong kỳ thi."
+
+msgid ""
+"Show the post after its publication date. Organization restrictions still "
+"apply."
+msgstr ""
+"Hiển thị bài viết từ thời điểm đăng. Các giới hạn theo nhóm vẫn được áp "
+"dụng."
+
+msgid "Pin this post above other posts in the list."
+msgstr "Ghim bài viết này lên đầu danh sách."
+
+msgid ""
+"Make the course visible within the selected organizations, or to everyone if"
+" none are selected."
+msgstr ""
+"Hiển thị khóa học cho các nhóm đã chọn hoặc cho mọi người nếu không chọn "
+"nhóm nào."
+
+msgid "Allow eligible users to join a public course without an invitation."
+msgstr ""
+"Cho phép người dùng đủ điều kiện tự tham gia khóa học công khai mà không cần"
+" lời mời."
+
+msgid ""
+"Use a unique code with lowercase letters and digits for the problem URL."
+msgstr ""
+"Mã bài dùng trong đường dẫn phải là duy nhất và chỉ gồm chữ thường từ a đến "
+"z và chữ số."
+
+msgid ""
+"Make the problem visible to users who meet its organization restrictions."
+msgstr "Hiển thị bài tập cho người dùng đáp ứng điều kiện về nhóm."
+
+msgid "Award points for partially correct submissions."
+msgstr "Cho điểm các bài nộp đúng một phần."
+
+msgid "The weight of this lesson in the overall course grade."
+msgstr "Trọng số của bài học này khi tính điểm toàn khóa học."
+
+msgid "Hidden lessons are only visible to course staff."
+msgstr "Chỉ giáo viên và trợ giảng mới thấy bài học bị ẩn."
+
+msgid "The weight of this problem in the lesson grade."
+msgstr "Trọng số của bài tập này khi tính điểm bài học."
+
+msgid "Only teachers can change course visibility."
+msgstr "Chỉ giáo viên mới có thể thay đổi chế độ hiển thị khóa học."
+
+msgid ""
+"Upload a program that generates test input from the arguments in each test "
+"case."
+msgstr ""
+"Tải lên chương trình sinh dữ liệu đầu vào từ các tham số của từng test."
+
+msgid "Choose how to compare a submission's output with the expected answer."
+msgstr "Chọn cách so sánh đầu ra của bài nộp với đáp án."
+
+msgid "Contestants submit output files instead of source code."
+msgstr "Thí sinh nộp tệp kết quả thay cho mã nguồn."
+
+msgid "Use a grader to call functions implemented by the contestant."
+msgstr "Dùng trình chấm để gọi các hàm do thí sinh viết."
+
+msgid ""
+"Enter the first test number of each batch, e.g. 1, 5, 9. Leave blank for "
+"individual tests."
+msgstr ""
+"Nhập số thứ tự test đầu tiên của mỗi nhóm, ví dụ 1, 5, 9. Để trống nếu chấm "
+"từng test riêng lẻ."
+
+msgid "Use batch start and end rows to group test cases for scoring."
+msgstr "Dùng các dòng bắt đầu và kết thúc nhóm để gộp các test khi tính điểm."
+
+msgid "Run this case during contests that use pretests only."
+msgstr "Chạy test này trong thời gian diễn ra kỳ thi chỉ chấm sơ bộ."
+
+msgid "Arguments passed to the generator for this test case."
+msgstr "Các tham số truyền cho trình sinh dữ liệu của test này."
+
+msgid ""
+"This text appears on your profile. Avoid sharing private contact details."
+msgstr ""
+"Nội dung này hiển thị trên trang cá nhân của bạn. Tránh chia sẻ thông tin "
+"liên hệ riêng tư."
+
+msgid "The default programming language for new submissions."
+msgstr "Ngôn ngữ lập trình mặc định khi nộp bài mới."
+
+msgid "End attempt on leave"
+msgstr "Kết thúc lượt thi khi rời kỳ thi"
+
+msgid ""
+"Participants must end their official attempt before leaving or switching "
+"contests. They can then spectate, but cannot resume the attempt."
+msgstr ""
+"Thí sinh phải kết thúc lượt thi chính thức trước khi rời kỳ thi hoặc chuyển "
+"sang kỳ thi khác. Sau đó, thí sinh chỉ có thể theo dõi và không thể tiếp tục"
+" lượt thi."
+
+msgid "Finish your current contest"
+msgstr "Kết thúc kỳ thi hiện tại"
+
+#, python-format
+msgid "End your attempt in %(contest)s before joining another contest."
+msgstr ""
+"Hãy kết thúc lượt thi trong %(contest)s trước khi tham gia kỳ thi khác."
+
+msgid "End attempt"
+msgstr "Kết thúc lượt thi"
+
+msgid "Leaving ends your attempt. You won’t be able to resume it."
+msgstr "Rời kỳ thi sẽ kết thúc lượt thi của bạn. Bạn sẽ không thể tiếp tục lượt thi này."
+
+msgid "Return to current contest"
+msgstr "Quay lại kỳ thi hiện tại"
+
+msgid "Leaving this contest permanently ends your official attempt."
+msgstr "Rời kỳ thi này sẽ kết thúc vĩnh viễn lượt thi chính thức của bạn."
+
+#, python-format
+msgid "Joining will automatically leave %(contest)s."
+msgstr "Khi tham gia, bạn sẽ tự động rời kỳ thi %(contest)s."

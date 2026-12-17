@@ -1,3 +1,4 @@
+from django.contrib import admin
 from django.forms import ModelForm
 from django.urls import reverse_lazy
 from django.utils.translation import gettext_lazy as _, ngettext
@@ -5,6 +6,22 @@ from reversion.admin import VersionAdmin
 
 from judge.models import Comment
 from judge.widgets import AdminHeavySelect2Widget, HeavyPreviewAdminPageDownWidget
+
+
+class CommentLockAdmin(admin.ModelAdmin):
+    """Inspect restrictions here. Manage them through the target's edit form."""
+
+    list_display = ("content_type", "object_id", "mode", "page")
+    list_select_related = ("content_type",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 class CommentForm(ModelForm):

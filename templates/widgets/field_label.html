@@ -1,0 +1,21 @@
+{% macro help_button(label, text=none, help_id=none, format_link=false) %}
+  {% if text or caller is defined %}
+    <span class="contest-field-help" data-field-help>
+      <button type="button" class="contest-field-help-button" data-field-help-button aria-label="{{ _('Help for %(field)s', field=label) }}" aria-expanded="false" aria-controls="{{ help_id }}" aria-describedby="{{ help_id }}"><i class="fa fa-info-circle" aria-hidden="true"></i></button>
+      <span id="{{ help_id }}" class="contest-field-help-panel" role="note" hidden>
+        {{ caller() if caller is defined else text }}
+        {% if format_link %}
+          <a href="{{ url('contest_format_instructions') }}" target="_blank" rel="noopener">{{ _('Instruction') }}</a>
+        {% endif %}
+      </span>
+    </span>
+  {% endif %}
+{% endmacro %}
+
+{% macro field_label(field, label=none) %}
+  {% set label = label or field.label %}
+  <div class="field-with-help">
+    <label for="{{ field.id_for_label }}"><b>{{ label }}{% if field.field.required %}<span class="red"> * </span>{% endif %}:</b></label>
+    {{ help_button(label, field.help_text|safe, field.auto_id ~ '_helptext', field.html_name == 'format_name') }}
+  </div>
+{% endmacro %}

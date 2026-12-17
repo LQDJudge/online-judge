@@ -215,6 +215,43 @@ class QuizDeadlineTests(TestCase):
         self.attempt.refresh_from_db()
         self.assertEqual(self.attempt.get_deadline(), self.deadline)
 
+    def test_early_contest_finish_rejects_late_quiz_answers(self):
+        now = timezone.now()
+        contest = Contest.objects.create(
+            key="earlyquiz",
+            name="Early quiz",
+            is_visible=True,
+            start_time=now - timedelta(hours=1),
+            end_time=now + timedelta(hours=1),
+            end_attempt_on_leave=True,
+        )
+        participation = ContestParticipation.objects.create(
+            contest=contest, user=self.profile
+        )
+        self.profile.current_contest = participation
+        self.profile.save(update_fields=["current_contest"])
+        ContestProblem.objects.create(
+            contest=contest, quiz=self.quiz, points=100, order=0
+        )
+        self.attempt.contest_participation = participation
+        self.attempt.save(update_fields=["contest_participation"])
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("contest_leave", args=[contest.key]),
+            {"finish_attempt": participation.pk},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.attempt.refresh_from_db()
+        participation.refresh_from_db()
+        self.assertEqual(self.attempt.deadline_at, participation.ended_early_at)
+        self.assertLess(self.attempt.deadline_at, self.deadline)
+        self.submit(self.attempt.deadline_at + timedelta(seconds=1))
+        self.assertEqual(self.answer.answer, "a")
+        self.assertEqual(self.attempt.score, 10)
+        self.assertEqual(self.attempt.effective_end_time, participation.ended_early_at)
+        participation.refresh_from_db()
+        self.assertTrue(participation.ended)
+
     def test_contest_deadline_exact_seconds_and_time_scoring(self):
         now = timezone.now()
         contest = Contest.objects.create(

@@ -6,7 +6,9 @@
 {% block content_right_class %}problem-content-right{% endblock %}
 
 {% block content_media %}
-  {% include "comments/media-css.html" %}
+  {% if not comments_hidden %}
+    {% include "comments/media-css.html" %}
+  {% endif %}
   <style>
     .title-state {
       font-size: 2em;
@@ -57,7 +59,9 @@
 {% endblock %}
 
 {% block content_js_media %}
-  {% include "comments/media-js.html" %}
+  {% if not comments_hidden %}
+    {% include "comments/media-js.html" %}
+  {% endif %}
   {% include "actionbar/media-js.html" %}
   {% if request.in_contest %}
     {% include "contest/clarification-notification-js.html" %}
@@ -502,7 +506,7 @@
         <p class="no-comments-message">{{ _('No clarifications have been made at this time.') }}</p>
       {% endif %}
     </div>
-  {% else %}
+  {% elif not comments_hidden %}
     <div id="comment-section">
       {% include "comments/list.html" %}
     </div>

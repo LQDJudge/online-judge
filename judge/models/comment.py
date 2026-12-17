@@ -3,8 +3,10 @@ import itertools
 
 from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
 from django.contrib.contenttypes.models import ContentType
-from django.db import models
+from django.db import models, transaction
 from django.db.models import CASCADE, Q
+from django.db.models.signals import post_delete, post_save
+from django.dispatch import receiver
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
@@ -392,6 +394,7 @@ class Comment(CacheableModel, MPTTModel):
         Filter a queryset of comments to only include those with accessible linked objects.
         Uses batch queries per content type instead of per-object checks.
         """
+        queryset = CommentLock.visible_comments(queryset)
         if n is None or n == -1:
             n = queryset.count()
         if user.is_superuser:
@@ -491,7 +494,7 @@ class Comment(CacheableModel, MPTTModel):
         """
         if user.is_authenticated and user.is_superuser:
             return list(
-                cls.objects.filter(hidden=False)
+                CommentLock.visible_comments(cls.objects.filter(hidden=False))
                 .order_by("-time")
                 .select_related("content_type")[:n]
             )
@@ -833,6 +836,15 @@ class CommentVote(models.Model):
 
 
 class CommentLock(models.Model):
+    class Mode(models.TextChoices):
+        READ_ONLY = "read_only", _("Read-only")
+        DISABLED = "disabled", _("Disabled")
+
+    content_type = models.ForeignKey(ContentType, on_delete=CASCADE, null=True)
+    object_id = models.PositiveIntegerField(null=True)
+    mode = models.CharField(max_length=10, choices=Mode.choices, blank=True)
+
+    # Deprecated string key. Legacy rows have no generic target.
     page = models.CharField(
         max_length=30,
         verbose_name=_("associated page"),
@@ -840,10 +852,52 @@ class CommentLock(models.Model):
     )
 
     class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("content_type", "object_id"), name="unique_comment_lock_target"
+            )
+        ]
         permissions = (("override_comment_lock", _("Override comment lock")),)
 
     def __str__(self):
-        return str(self.page)
+        return self.page or f"{self.content_type_id}/{self.object_id}: {self.mode}"
+
+    @classmethod
+    def mode_for(cls, content_type_id, object_id):
+        return (
+            cls.objects.filter(content_type_id=content_type_id, object_id=object_id)
+            .values_list("mode", flat=True)
+            .first()
+        )
+
+    @classmethod
+    def visible_comments(cls, queryset):
+        disabled = cls.objects.filter(
+            content_type_id=models.OuterRef("content_type_id"),
+            object_id=models.OuterRef("object_id"),
+            mode=cls.Mode.DISABLED,
+        )
+        return queryset.filter(~models.Exists(disabled))
+
+
+@cache_wrapper(
+    prefix="disabled_comment_targets", timeout=300, transaction_sensitive=True
+)
+def disabled_comment_targets(content_type_id):
+    """One lookup per content type for feed cards. Access checks use the DB."""
+    return set(
+        CommentLock.objects.filter(
+            content_type_id=content_type_id, mode=CommentLock.Mode.DISABLED
+        ).values_list("object_id", flat=True)
+    )
+
+
+@receiver(post_save, sender=CommentLock)
+@receiver(post_delete, sender=CommentLock)
+def invalidate_comment_targets(sender, instance, **kwargs):
+    content_type_id = instance.content_type_id
+    disabled_comment_targets.dirty(content_type_id)
+    transaction.on_commit(lambda: disabled_comment_targets.dirty(content_type_id))
 
 
 @cache_wrapper(prefix="gcc2")

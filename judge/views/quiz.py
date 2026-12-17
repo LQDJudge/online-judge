@@ -422,6 +422,11 @@ class QuizQuestionForm(AuthorManagedRoleFieldsMixin, forms.ModelForm):
             "explanation",
         ]
         help_texts = {
+            "title": "",
+            "content": "",
+            "choices": "",
+            "correct_answers": "",
+            "shuffle_choices": "",
             "is_public": gettext_lazy(
                 "Signed-in users can view public questions, including their answers and explanation."
             ),
@@ -893,6 +898,7 @@ class QuizCreateForm(forms.ModelForm):
     """Form for creating quiz with proper widgets for ManyToMany fields."""
 
     class Meta:
+        help_texts = {"title": "", "description": "", "shuffle_questions": ""}
         model = Quiz
         fields = [
             "code",
@@ -1067,6 +1073,7 @@ class QuizEditForm(AuthorManagedRoleFieldsMixin, forms.ModelForm):
             raise ValidationError(_("Invalid question changes."))
 
     class Meta:
+        help_texts = {"title": "", "description": "", "shuffle_questions": ""}
         model = Quiz
         fields = [
             "code",
@@ -1972,6 +1979,7 @@ class QuizStart(LoginRequiredMixin, View):
     4. Multiple tab prevention via session
     """
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         quiz = get_object_or_404(Quiz, code=kwargs["code"])
 
@@ -1984,6 +1992,8 @@ class QuizStart(LoginRequiredMixin, View):
         contest_participation, contest_quiz = get_active_contest_quiz(request, quiz)
         attempts = get_student_quiz_attempts(profile, quiz, contest_participation)
         if contest_participation:
+            if profile.lock_current_contest_id() != contest_participation.pk:
+                raise PermissionDenied(_("Your contest time has ended."))
             if not contest_participation.contest.can_join:
                 messages.error(request, _("Contest has not started yet."))
                 return redirect("quiz_detail", code=quiz.code)

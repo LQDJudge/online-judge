@@ -19,7 +19,10 @@ class CommentContent(CommentMixin, DetailView):
         context["vote_hide_threshold"] = settings.DMOJ_COMMENT_VOTE_HIDE_THRESHOLD
         context["profile"] = self.request.profile
         context["perms"] = PermWrapper(self.request.user)
-        context["comment_lock"] = is_comment_locked(self.request)
+        context["comment_mode"] = self.comment_mode
+        context["comment_lock"] = bool(self.comment_mode) or is_comment_locked(
+            self.request
+        )
         return context
 
 

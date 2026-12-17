@@ -23,6 +23,7 @@ from reversion import revisions
 
 from judge.models import (
     Comment,
+    CommentLock,
     CommentVote,
     Problem,
     Contest,
@@ -46,7 +47,7 @@ from judge.utils.community import can_use_community_features
 from judge.utils.ratelimit import ratelimit
 from judge.utils.voting import can_user_access_votable, decrypt_vote_token
 from judge.views.comment.forms import CommentForm
-from judge.views.comment.mixins import is_comment_locked
+from judge.views.comment.mixins import comments_hidden, is_comment_locked
 from judge.views.comment.utils import (
     get_html_link_notification,
     add_mention_notifications,
@@ -83,6 +84,9 @@ def vote_comment(request, delta):
         )
     except Comment.DoesNotExist:
         raise Http404()
+
+    if CommentLock.mode_for(comment.content_type_id, comment.object_id):
+        return HttpResponseForbidden(_("Comments are disabled on this page."))
 
     if not can_user_access_votable(request.user, comment.linked_object):
         raise Http404()
@@ -223,6 +227,10 @@ def comment_hide(request):
 
     comment = get_object_or_404(Comment, id=comment_id)
 
+    if comments_hidden(
+        request, CommentLock.mode_for(comment.content_type_id, comment.object_id)
+    ):
+        raise Http404
     if not _can_hide_comment(request, comment):
         raise PermissionDenied()
 
@@ -358,6 +366,9 @@ def post_comment(request):
         target_object = model_class.objects.get(id=object_id)
     except model_class.DoesNotExist:
         return HttpResponseBadRequest("Target object does not exist")
+
+    if CommentLock.mode_for(content_type.pk, object_id):
+        return HttpResponseForbidden(_("Comments are disabled on this page."))
 
     # Per-content-type write access. ProblemReviewRun threads are private
     # author/admin discussions: only editors of the underlying problem may

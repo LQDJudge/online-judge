@@ -13,6 +13,7 @@ from django.utils.translation import gettext, gettext_lazy as _, ngettext
 from reversion_compare.admin import CompareVersionAdmin
 
 from django_ace import AceWidget
+from judge.comment_settings import CommentSettingsForm
 from judge.models import (
     LanguageLimit,
     LanguageTemplate,
@@ -36,7 +37,7 @@ from judge.widgets import (
 MEMORY_UNITS = (("KB", "KB"), ("MB", "MB"))
 
 
-class ProblemForm(ModelForm):
+class ProblemForm(CommentSettingsForm):
     change_message = forms.CharField(
         max_length=256, label="Edit reason", required=False
     )
@@ -157,7 +158,7 @@ class LanguageTemplateInline(admin.TabularInline):
     extra = 0
 
 
-class ProblemSolutionForm(ModelForm):
+class ProblemSolutionForm(CommentSettingsForm):
     def __init__(self, *args, **kwargs):
         super(ProblemSolutionForm, self).__init__(*args, **kwargs)
         self.fields["authors"].widget.can_add_related = False
@@ -177,7 +178,7 @@ class ProblemSolutionForm(ModelForm):
 
 class ProblemSolutionInline(admin.StackedInline):
     model = Solution
-    fields = ("is_public", "publish_on", "authors", "content")
+    fields = ("is_public", "publish_on", "authors", "comment_mode", "content")
     form = ProblemSolutionForm
     extra = 0
 
@@ -208,6 +209,7 @@ class ProblemAdmin(CompareVersionAdmin):
                     "code",
                     "name",
                     "is_public",
+                    "comment_mode",
                     "is_locked",
                     "organizations",
                     "date",

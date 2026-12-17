@@ -561,6 +561,128 @@ a.close {
     }
 }
 
+.field-with-help {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.35em;
+
+    label {
+        margin: 0;
+    }
+
+    .contest-field-help {
+        display: inline-block;
+    }
+
+    .contest-field-help-button {
+        border: 0;
+        padding: 0.2em;
+        background: transparent;
+        box-shadow: none;
+        color: $theme_color;
+        font: inherit;
+        cursor: pointer;
+
+        &:focus-visible {
+            outline: 2px solid $theme_color;
+            outline-offset: 2px;
+            border-radius: 50%;
+        }
+    }
+
+    .table th & .contest-field-help-button {
+        color: inherit;
+
+        &:focus-visible {
+            outline-color: currentColor;
+        }
+    }
+
+    .contest-field-help-panel {
+        position: fixed;
+        z-index: 1000;
+        box-sizing: border-box;
+        width: 25em;
+        text-align: left;
+        white-space: normal;
+        text-transform: none;
+        overflow-wrap: anywhere;
+        max-width: calc(100vw - 16px);
+        max-height: min(20em, calc(100vh - 16px));
+        overflow: auto;
+        padding: 0.85em 1em;
+        border: 1px solid $border_gray;
+        border-radius: 8px;
+        background: $background_light_gray;
+        color: $widget_black;
+        font-size: 0.9em;
+        font-weight: normal;
+        line-height: 1.5;
+
+        &[hidden] {
+            display: none;
+        }
+    }
+}
+
+// Keep short editor controls beside their labels. Rich text stays full width.
+.editor-inline-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4em 0.75em;
+
+    > .field-with-help label,
+    > .editor-inline-control,
+    > input[type="checkbox"] {
+        margin: 0;
+    }
+
+    > .editor-inline-control {
+        flex: 1 1 12em;
+        min-width: 0;
+        max-width: 32em;
+
+        input[type="text"], input[type="number"] {
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        input[type="number"] {
+            max-width: 7em;
+        }
+
+        .select2-container {
+            max-width: 100%;
+        }
+    }
+
+    > .errorlist {
+        flex-basis: 100%;
+    }
+}
+
+.comment-mode-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    margin-bottom: 1em;
+    row-gap: 0.4em;
+
+    .errorlist {
+        flex-basis: 100%;
+    }
+}
+
+#comment_mode-field {
+    column-gap: 0.4em;
+
+    .select2-container {
+        flex: 0 1 9em;
+        min-width: 0;
+    }
+}
+
 .edit-form-surface {
     min-width: 0;
     padding: $space-lg;

@@ -132,6 +132,8 @@
 {% macro contest_join(contest, request, is_past=False, is_participating=False, is_future=False, can_spectate=False) %}
   {% if is_future %}
     <a class="action-btn outlined" href="{{ url('contest_view', contest.key) }}">{{ _('View') }}</a>
+  {% elif request.in_contest and request.participation.contest_id != contest.id and request.participation.requires_explicit_finish %}
+    <a class="action-btn outlined" href="{{ url('contest_view', contest.key) }}">{{ _('View') }}</a>
   {% elif is_participating or (request.in_contest and request.participation.contest == contest) %}
     {% if request.in_contest and request.participation.contest == contest %}
       <a class="action-btn" href="{{ url('contest_problems', contest.key) }}">{{ _('Continue') }}</a>
@@ -154,7 +156,7 @@
   {% else %}
     <form action="{{ url('contest_join', contest.key) }}" method="post">
       {% csrf_token %}
-      <input type="submit" class="action-btn full join-warning" value="{{ _('Join') }}">
+      <input type="submit" class="action-btn full join-warning" {% if contest.end_attempt_on_leave %}data-end-on-leave{% endif %} value="{{ _('Join') }}">
     </form>
   {% endif %}
 {% endmacro %}

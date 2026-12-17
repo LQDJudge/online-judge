@@ -4,7 +4,7 @@ from django.contrib.auth.models import User
 
 from registration.models import RegistrationProfile
 
-from judge.admin.comments import CommentAdmin
+from judge.admin.comments import CommentAdmin, CommentLockAdmin
 from judge.admin.contest import (
     ContestAdmin,
     ContestParticipationAdmin,
@@ -84,7 +84,7 @@ from judge.models import (
 
 admin.site.register(BlogPost, BlogPostAdmin)
 admin.site.register(Comment, CommentAdmin)
-admin.site.register(CommentLock)
+admin.site.register(CommentLock, CommentLockAdmin)
 admin.site.register(Contest, ContestAdmin)
 admin.site.register(ContestParticipation, ContestParticipationAdmin)
 admin.site.register(ContestTag, ContestTagAdmin)

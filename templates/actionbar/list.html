@@ -31,7 +31,7 @@
         </span>
       {% endif %}
     </span>
-    {% if not hide_actionbar_comment %}
+    {% if not hide_actionbar_comment and all_comment_count is not none %}
       <span class="actionbar-block">
         <span class="actionbar-button actionbar-comment"
               {% if actionbar_content_type_id %}

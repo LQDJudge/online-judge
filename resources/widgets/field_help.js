@@ -43,6 +43,15 @@
         if (active && !active.contains(event.relatedTarget)) hide();
     });
     document.addEventListener('click', function (event) {
+        // Focus the visible Select2 control without activating the native picker.
+        var label = event.target.closest('#comment_mode-field label');
+        if (label) {
+            var selection = label.closest('#comment_mode-field').querySelector('.select2-selection');
+            if (selection) {
+                event.preventDefault();
+                selection.focus();
+            }
+        }
         var node = wrapper(event.target);
         if (!node) {
             hide();

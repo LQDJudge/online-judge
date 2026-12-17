@@ -69,12 +69,15 @@ class ContestSpectatorSubmitTest(TestCase):
 
     def _profile(self, username):
         user = User.objects.create_user(username, password="pw")
-        profile, _ = Profile.objects.get_or_create(user=user)
-        profile.language = self.language
-        profile.save(update_fields=["language"])
+        profile, _ = Profile.objects.get_or_create(
+            user=user, defaults={"language": self.language}
+        )
         return profile
 
     def _set_current_participation(self, profile, virtual, real_start=None):
+        # SQLite can reuse the same contest and profile IDs across role tests.
+        for getter in (Contest._author_ids, Contest._curator_ids, Contest._tester_ids):
+            getter.dirty(self.contest)
         participation = ContestParticipation.objects.create(
             contest=self.contest,
             user=profile,
@@ -94,6 +97,17 @@ class ContestSpectatorSubmitTest(TestCase):
                 "source": "print(1)",
             },
         )
+
+    def test_submission_cannot_use_a_stale_current_attempt(self):
+        profile = self._profile("finished_during_submit")
+        self._set_current_participation(
+            profile, ContestParticipation.LIVE, real_start=timezone.now()
+        )
+        # The finish committed after middleware ran but before the submission lock.
+        with patch.object(Profile, "lock_current_contest_id", return_value=None):
+            response = self._submit(profile)
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(Submission.objects.exists())
 
     def test_unprivileged_spectator_cannot_submit_contest_problem(self):
         profile = self._profile("ended_participant")

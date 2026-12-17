@@ -69,6 +69,8 @@ def room_api(view):
     @login_required
     def wrapped(request, *args, **kwargs):
         try:
+            if getattr(request, "contest_chat_locked", False):
+                raise RoomPermissionDenied(_("Chat is disabled during this contest."))
             return view(request, *args, **kwargs)
         except RoomError as error:
             return JsonResponse(

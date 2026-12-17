@@ -41,6 +41,19 @@ class QuizEditorSaveTest(TestCase):
         ]
         self.url = reverse("quiz_edit", args=[self.quiz.code])
 
+    def test_quiz_help_is_selective_and_separate_from_checkbox_labels(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        soup = BeautifulSoup(response.content, "html.parser")
+        self.assertIsNone(soup.find(id="id_title_helptext"))
+        for field in ("time_limit", "is_shown_answer", "is_public"):
+            label = soup.find("label", attrs={"for": "id_" + field})
+            button = label.parent.select_one("[data-field-help-button]")
+            self.assertIsNone(button.find_parent("label"))
+            self.assertEqual(button["type"], "button")
+            self.assertEqual(button["aria-controls"], "id_" + field + "_helptext")
+            self.assertTrue(soup.find(id=button["aria-controls"]).has_attr("hidden"))
+
     def _save(self, changes, title=None):
         return self.client.post(
             self.url,

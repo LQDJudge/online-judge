@@ -1,7 +1,9 @@
 {% extends "problem/edit_base.html" %}
+{% from "widgets/field_label.html" import field_label, help_button with context %}
 {% set page_type = 'data' %}
 
 {% block js_media %}
+  <script src="{{ static('widgets/field_help.js') }}"></script>
   <script src="{{ static('widgets/publication_save.js') }}"></script>
   <script src="{{ static('widgets/problem_data_visibility.js') }}"></script>
   {{ data_form.media.js }}
@@ -1552,37 +1554,54 @@
           {% endfor %}
         </ul>
       {% endif %}
+      {{ data_form.non_field_errors() }}
+      {% for field in data_form.hidden_fields() %}
+        {{ field.errors }}
+      {% endfor %}
       <table class="table">
-        {{ data_form.as_table() }}
-        <th>
-          <label>{{_('Autofill testcases')}}:</label>
-        </th>
-        <td>
-          <div>
-            {{_('Batch mode')}}:
-            <select id="problem-type" style="width: 11em">
-              <option value="SUM" selected>{{_('Sum (VOI)')}}</option>
-              <option value="ICPC">{{_('All or 0 (ICPC)')}}</option>
-              <option value="MIN">{{_('Min (IOI)')}}</option>
-            </select>
-            <a id="fill-testcases" href="#">
-              <i class="fa fa-circle"></i>
-              {{_('Fill testcases')}}
-            </a>
-          </div>
-          <div style="margin-top: 1em;">
-            {{_("Batch start positions")}}:
-            <input id="batch_starts">
-          </div>
-          <div>
-            {{_("Leave empty if not use batch. If you want to divide to three batches [1, 4], [5, 8], [9, 10], enter: 1, 5, 9")}}
-          </div>
-          <div class="testcase-json-container" style="margin-top: 1em;">
-            <button type="button" class="btn btn-sm" id="open-custom-testcase-json">
-              <i class="fa fa-code"></i> {{_("Or use custom JSON")}}
-            </button>
-          </div>
-        </td>
+        {% for field in data_form.visible_fields() %}
+          <tr>
+            <th>{{ field_label(field) }}</th>
+            <td>
+              {{ field }}
+              {{ field.errors }}
+              {% if loop.last %}
+                {% for hidden in data_form.hidden_fields() %}{{ hidden }}{% endfor %}
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        <tr>
+          <th>
+            <label>{{_('Autofill testcases')}}:</label>
+          </th>
+          <td>
+            <div>
+              {{_('Batch mode')}}:
+              <select id="problem-type" style="width: 11em">
+                <option value="SUM" selected>{{_('Sum (VOI)')}}</option>
+                <option value="ICPC">{{_('All or 0 (ICPC)')}}</option>
+                <option value="MIN">{{_('Min (IOI)')}}</option>
+              </select>
+              <a id="fill-testcases" href="#">
+                <i class="fa fa-circle"></i>
+                {{_('Fill testcases')}}
+              </a>
+            </div>
+            <div style="margin-top: 1em;">
+              <span class="field-with-help">
+                <label for="batch_starts">{{ _("Batch start positions") }}:</label>
+                {% call help_button(_("Batch start positions"), help_id="batch_starts_helptext") %}{{ _("Enter the first test number of each batch, e.g. 1, 5, 9. Leave blank for individual tests.") }}{% endcall %}
+              </span>
+              <input id="batch_starts">
+            </div>
+            <div class="testcase-json-container" style="margin-top: 1em;">
+              <button type="button" class="btn btn-sm" id="open-custom-testcase-json">
+                <i class="fa fa-code"></i> {{_("Or use custom JSON")}}
+              </button>
+            </div>
+          </td>
+        </tr>
       </table>
 
     <!-- Generator Script Modal -->
@@ -1698,12 +1717,27 @@
         <thead>
           <tr>
             <th class="order-column"></th>
-            <th class="type-column">{{ _('Type') }}</th>
+            <th class="type-column">
+              <span class="field-with-help">
+                {{ _('Type') }}
+                {% call help_button(_('Type'), help_id="case_type_helptext") %}{{ _("Use batch start and end rows to group test cases for scoring.") }}{% endcall %}
+              </span>
+            </th>
             <th>{{ _('Input file') }}</th>
             <th>{{ _('Output file') }}</th>
             <th>{{ _('Points') }}</th>
-            <th>{{ _('Pretest?') }}</th>
-            <th>{{ _('Generator Args') }}</th>
+            <th>
+              <span class="field-with-help">
+                {{ _('Pretest?') }}
+                {% call help_button(_('Pretest?'), help_id="case_pretest_helptext") %}{{ _("Run this case during contests that use pretests only.") }}{% endcall %}
+              </span>
+            </th>
+            <th>
+              <span class="field-with-help">
+                {{ _('Generator Args') }}
+                {% call help_button(_('Generator Args'), help_id="case_args_helptext") %}{{ _("Arguments passed to the generator for this test case.") }}{% endcall %}
+              </span>
+            </th>
             {% if cases_formset.can_delete %}
               <th>{{ _('Delete?') }}
                 <br>

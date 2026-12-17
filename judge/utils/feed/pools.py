@@ -14,7 +14,7 @@ from django.db.models.query import prefetch_related_objects
 from django.utils import timezone
 
 from judge.models import BlogPost, Contest, ContestProblem, Problem
-from judge.models.comment import Comment
+from judge.models.comment import Comment, CommentLock
 from judge.models.course import Course
 from judge.models.problem import Solution
 from judge.models.profile import Organization, Profile
@@ -167,6 +167,24 @@ class CommentPool(CachedPool):
     pool_name = "comment"
     BATCH_SIZE = 50
 
+    def _build(self):
+        if self._items is not None:
+            return
+        super()._build()
+        # The session cache can predate an author disabling a discussion.
+        keys = [item.content_key for item in self._items]
+        if keys:
+            disabled = set(
+                CommentLock.objects.filter(
+                    mode=CommentLock.Mode.DISABLED,
+                    content_type_id__in={key[0] for key in keys},
+                    object_id__in={key[1] for key in keys},
+                ).values_list("content_type_id", "object_id")
+            )
+            self._items = [
+                item for item in self._items if item.content_key not in disabled
+            ]
+
     def _fetch(self):
         org = self.organization
 
@@ -193,7 +211,7 @@ class CommentPool(CachedPool):
             )
 
             comments = list(
-                Comment.objects.filter(hidden=False)
+                CommentLock.visible_comments(Comment.objects.filter(hidden=False))
                 .filter(
                     Q(content_type=blog_ct, object_id__in=org_post_ids)
                     | Q(content_type=problem_ct, object_id__in=org_problem_ids)

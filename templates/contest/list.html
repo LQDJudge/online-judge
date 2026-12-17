@@ -45,14 +45,7 @@
 
       $('.contest-tag').find('a[data-featherlight]').featherlight();
 
-      $('.join-warning').click(function () {
-        let q = '{{ _('Are you sure you want to join?') }}\n' +
-        '{{ _('Joining a contest for the first time starts your timer, after which it becomes unstoppable.') }}';
-        {% if request.in_contest %}
-          q += " {{ _('By joining in this contest, you will automatically leave contest') }} \"{{ request.participation.contest.name }}\". ";
-        {% endif %}
-        return confirm(q);
-      });
+      {% include "contest/join-warning.html" %}
 
       if ($('#search-org').length) {
         $('#search-org').select2({multiple: 1, placeholder: '{{ _('Groups') }}...'});

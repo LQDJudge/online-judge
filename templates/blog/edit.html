@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "widgets/field_label.html" import field_label with context %}
 
 {% block title %}{{ _('Edit blog post') }}{% endblock %}
 
@@ -22,16 +23,15 @@
         </div>
       {% endif %}
       {% for field in form %}
-        <div class="blog-edit-field">
-          {{ field.errors }}
-          <label for="{{ field.id_for_label }}">
-            <b>{{ field.label }}{% if field.field.required %}<span class="red"> *</span>{% endif %}:</b>
-          </label>
-          <div class="blog-edit-field-wrapper">{{ field }}</div>
-          {% if field.help_text %}
-            <small class="blog-edit-help"><i class="fa fa-exclamation-circle"></i> {{ field.help_text|safe }}</small>
-          {% endif %}
-        </div>
+        {% if field.name == 'comment_mode' %}
+          {% include "widgets/comment_mode.html" %}
+        {% else %}
+          <div class="blog-edit-field{% if field.name != 'content' %} editor-inline-row{% endif %}">
+            {{ field_label(field) }}
+            <div class="blog-edit-field-wrapper{% if field.name in ('title', 'authors', 'organizations') %} editor-inline-control{% endif %}">{{ field }}</div>
+            {{ field.errors }}
+          </div>
+        {% endif %}
       {% endfor %}
       <div class="blog-edit-actions">
         <button type="submit" class="action-btn">{{ _('Save') }}</button>
