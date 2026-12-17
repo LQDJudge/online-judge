@@ -13,7 +13,8 @@ function setup({left = 20, top = 120} = {}) {
     const button = {
         setAttribute: (name, value) => { attributes[name] = value; },
         getBoundingClientRect: () => ({left, top, bottom: top + 24}),
-        closest: selector => selector === '[data-field-help]' ? wrapper : button,
+        closest: selector => selector === '[data-field-help]' ? wrapper :
+            selector === '[data-field-help-button]' ? button : null,
     };
     const link = {closest: selector => selector === '[data-field-help]' ? wrapper : null};
     const wrapper = {
@@ -37,9 +38,25 @@ test('click opens help without submitting; outside click closes it', () => {
     assert.equal(ui.fire('click').prevented, true);
     assert.equal(ui.panel.hidden, false);
     assert.equal(ui.attributes['aria-expanded'], 'true');
-    ui.fire('click', {target: {}});
+    ui.fire('click', {target: {closest: () => null}});
     assert.equal(ui.panel.hidden, true);
     assert.equal(ui.attributes['aria-expanded'], 'false');
+});
+
+test('clicking the Comments label focuses Select2 and preserves the native fallback', () => {
+    const ui = setup();
+    let focused = false;
+    let selection = {focus() { focused = true; }};
+    const field = {querySelector: selector => selector === '.select2-selection' ? selection : null};
+    const label = {
+        closest: selector => selector === '#comment_mode-field label' ? label :
+            selector === '#comment_mode-field' ? field : null,
+    };
+    assert.equal(ui.fire('click', {target: label}).prevented, true);
+    assert.equal(focused, true);
+    assert.equal(ui.panel.hidden, true);
+    selection = null;
+    assert.equal(ui.fire('click', {target: label}).prevented, undefined);
 });
 
 test('focus opens help, Escape and leaving the help close it', () => {

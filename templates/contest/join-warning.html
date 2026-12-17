@@ -1,0 +1,15 @@
+$('.join-warning').on('click', function () {
+const lines = [
+{{ _('Are you sure you want to join?')|tojson }},
+{{ _('Joining a contest for the first time starts your timer, after which it becomes unstoppable.')|tojson }}
+];
+if (this.hasAttribute('data-end-on-leave')) {
+lines.push({{ _('Leaving this contest permanently ends your official attempt.')|tojson }});
+}
+{% if request.in_contest %}
+    {# The native dialog displays plain text. Let tojson escape the entire JS string. #}
+  {% set switch_warning %}{% trans contest=request.participation.contest.name|safe %}Joining will automatically leave {{ contest }}.{% endtrans %}{% endset %}
+  lines.push({{ switch_warning|tojson }});
+{% endif %}
+return confirm(lines.join('\n'));
+});

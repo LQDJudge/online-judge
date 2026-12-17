@@ -1,3 +1,4 @@
+from django import forms
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as OldUserAdmin
 from django.contrib.auth.forms import UserChangeForm
@@ -6,6 +7,7 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef
 from django.forms import ModelForm
 from django.utils.html import format_html
+from django.utils.timezone import now
 from django.utils.translation import gettext, gettext_lazy as _, ngettext
 
 from registration.admin import RegistrationAdmin as DefaultRegistrationAdmin
@@ -13,6 +15,7 @@ from registration.models import RegistrationProfile
 from reversion.admin import VersionAdmin
 
 from judge.models import Profile, ProfileInfo, ProfileModerationCase
+from judge.models.profile import dirty_profile_public_identity_for_user
 from judge.validators import (
     USERNAME_ALLOWED_MESSAGE,
     clean_username as clean_username_value,
@@ -37,6 +40,11 @@ class ProfileForm(ModelForm):
             )
 
     class Meta:
+        help_texts = {
+            "is_unlisted": _(
+                "Excludes this user from global rankings. Login and contest results are unaffected."
+            ),
+        }
         widgets = {
             "timezone": AdminSelect2Widget,
             "language": AdminSelect2Widget,
@@ -182,9 +190,45 @@ class ProfileAdmin(VersionAdmin):
 
 
 class UserForm(UserChangeForm):
+    hide_public_identity = forms.BooleanField(
+        label=_("Public identity hidden"), required=False, show_hidden_initial=True
+    )
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["username"].help_text = USERNAME_ALLOWED_MESSAGE
+        if self.instance.pk and "hide_public_identity" in self.fields:
+            self.fields["is_active"].show_hidden_initial = True
+            self.initial["hide_public_identity"] = (
+                self.instance.username_moderation_cases.filter(
+                    public_identity_hidden=True
+                ).exists()
+            )
+
+    def clean(self):
+        cleaned = super().clean()
+        if not self.instance.pk or "hide_public_identity" not in self.fields:
+            return cleaned
+
+        # Compare the rendered state with the locked account before applying edits.
+        for name in ("is_active", "hide_public_identity"):
+            field = self[name]
+            previous = self.data.get(field.html_initial_name)
+            if (
+                previous is None
+                or field.field.to_python(previous) != self.initial[name]
+            ):
+                raise forms.ValidationError(
+                    _(
+                        "Account visibility or activity changed. Reload the page and try again."
+                    )
+                )
+        if cleaned.get("is_active") and cleaned.get("hide_public_identity"):
+            self.add_error(
+                "hide_public_identity",
+                _("An active account cannot have a hidden public identity."),
+            )
+        return cleaned
 
     def clean_username(self):
         username = self.cleaned_data.get("username")
@@ -215,7 +259,7 @@ class UserAdmin(OldUserAdmin):
         ("Important dates", {"fields": ("last_login", "date_joined")}),
     )
 
-    readonly_fields = ("last_login", "date_joined", "hide_public_identity")
+    readonly_fields = ("last_login", "date_joined")
 
     def get_readonly_fields(self, request, obj=None):
         fields = self.readonly_fields
@@ -223,13 +267,23 @@ class UserAdmin(OldUserAdmin):
             fields += (
                 "is_staff",
                 "is_active",
+                "hide_public_identity",
                 "is_superuser",
                 "groups",
                 "user_permissions",
             )
-        elif obj and self.hide_public_identity(obj):
-            fields += ("is_active",)
         return fields
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        if (
+            request.method == "POST"
+            and getattr(request.resolver_match, "url_name", None) == "auth_user_change"
+        ):
+            # Django admin wraps the POST in a transaction. Lock before validating
+            # the form so moderation cannot change the flags during the save.
+            queryset = queryset.select_for_update()
+        return queryset
 
     def hide_public_identity(self, obj):
         return obj.username_moderation_cases.filter(
@@ -239,15 +293,35 @@ class UserAdmin(OldUserAdmin):
     hide_public_identity.boolean = True
     hide_public_identity.short_description = _("Public identity hidden")
 
-    @transaction.atomic
     def save_model(self, request, obj, form, change):
-        if change:
-            current = self.model.objects.select_for_update().get(pk=obj.pk)
-            if "is_active" not in form.changed_data or self.hide_public_identity(
-                current
-            ):
-                obj.is_active = current.is_active
         super().save_model(request, obj, form, change)
+        if not request.user.is_superuser:
+            return
+        changed_fields = set(form.changed_data)
+        if changed_fields & {"is_active", "hide_public_identity"}:
+            transaction.on_commit(
+                lambda: dirty_profile_public_identity_for_user(obj.pk)
+            )
+        if "hide_public_identity" not in changed_fields:
+            return
+
+        if form.cleaned_data["hide_public_identity"]:
+            ProfileModerationCase.objects.create(
+                user=obj,
+                target=ProfileModerationCase.TARGET_USERNAME,
+                username=obj.username,
+                source=ProfileModerationCase.SOURCE_MANUAL,
+                decision=ProfileModerationCase.DECISION_REVIEW,
+                status=ProfileModerationCase.STATUS_REVIEWED,
+                public_identity_hidden=True,
+                moderator=request.profile,
+                decided_at=now(),
+                reason=_("Public identity hidden in Django admin."),
+            )
+        else:
+            obj.username_moderation_cases.filter(public_identity_hidden=True).update(
+                public_identity_hidden=False, updated_at=now()
+            )
 
     def has_add_permission(self, request):
         return False

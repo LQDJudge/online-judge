@@ -29,6 +29,7 @@ from django.utils.translation import gettext_lazy as _
 from django.utils import timezone
 
 from django_ace import AceWidget
+from judge.comment_settings import CommentSettingsForm
 from judge.models import (
     Contest,
     Language,
@@ -449,7 +450,7 @@ class AddOrganizationForm(ModelForm):
         return res
 
 
-class AddOrganizationContestForm(ModelForm):
+class AddOrganizationContestForm(CommentSettingsForm):
     def __init__(self, *args, **kwargs):
         self.request = kwargs.pop("request", None)
         super(AddOrganizationContestForm, self).__init__(*args, **kwargs)
@@ -534,7 +535,7 @@ class AuthorManagedRoleFieldsMixin:
             raise ValidationError(self.role_error_message)
 
 
-class ContestEditForm(AuthorManagedRoleFieldsMixin, ModelForm):
+class ContestEditForm(AuthorManagedRoleFieldsMixin, CommentSettingsForm):
     """
     Unified contest edit form. Serves all three contest types (public,
     org-private, course-private) via the general /contest/<key>/edit page.
@@ -632,6 +633,7 @@ class ContestEditForm(AuthorManagedRoleFieldsMixin, ModelForm):
             "curators",
             "testers",
             "time_limit",
+            "end_attempt_on_leave",
             "freeze_after",
             "use_clarifications",
             "hide_problem_tags",
@@ -650,7 +652,13 @@ class ContestEditForm(AuthorManagedRoleFieldsMixin, ModelForm):
             "view_contest_scoreboard",
         )
         labels = {"is_locked": _("Lock")}
-        help_texts = {"is_locked": _("When enabled, only superusers can edit.")}
+        help_texts = {
+            "is_locked": _("When enabled, only superusers can edit."),
+            "scoreboard_visibility": _(
+                "Choose when participants can see the standings during the contest."
+            ),
+            "hide_problem_tags": "",
+        }
         widgets = {
             "authors": HeavySelect2MultipleWidget(data_view="profile_select2"),
             "curators": HeavySelect2MultipleWidget(data_view="profile_select2"),
@@ -682,13 +690,23 @@ class ContestEditForm(AuthorManagedRoleFieldsMixin, ModelForm):
 #     to non-superuser editors).
 CONTEST_EDIT_FIELD_SECTIONS = [
     (_("Basic"), ["key", "name", "authors", "curators", "testers"]),
-    (_("Scheduling"), ["start_time", "end_time", "time_limit", "freeze_after"]),
+    (
+        _("Scheduling"),
+        [
+            "start_time",
+            "end_time",
+            "time_limit",
+            "end_attempt_on_leave",
+            "freeze_after",
+        ],
+    ),
     (_("Format"), ["format_name", "format_config"]),
     (
         _("Settings"),
         [
             "is_visible",
             "is_locked",
+            "comment_mode",
             "use_clarifications",
             "hide_problem_tags",
             "public_scoreboard",
@@ -755,7 +773,9 @@ class AddOrganizationMemberForm(ModelForm):
         fields = ()
 
 
-class OrganizationBlogForm(ModelForm):
+class OrganizationBlogForm(CommentSettingsForm):
+    field_order = ("title", "comment_mode")
+
     class Meta:
         model = BlogPost
         fields = ("title", "content", "publish_on")
@@ -777,8 +797,19 @@ class OrganizationBlogForm(ModelForm):
         return self.cleaned_data
 
 
+BLOG_VISIBILITY_HELP = {
+    "visible": _(
+        "Show the post after its publication date. Organization restrictions still apply."
+    ),
+    "sticky": _("Pin this post above other posts in the list."),
+}
+
+
 class OrganizationAdminBlogForm(OrganizationBlogForm):
+    field_order = ("visible", "sticky", "comment_mode")
+
     class Meta:
+        help_texts = BLOG_VISIBILITY_HELP
         model = BlogPost
         fields = (
             "visible",
@@ -806,8 +837,11 @@ class OrganizationAdminBlogForm(OrganizationBlogForm):
             del self.fields["organizations"]
 
 
-class BlogPostEditForm(ModelForm):
+class BlogPostEditForm(CommentSettingsForm):
+    field_order = ("title", "visible", "sticky", "comment_mode")
+
     class Meta:
+        help_texts = BLOG_VISIBILITY_HELP
         model = BlogPost
         fields = (
             "title",
@@ -1196,9 +1230,7 @@ class AddCourseForm(ModelForm):
             data_view="organization_select2", attrs={"style": "width: 100%"}
         ),
         label=_("Organizations"),
-        help_text=_(
-            "Select organizations for this course. Leave empty for public course."
-        ),
+        help_text=_("If not empty, only these organizations may see the course"),
     )
 
     def __init__(self, *args, **kwargs):
@@ -1267,13 +1299,15 @@ class AddCourseForm(ModelForm):
         ]
         widgets = {}
         help_texts = {
-            "name": _("Required. Maximum 128 characters."),
-            "about": _("Optional. Detailed description of the course."),
             "slug": _(
                 "Required. Course name shown in URL. Only alphanumeric characters and hyphens."
             ),
-            "is_public": _("Whether this course is visible to all users"),
-            "is_open": _("If checked, users can join this course"),
+            "is_public": _(
+                "Make the course visible within the selected organizations, or to everyone if none are selected."
+            ),
+            "is_open": _(
+                "Allow eligible users to join a public course without an invitation."
+            ),
         }
         if HeavyPreviewPageDownWidget is not None:
             widgets["about"] = HeavyPreviewPageDownWidget(
@@ -1300,7 +1334,25 @@ MAX_USER_TIME_LIMIT = 10  # seconds
 MAX_USER_MEMORY_LIMIT = 1048576  # KB (1 GB)
 
 
-class ProblemEditForm(AuthorManagedRoleFieldsMixin, DirectUploadFormMixin, ModelForm):
+PROBLEM_HELP = {
+    "code": _(
+        "Use a unique code with lowercase letters and digits for the problem URL."
+    ),
+    "is_public": _(
+        "Make the problem visible to users who meet its organization restrictions."
+    ),
+    "partial": _("Award points for partially correct submissions."),
+    "name": "",
+    "types": "",
+    "group": "",
+    "time_limit": "",
+    "allowed_languages": "",
+}
+
+
+class ProblemEditForm(
+    AuthorManagedRoleFieldsMixin, DirectUploadFormMixin, CommentSettingsForm
+):
     role_error_message = _(
         "Only problem authors can change authors, curators, or testers."
     )
@@ -1512,7 +1564,10 @@ class ProblemEditForm(AuthorManagedRoleFieldsMixin, DirectUploadFormMixin, Model
             "allowed_languages",
         ]
         labels = {"is_locked": _("Lock")}
-        help_texts = {"is_locked": _("When enabled, only superusers can edit.")}
+        help_texts = {
+            **PROBLEM_HELP,
+            "is_locked": _("When enabled, only superusers can edit."),
+        }
         widgets = {
             "authors": HeavySelect2MultipleWidget(
                 data_view="profile_select2",
@@ -1577,7 +1632,7 @@ class ProblemEditForm(AuthorManagedRoleFieldsMixin, DirectUploadFormMixin, Model
             )
 
 
-class ProblemAddForm(ModelForm):
+class ProblemAddForm(CommentSettingsForm):
     memory_unit = forms.ChoiceField(choices=MEMORY_UNITS, initial="MB")
 
     def __init__(self, *args, **kwargs):
@@ -1659,6 +1714,7 @@ class ProblemAddForm(ModelForm):
         return cleaned_data
 
     class Meta:
+        help_texts = PROBLEM_HELP
         model = Problem
         fields = [
             # Content fields
@@ -1895,7 +1951,7 @@ class LanguageTemplateEditForm(ModelForm):
         }
 
 
-class ProblemSolutionEditForm(ModelForm):
+class ProblemSolutionEditForm(CommentSettingsForm):
     def __init__(self, *args, **kwargs):
         super(ProblemSolutionEditForm, self).__init__(*args, **kwargs)
         self.fields["authors"].widget.can_add_related = False
@@ -1915,12 +1971,6 @@ class ProblemSolutionEditForm(ModelForm):
         )
         self.fields["publish_on"].help_text = _(
             "Editorial will only be visible after this date/time."
-        )
-        self.fields["content"].help_text = _(
-            "The editorial content explaining the solution approach."
-        )
-        self.fields["authors"].help_text = _(
-            "Authors who contributed to this editorial solution."
         )
 
     class Meta:

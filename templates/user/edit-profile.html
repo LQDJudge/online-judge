@@ -1,4 +1,5 @@
 {% extends "user/user-base.html" %}
+{% from "widgets/field_label.html" import help_button with context %}
 
 {% block user_media %}
   {% include "timezone/media-css.html" %}
@@ -55,6 +56,7 @@
 {% endblock %}
 
 {% block js_media %}
+  <script src="{{ static('widgets/field_help.js') }}"></script>
   {% include "timezone/media-js.html" %}
   {{ form.media.js }}
   <script type="text/javascript">
@@ -143,7 +145,12 @@
       </table>
       <hr>
 
-      <div style="padding-top:0.5em" class="block-header">{{ _('Self-description') }}:</div>
+      <div style="padding-top:0.5em" class="block-header">
+        <span class="field-with-help">
+          {{ _('Self-description') }}:
+          {% call help_button(_('Self-description'), help_id="id_about_helptext") %}{{ _("This text appears on your profile. Avoid sharing private contact details.") }}{% endcall %}
+        </span>
+      </div>
       {{ form.about }}
       <hr>
 
@@ -151,12 +158,22 @@
         <tr>
           <td style="vertical-align:top;">
             <table style="padding-right:0.8em">
-              <tr title="{{ _('Select your closest major city') }}">
-                <td><label class="inline-header grayed">{{ _('Timezone') }}:</label></td>
+              <tr>
+                <td>
+                  <span class="field-with-help">
+                    <label for="{{ form.timezone.id_for_label }}" class="inline-header grayed">{{ _('Timezone') }}:</label>
+                    {% call help_button(_('Timezone'), help_id=form.timezone.auto_id ~ "_helptext") %}{{ _("Select your closest major city") }}{% endcall %}
+                  </span>
+                </td>
                 <td><span class="fullwidth">{{ form.timezone }}</span></td>
               </tr>
               <tr>
-                <td><label class="inline-header grayed">{{ _('Preferred language') }}:</label></td>
+                <td>
+                  <span class="field-with-help">
+                    <label for="{{ form.language.id_for_label }}" class="inline-header grayed">{{ _('Preferred language') }}:</label>
+                    {% call help_button(_('Preferred language'), help_id=form.language.auto_id ~ "_helptext") %}{{ _("The default programming language for new submissions.") }}{% endcall %}
+                  </span>
+                </td>
                 <td><span class="fullwidth">{{ form.language }}</span></td>
               </tr>
               <tr>

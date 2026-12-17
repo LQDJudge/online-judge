@@ -1,0 +1,8 @@
+{% from "widgets/field_label.html" import field_label with context %}
+{% with field = form.comment_mode %}
+  <div id="comment_mode-field" class="comment-mode-row">
+    {{ field_label(field) }}
+    {{ field }}
+    {{ field.errors }}
+  </div>
+{% endwith %}

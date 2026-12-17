@@ -348,14 +348,16 @@
         '{{ _('You cannot come back to a virtual participation. You will have to start a new one.') }}');
     });
 
-    $('.first-join').click(function () {
-      let q = '{{ _('Are you sure you want to join?') }}\n' +
-      '{{ _('Joining a contest starts your timer, after which it becomes unstoppable.') }}';
-      {% if current_contest %}
-        q += " {{ _('By joining in this contest, you will automatically leave contest') }} \"{{ current_contest.name }}\". ";
-      {% endif %}
-      return confirm(q);
+    $('.contest-join-pseudotab input[name="finish_attempt"]').each(function () {
+      const attempt = this;
+      attempt.form.addEventListener('submit', function (event) {
+        const message = {{ _('Leaving ends your attempt. You won’t be able to resume it.')|tojson }};
+        attempt.disabled = !window.confirm(message);
+        if (attempt.disabled) event.preventDefault();
+      });
     });
+
+    {% include "contest/join-warning.html" %}
 
     var url = '{{ url('contest_participation', contest.key, '__username__') }}';
     var placeholder = $('#search-contest').replaceWith($('<select>').attr({

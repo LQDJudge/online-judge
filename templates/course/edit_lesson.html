@@ -1,6 +1,9 @@
 {% extends "course/base.html" %}
 
+{% from "widgets/field_label.html" import help_button with context %}
+
 {% block js_media %}
+  <script src="{{ static('widgets/field_help.js') }}"></script>
   <script src="https://code.jquery.com/ui/1.12.1/jquery-ui.min.js"></script>
   <script>
     $(function() {
@@ -382,7 +385,12 @@
                 <th>{{ _("Source Lesson") }}</th>
                 <th></th>
                 <th>{{ _("Target Lesson") }}</th>
-                <th>{{ _("Required %%") }}</th>
+                <th>
+                  <span class="field-with-help">
+                    {{ _("Required %%") }}
+                    {% call help_button(_("Required %%"), help_id="prereq_grade_helptext") %}{{ _("Minimum grade percentage required in source lesson (0-100)") }}{% endcall %}
+                  </span>
+                </th>
                 <th>{{ _("Actions") }}</th>
               </tr>
             </thead>

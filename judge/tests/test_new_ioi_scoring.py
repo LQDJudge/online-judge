@@ -44,7 +44,9 @@ class NewIOIScoringTests(unittest.TestCase):
         )
         self.format.contest = self.contest
         self.format.config = {"cumtime": False}
-        self.participation = SimpleNamespace(id=123, start=self.start, save=Mock())
+        self.participation = SimpleNamespace(
+            id=123, start=self.start, save_results=Mock()
+        )
         self.configs = []
         self.summaries = []
         self.query = self.namespace["ProblemTestCase"].objects.filter.return_value
@@ -246,7 +248,7 @@ class NewIOIScoringTests(unittest.TestCase):
         self.assertEqual(self.format.calculate_quiz_scores.call_count, 2)
         self.format.handle_frozen_state.assert_called_once()
         self.format.apply_result_hidden.assert_called_once()
-        self.participation.save.assert_called_once_with()
+        self.participation.save_results.assert_called_once_with()
 
 
 if __name__ == "__main__":

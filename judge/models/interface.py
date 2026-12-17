@@ -103,6 +103,7 @@ class BlogPost(models.Model, PageVotable, Bookmarkable):
         help_text=_("True if post was rejected by moderator"),
     )
     comments = GenericRelation("Comment")
+    comment_locks = GenericRelation("CommentLock")
     pagevote = GenericRelation("PageVote")
     bookmark = GenericRelation("BookMark")
     tickets = GenericRelation("Ticket")

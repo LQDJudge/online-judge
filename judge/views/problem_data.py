@@ -32,7 +32,7 @@ from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils.html import escape, format_html, json_script
 from django.utils.safestring import mark_safe
-from django.utils.translation import gettext as _
+from django.utils.translation import gettext as _, gettext_lazy
 from django.views.generic import DetailView, View
 
 from judge.highlight_code import highlight_code
@@ -158,6 +158,20 @@ class ProblemDataForm(ModelForm):
 
     class Meta:
         model = ProblemData
+        help_texts = {
+            "generator": gettext_lazy(
+                "Upload a program that generates test input from the arguments in each test case."
+            ),
+            "checker": gettext_lazy(
+                "Choose how to compare a submission's output with the expected answer."
+            ),
+            "output_only": gettext_lazy(
+                "Contestants submit output files instead of source code."
+            ),
+            "use_ioi_signature": gettext_lazy(
+                "Use a grader to call functions implemented by the contestant."
+            ),
+        }
         fields = [
             "zipfile",
             "generator",

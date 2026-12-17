@@ -202,4 +202,4 @@ class NewIOIContestFormat(IOIContestFormat):
         participation.format_data_final = format_data_final
 
         self.apply_result_hidden(participation, format_data)
-        participation.save()
+        participation.save_results()

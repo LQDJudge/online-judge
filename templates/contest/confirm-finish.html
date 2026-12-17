@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block body %}
+  <h2>{{ contest.name }}</h2>
+  <p>{{ _('Leaving ends your attempt. You won’t be able to resume it.') }}</p>
+  <form action="{{ url('contest_leave', contest.key) }}" method="post">
+    {% csrf_token %}
+    <a class="action-btn outlined" href="{{ url('contest_view', contest.key) }}">{{ _('Cancel') }}</a>
+    <button type="submit" class="action-btn" name="finish_attempt" value="{{ participation.pk }}">{{ _('End attempt') }}</button>
+  </form>
+{% endblock %}

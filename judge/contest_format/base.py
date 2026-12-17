@@ -67,7 +67,7 @@ class BaseContestFormat(metaclass=ABCMeta):
         participation.format_data = format_data
 
         self.apply_result_hidden(participation, format_data)
-        participation.save()
+        participation.save_results()
 
     def gather_results(self, participation):
         """

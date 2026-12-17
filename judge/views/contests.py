@@ -501,6 +501,13 @@ class ContestList(
                         Q(authors=self.request.profile)
                         | Q(curators=self.request.profile)
                         | Q(testers=self.request.profile)
+                        | Q(
+                            pk__in=ContestParticipation.objects.filter(
+                                user=self.request.profile,
+                                virtual=ContestParticipation.LIVE,
+                                ended_early_at__isnull=False,
+                            ).values("contest_id")
+                        )
                     )
                     .values_list("id", flat=True)
                     .distinct()
@@ -918,14 +925,8 @@ class ContestDetail(
             self.request.in_contest
             and self.request.participation.contest_id == self.object.id
         )
-        context["current_contest"] = (
-            self.request.participation.contest if is_in_viewed_contest else None
-        )
-
         # User's quiz attempt data for display
         if self.profile and is_in_viewed_contest:
-            from judge.models.quiz import QuizAttempt
-
             quiz_user_data = {}
             for cq in context["contest_quizzes"]:
                 attempts = QuizAttempt.objects.filter(
@@ -1274,7 +1275,19 @@ class ContestJoin(LoginRequiredMixin, ContestMixin, BaseDetailView):
             raise ContestAccessDenied()
 
         # Serialize this user's joins so concurrent virtual starts allocate distinct IDs.
-        Profile.objects.select_for_update().only("id").get(pk=profile.pk)
+        current_id = profile.lock_current_contest_id()
+        if current_id is not None:
+            current = ContestParticipation.objects.select_related("contest").get(
+                pk=current_id
+            )
+            if current.contest_id != contest.pk and current.requires_explicit_finish:
+                return generic_message(
+                    request,
+                    _("Finish your current contest"),
+                    _("End your attempt in %(contest)s before joining another contest.")
+                    % {"contest": current.contest.name},
+                    409,
+                )
         if contest.ended:
             last_virtual_id = ContestParticipation.objects.filter(
                 contest=contest, user=profile, virtual__gt=0
@@ -1334,14 +1347,17 @@ class ContestJoin(LoginRequiredMixin, ContestMixin, BaseDetailView):
 
 
 class ContestLeave(LoginRequiredMixin, ContestMixin, BaseDetailView):
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         contest = self.get_object()
-
         profile = request.profile
-        if (
-            profile.current_contest is None
-            or profile.current_contest.contest_id != contest.id
-        ):
+        current_id = profile.lock_current_contest_id()
+        participation = (
+            ContestParticipation.objects.select_related("contest")
+            .filter(pk=current_id, contest=contest, user=profile)
+            .first()
+        )
+        if participation is None:
             return generic_message(
                 request,
                 _("No such contest"),
@@ -1349,7 +1365,38 @@ class ContestLeave(LoginRequiredMixin, ContestMixin, BaseDetailView):
                 404,
             )
 
-        profile.remove_contest()
+        confirmation = request.POST.get("finish_attempt")
+        if participation.requires_explicit_finish:
+            if confirmation != str(participation.pk):
+                return render(
+                    request,
+                    "contest/confirm-finish.html",
+                    {
+                        "title": _("End attempt"),
+                        "contest": contest,
+                        "participation": participation,
+                    },
+                )
+            # Quiz deadlines are snapshotted at start. Cap them too so an open
+            # tab cannot keep saving answers after the official attempt ends.
+            finished_at = timezone.now()
+            QuizAttempt.objects.filter(
+                contest_participation=participation,
+                is_submitted=False,
+                deadline_initialized=True,
+            ).filter(
+                Q(deadline_at__isnull=True) | Q(deadline_at__gt=finished_at)
+            ).update(
+                deadline_at=finished_at
+            )
+            participation.ended_early_at = finished_at
+            participation.save(update_fields=["ended_early_at"])
+        elif confirmation is not None:
+            # A second tab may already have switched to a spectator or virtual attempt.
+            return HttpResponseRedirect(reverse("contest_view", args=(contest.key,)))
+
+        profile.current_contest = None
+        profile.save(update_fields=["current_contest"])
         return HttpResponseRedirect(reverse("contest_view", args=(contest.key,)))
 
 

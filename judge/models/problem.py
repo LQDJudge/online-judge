@@ -288,6 +288,7 @@ class Problem(CacheableModel, PageVotable, Bookmarkable):
 
     tickets = GenericRelation("Ticket")
     comments = GenericRelation("Comment")
+    comment_locks = GenericRelation("CommentLock")
     pagevote = GenericRelation("PageVote")
     bookmark = GenericRelation("BookMark")
     objects = SearchManager(("code", "name"))
@@ -891,6 +892,7 @@ class Solution(models.Model, PageVotable, Bookmarkable):
     authors = models.ManyToManyField(Profile, verbose_name=_("authors"), blank=True)
     content = models.TextField(verbose_name=_("editorial content"))
     comments = GenericRelation("Comment")
+    comment_locks = GenericRelation("CommentLock")
     pagevote = GenericRelation("PageVote")
     bookmark = GenericRelation("BookMark")
 

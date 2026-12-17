@@ -1,6 +1,8 @@
 {% extends "two-column-content.html" %}
+{% from "widgets/field_label.html" import field_label with context %}
 
 {% block js_media %}
+  <script src="{{ static('widgets/field_help.js') }}"></script>
   {{ form.media.js }}
   <script>
     $(document).ready(function() {
@@ -55,15 +57,13 @@
 
         {% for field in form %}
           {% if field %}
-            <div class="form-field-wrapper">
-              {{ field.errors }}
-              <label for="{{ field.id_for_label }}"><b>{{ field.label }}{% if field.field.required %}<span class="red"> * </span>{% endif %}:</b> </label>
-              <div class="org-field-wrapper field-{{ field.name }}" id="org-field-wrapper-{{ field.html_name }}">
+            {% set inline = field.name in ('name', 'slug', 'organizations', 'slug_display', 'organizations_display') %}
+            <div class="form-field-wrapper{% if inline %} editor-inline-row{% endif %}">
+              {{ field_label(field) }}
+              <div class="org-field-wrapper field-{{ field.name }}{% if inline %} editor-inline-control{% endif %}" id="org-field-wrapper-{{ field.html_name }}">
                 {{ field }}
               </div>
-              {% if field.help_text %}
-                <small class="org-help-text"><i class="fa fa-exclamation-circle"></i> {{ field.help_text|safe }}</small>
-              {% endif %}
+              {{ field.errors }}
             </div>
           {% endif %}
         {% endfor %}

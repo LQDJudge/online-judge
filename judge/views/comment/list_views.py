@@ -1,15 +1,15 @@
 from django.conf import settings
-from django.http import HttpResponseBadRequest, HttpResponseNotFound
+from django.http import Http404, HttpResponseBadRequest, HttpResponseNotFound
 from django.views.generic import ListView
 
-from judge.models import Comment
+from judge.models import Comment, CommentLock
 from judge.models.comment import (
     get_top_level_comment_ids,
     get_reply_ids,
     get_content_author_ids,
 )
 from judge.utils.community import can_use_community_features
-from judge.views.comment.mixins import is_comment_locked
+from judge.views.comment.mixins import comments_hidden, is_comment_locked
 from judge.views.comment.utils import (
     DEFAULT_COMMENT_LIMIT,
     COMPACT_COMMENT_LIMIT,
@@ -43,6 +43,11 @@ class CommentListView(ListView):
             self.offset = int(request.GET.get("offset", 0))
         except ValueError:
             self.offset = 0
+
+    def check_comment_access(self, content_type_id, object_id):
+        self.comment_mode = CommentLock.mode_for(content_type_id, object_id)
+        if comments_hidden(self.request, self.comment_mode):
+            raise Http404
 
     def _can_hide_comments(self, content_type_id, object_id):
         """Check if user can hide comments on this content."""
@@ -113,7 +118,9 @@ class CommentListView(ListView):
                 "sort_by": self.sort_by,
                 "sort_order": self.sort_order,
                 "compact": getattr(self, "compact", False),
-                "comment_lock": is_comment_locked(self.request),
+                "comment_lock": bool(self.comment_mode)
+                or is_comment_locked(self.request),
+                "comment_mode": self.comment_mode,
                 "is_new_user": is_new_user,
                 "is_comment_muted": is_comment_muted,
                 "can_mute_comments_temporarily": self._can_mute_comments_temporarily(),
@@ -141,6 +148,7 @@ class TopLevelCommentsView(CommentListView):
             )
             return []
 
+        self.check_comment_access(params.content_type_id, params.object_id)
         self.comment_root_id = 0
 
         # Get cached comment IDs (already sorted)
@@ -214,7 +222,9 @@ class TopLevelCommentsView(CommentListView):
                 "sort_by": self.sort_by,
                 "sort_order": self.sort_order,
                 "compact": getattr(self, "compact", False),
-                "comment_lock": is_comment_locked(self.request),
+                "comment_lock": bool(self.comment_mode)
+                or is_comment_locked(self.request),
+                "comment_mode": self.comment_mode,
                 "is_new_user": is_new_user,
                 "is_comment_muted": is_comment_muted,
                 "can_mute_comments_temporarily": self._can_mute_comments_temporarily(),
@@ -289,6 +299,10 @@ class RepliesView(CommentListView):
             return []
 
         self.parent_comment = parent_instances[0]
+        self.check_comment_access(
+            self.parent_comment.get_content_type_id(),
+            self.parent_comment.get_object_id(),
+        )
 
         # Get cached reply IDs
         cached_ids = get_reply_ids(self.comment_id, self.sort_order)

@@ -42,6 +42,7 @@ from judge.models import (
     Submission,
 )
 from judge.models.course import CourseContest, CourseRole, RoleInCourse
+from judge.views.course import AddCourseContestForm
 
 
 class ContestEditTestBase(TestCase):
@@ -348,6 +349,44 @@ class ContestEditCoordinatorControlsTests(ContestEditTestBase):
                 self.assertEqual(response.status_code, 200)
                 self.assertTrue(response.context["form"].fields["name"].disabled)
 
+    def test_course_contest_creation_saves_comment_mode(self):
+        problem = self._make_problem("courseproblem")
+        form = AddCourseContestForm(
+            data={
+                "points": 100,
+                "key": "classdiscussion",
+                "name": "Course contest",
+                "start_time": self.course_contest.start_time.isoformat(),
+                "end_time": self.course_contest.end_time.isoformat(),
+                "problems": [problem.pk],
+                "comment_mode": "read_only",
+            }
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        contest = form.save(course=self.course, profile=self.teacher.profile)
+        self.assertEqual(contest.comment_locks.get().mode, "read_only")
+
+    def test_contest_page_comments_are_independent_of_participant_restrictions(self):
+        contest = self._make_contest("discussion", author=self.author, is_visible=True)
+        form = self._contest_edit_form(contest, self.author, comment_mode="disabled")
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+        self.assertFalse(contest.use_clarifications)
+        self.assertEqual(contest.comment_locks.get().mode, "disabled")
+        self.assertNotContains(
+            self.client.get(contest.get_absolute_url()), 'id="comments"'
+        )
+        form = self._contest_edit_form(
+            contest, self.author, comment_mode="enabled", use_clarifications="on"
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+        self.assertTrue(contest.use_clarifications)
+        self.assertFalse(contest.comment_locks.exists())
+        self.assertContains(
+            self.client.get(contest.get_absolute_url()), 'id="comments"'
+        )
+
     def test_settings_controls_and_accessible_compact_field_help(self):
         self.client.force_login(self.superuser)
         response = self.client.get(
@@ -363,11 +402,25 @@ class ContestEditCoordinatorControlsTests(ContestEditTestBase):
             ],
             [
                 ["is_visible-field", "is_locked-field"],
-                ["use_clarifications-field", "hide_problem_tags-field"],
+                ["comment_mode-field", "use_clarifications-field"],
                 ["public_scoreboard-field", "scoreboard_visibility-field"],
-                ["run_pretests_only-field"],
+                ["hide_problem_tags-field", "run_pretests_only-field"],
                 ["points_precision-field", "rate_limit-field"],
             ],
+        )
+        mode = soup.select_one("#comment_mode-field select.django-select2")
+        self.assertEqual(
+            [o["value"] for o in mode.select("option")],
+            ["enabled", "read_only", "disabled"],
+        )
+        self.assertEqual(mode["data-allow-clear"], "false")
+        self.assertIn(
+            "Page comments",
+            soup.select_one("#comment_mode-field label").get_text(),
+        )
+        self.assertIn(
+            "Mute participants",
+            soup.select_one("#use_clarifications-field label").get_text(),
         )
         for name in ("is_visible", "is_locked"):
             field = soup.select_one("#%s-field" % name)
@@ -493,6 +546,23 @@ class ContestEditPermissionTests(ContestEditTestBase):
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 302)
         self.assertIn("/accounts/login/", resp.url)
+
+    def test_author_can_enable_and_disable_end_attempt_on_leave(self):
+        contest = self.public_contest
+        self.client.force_login(self.author)
+        url = reverse("contest_edit", args=[contest.key])
+        self.assertContains(
+            self.client.get(url), 'id="id_end_attempt_on_leave_helptext"'
+        )
+        data = self._contest_edit_post_data(contest, [])
+        data["end_attempt_on_leave"] = "on"
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        contest.refresh_from_db()
+        self.assertTrue(contest.end_attempt_on_leave)
+        del data["end_attempt_on_leave"]
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        contest.refresh_from_db()
+        self.assertFalse(contest.end_attempt_on_leave)
 
     def test_author_can_edit_own_contest(self):
         self.client.force_login(self.author)

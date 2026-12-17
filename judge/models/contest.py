@@ -154,6 +154,14 @@ class Contest(models.Model, PageVotable, Bookmarkable):
             "Format hh:mm:ss. For example, if you want a 2-hour contest, enter 02:00:00"
         ),
     )
+    end_attempt_on_leave = models.BooleanField(
+        verbose_name=_("End attempt on leave"),
+        default=False,
+        help_text=_(
+            "Participants must end their official attempt before leaving or switching contests. "
+            "They can then spectate, but cannot resume the attempt."
+        ),
+    )
     freeze_after = models.DurationField(
         verbose_name=_("freeze after"),
         blank=True,
@@ -343,6 +351,7 @@ class Contest(models.Model, PageVotable, Bookmarkable):
         ),
     )
     comments = GenericRelation("Comment")
+    comment_locks = GenericRelation("CommentLock")
     pagevote = GenericRelation("PageVote")
     bookmark = GenericRelation("BookMark")
     objects = SearchManager(("key", "name"))
@@ -625,7 +634,7 @@ class Contest(models.Model, PageVotable, Bookmarkable):
 
     def update_user_count(self):
         self.user_count = self.users.filter(virtual=0).count()
-        self.save()
+        self.save(update_fields=["user_count"])
 
     update_user_count.alters_data = True
 
@@ -873,6 +882,7 @@ class ContestParticipation(models.Model):
     real_start = models.DateTimeField(
         verbose_name=_("start time"), default=timezone.now, db_column="start"
     )
+    ended_early_at = models.DateTimeField(null=True, blank=True, editable=False)
     score = models.FloatField(verbose_name=_("score"), default=0)
     cumtime = models.BigIntegerField(verbose_name=_("cumulative time"), default=0)
     is_disqualified = models.BooleanField(
@@ -898,6 +908,23 @@ class ContestParticipation(models.Model):
     cumtime_final = models.BigIntegerField(
         verbose_name=_("final cumulative time"), default=0
     )
+
+    def save_results(self):
+        # A judge can finish processing a submission after the participant
+        # leaves. Never overwrite their finish time with a stale model value.
+        self.save(
+            update_fields=[
+                "score",
+                "cumtime",
+                "tiebreaker",
+                "format_data",
+                "score_final",
+                "cumtime_final",
+                "format_data_final",
+            ]
+        )
+
+    save_results.alters_data = True
 
     def recompute_results(self):
         with transaction.atomic():
@@ -947,11 +974,16 @@ class ContestParticipation(models.Model):
             return contest.end_time
         if self.virtual:
             return self.real_start + contest.virtual_duration
-        return (
-            contest.end_time
-            if contest.time_limit is None
-            else min(self.real_start + contest.time_limit, contest.end_time)
-        )
+        deadline = contest.end_time
+        if contest.time_limit is not None:
+            deadline = min(deadline, self.real_start + contest.time_limit)
+        if self.ended_early_at is not None:
+            deadline = min(deadline, self.ended_early_at)
+        return deadline
+
+    @property
+    def requires_explicit_finish(self):
+        return self.live and self.contest.end_attempt_on_leave and not self.ended
 
     @cached_property
     def _now(self):
@@ -960,12 +992,14 @@ class ContestParticipation(models.Model):
 
     @property
     def ended(self):
+        if self.live and self.ended_early_at is not None:
+            return True
         return self.end_time is not None and self.end_time < self._now
 
     @property
     def time_remaining(self):
         end = self.end_time
-        if end is not None and end >= self._now:
+        if not self.ended and end is not None and end >= self._now:
             return end - self._now
 
     def __str__(self):

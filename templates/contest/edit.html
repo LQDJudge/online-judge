@@ -1,4 +1,5 @@
 {% extends "two-column-content.html" %}
+{% from "widgets/field_label.html" import field_label with context %}
 {% from "widgets/publication_hint.html" import publication_hint %}
 {% from "widgets/sortable_formset.html" import sortable_formset %}
 
@@ -14,7 +15,6 @@
   <script src="{{ static('widgets/sortable_formset.js') }}"></script>
   <script src="{{ static('widgets/cooldown_countdown.js') }}"></script>
   <script src="{{ static('widgets/publication_save.js') }}"></script>
-  <script src="{{ static('widgets/field_help.js') }}"></script>
   <script>
     $(function() {
       $(document).on('click', '.config-toggle-btn', function() {
@@ -299,9 +299,9 @@
         {% set is_settings = 'use_clarifications' in field_names %}
         {% set field_rows = [
         ['is_visible', 'is_locked'],
-        ['use_clarifications', 'hide_problem_tags'],
+        ['comment_mode', 'use_clarifications'],
         ['public_scoreboard', 'scoreboard_visibility'],
-        ['run_pretests_only'],
+        ['hide_problem_tags', 'run_pretests_only'],
         ['points_precision', 'rate_limit']
         ] if is_settings else [field_names] %}
         <div class="contest-section-fields">
@@ -313,20 +313,7 @@
                 {% if not field.is_hidden %}
                   {% set is_block_field = field.html_name == 'description' %}
                   <div class="form-row{% if is_block_field %} form-row-block{% endif %}" id="{{ field.html_name }}-field">
-                    <div class="contest-field-label">
-                      <label for="{{ field.id_for_label }}"><b>{{ field.label }}{% if field.field.required %}<span class="red"> * </span>{% endif %}:</b></label>
-                      {% if field.help_text %}
-                        <div class="contest-field-help" data-field-help>
-                          <button type="button" class="contest-field-help-button" data-field-help-button aria-label="{{ _('Help for %(field)s', field=field.label) }}" aria-expanded="false" aria-controls="{{ field.id_for_label }}-help" aria-describedby="{{ field.id_for_label }}-help"><i class="fa fa-info-circle" aria-hidden="true"></i></button>
-                          <div id="{{ field.id_for_label }}-help" class="contest-field-help-panel" role="note" hidden>
-                            {{ field.help_text|safe }}
-                            {% if field.html_name == 'format_name' %}
-                              <a href="{{ url('contest_format_instructions') }}" target="_blank" rel="noopener">{{ _('Instruction') }}</a>
-                            {% endif %}
-                          </div>
-                        </div>
-                      {% endif %}
-                    </div>
+                    {{ field_label(field) }}
                     {{ field }}
                     {% if field.html_name == 'format_name' %}<button type="button" class="action-btn config-toggle-btn">{{ _('Config') }}</button>{% endif %}
                     {% if field.errors %}

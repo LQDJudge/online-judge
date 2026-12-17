@@ -1,7 +1,7 @@
 from django.contrib.contenttypes.models import ContentType
 from django.http import Http404
 
-from judge.models import Comment
+from judge.models import Comment, CommentLock
 from judge.models.comment import (
     get_visible_comment_count,
     get_visible_top_level_comment_count,
@@ -17,6 +17,21 @@ class CommentMixin(object):
     model = Comment
     pk_url_kwarg = "id"
     context_object_name = "comment"
+
+    def get_object(self, queryset=None):
+        comment = super().get_object(queryset)
+        self.comment_mode = CommentLock.mode_for(
+            comment.content_type_id, comment.object_id
+        )
+        if comments_hidden(self.request, self.comment_mode):
+            raise Http404
+        return comment
+
+
+def comments_hidden(request, mode):
+    return mode == CommentLock.Mode.DISABLED and not request.user.has_perm(
+        "judge.change_comment"
+    )
 
 
 def is_comment_locked(request):
@@ -51,6 +66,16 @@ class CommentableMixin:
         content_type = ContentType.objects.get_for_model(self.object)
         object_id = self.object.pk
 
+        mode = CommentLock.mode_for(content_type.id, object_id)
+        if comments_hidden(self.request, mode):
+            context.update(
+                comments_hidden=True,
+                hide_actionbar_comment=True,
+                comment_lock=True,
+                all_comment_count=0,
+            )
+            return context
+
         total_comment_count = get_visible_comment_count(content_type.id, object_id)
         top_level_count = get_visible_top_level_comment_count(
             content_type.id, object_id
@@ -82,7 +107,8 @@ class CommentableMixin:
 
         context.update(
             {
-                "comment_lock": is_comment_locked(self.request),
+                "comment_lock": bool(mode) or is_comment_locked(self.request),
+                "comment_mode": mode,
                 "is_comment_muted": context.get("is_comment_muted", False),
                 "has_comments": top_level_count > 0,
                 "all_comment_count": total_comment_count,

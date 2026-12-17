@@ -790,6 +790,19 @@ class CourseWorkflowTests(TestCase):
         self.assertContains(response, 'type="hidden" name="order"')
         self.assertNotContains(response, 'for="id_order"')
 
+    def test_lesson_help_is_shared_by_assignment_column(self):
+        self.login("teacher")
+        response = self.client.get(self.url("edit_course_lessons_new", self.lesson.pk))
+        soup = BeautifulSoup(response.content, "html.parser")
+        self.assertIsNone(soup.find(id="id_title_helptext"))
+        self.assertIsNotNone(soup.find(id="id_points_helptext"))
+        for field in ("score", "points", "max_attempts", "is_result_hidden"):
+            buttons = soup.select(f"th.sortable-col-{field} [data-field-help-button]")
+            self.assertEqual(len(buttons), 1, field)
+            panels = soup.find_all(id=buttons[0]["aria-controls"])
+            self.assertEqual(len(panels), 1)
+            self.assertTrue(panels[0].get_text(strip=True))
+
     def test_lesson_creation_enforces_course_limit_before_saving(self):
         self.login("teacher")
         with patch.object(CourseLesson, "MAX_LESSONS_PER_COURSE", 3):

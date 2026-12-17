@@ -15,6 +15,8 @@
     }) }}
 #}
 
+{% from "widgets/field_label.html" import help_button %}
+
 {% macro sortable_formset(formset, options={}) %}
   {% set order_field = options.order_field or 'order' %}
   {% set add_text = options.add_text or _('Add Row') %}
@@ -38,7 +40,16 @@
           {# Use empty_form for header labels since it's always available #}
           {% for field in empty_form %}
             {% if not field.is_hidden and field.name != order_field and field.name != 'DELETE' %}
-              <th class="sortable-col-{{ field.name }}">{{ field.label }}</th>
+              <th class="sortable-col-{{ field.name }}">
+                {% if field.name in options.get('help_fields', ()) %}
+                  <span class="field-with-help">
+                    {{ field.label }}
+                    {{ help_button(field.label, field.help_text, formset.prefix ~ '_' ~ field.name ~ '_helptext') }}
+                  </span>
+                {% else %}
+                  {{ field.label }}
+                {% endif %}
+              </th>
             {% endif %}
           {% endfor %}
           {% if formset.can_delete %}
@@ -77,7 +88,7 @@
             {% for field in form %}
               {% if not field.is_hidden and field.name != order_field and field.name != 'DELETE' %}
                 <td class="sortable-col-{{ field.name }}"
-                    title="{{ field.help_text|safe if field.help_text }}">
+                    {% if field.help_text and field.name not in options.get('help_fields', ()) %}title="{{ field.help_text }}"{% endif %}>
                   {{ field }}
                   {% if field.errors %}
                     <div class="field-error red">{{ field.errors }}</div>
@@ -116,7 +127,7 @@
           {% for field in empty_form %}
             {% if not field.is_hidden and field.name != order_field and field.name != 'DELETE' %}
               <td class="sortable-col-{{ field.name }}"
-                  title="{{ field.help_text|safe if field.help_text }}">
+                  {% if field.help_text and field.name not in options.get('help_fields', ()) %}title="{{ field.help_text }}"{% endif %}>
                 {{ field }}
               </td>
             {% endif %}

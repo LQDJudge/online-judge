@@ -1,4 +1,5 @@
 {% extends "problem/edit_base.html" %}
+{% from "widgets/field_label.html" import field_label with context %}
 {% set page_type = 'solutions' %}
 
 {% block js_media %}
@@ -159,223 +160,86 @@
       <div class="problem-content-grid single-column">
         <!-- Add/Edit Solution Form -->
         <div class="form-section">
-          {% if existing_solution %}
-              <!-- Edit Solution Form -->
-            <div class="problem-card">
-              <div class="card-body">
-                <form method="post" data-pending-publication="0" data-review-save-probe="1">
-                  {% csrf_token %}
+          <div class="problem-card">
+            <div class="card-body">
+              <form method="post" data-pending-publication="0" data-review-save-probe="1">
+                {% csrf_token %}
 
-                  {% if form.non_field_errors() %}
-                    <div class="alert alert-danger">
-                      {% for error in form.non_field_errors() %}
-                        <div><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
-                      {% endfor %}
-                    </div>
-                  {% endif %}
-
-                  <div class="problem-form-group">
-                    <label for="{{ form.is_public.id_for_label }}" class="problem-form-label">
-                      <strong>{{ form.is_public.label }}:</strong>
-                    </label>
-                    {{ form.is_public }}
-                    {% if form.is_public.errors %}
-                      <div class="error-message">
-                        {% for error in form.is_public.errors %}{{ error }}{% endfor %}
-                      </div>
-                    {% endif %}
-                    <div class="problem-help-text">{{ _('Whether this solution should be publicly visible to all users.') }}</div>
+                {% if form.non_field_errors() %}
+                  <div class="alert alert-danger">
+                    {% for error in form.non_field_errors() %}
+                      <div><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
+                    {% endfor %}
                   </div>
+                {% endif %}
 
+                {% for field in [form.is_public, form.publish_on, form.authors] %}
                   <div class="problem-form-group">
-                    <label for="{{ form.publish_on.id_for_label }}" class="problem-form-label">
-                      <strong>{{ form.publish_on.label }}<span class="required-asterisk"> * </span>:</strong>
-                    </label>
-                    {{ form.publish_on }}
-                    {% if form.publish_on.errors %}
-                      <div class="error-message">
-                        {% for error in form.publish_on.errors %}{{ error }}{% endfor %}
-                      </div>
+                    {{ field_label(field) }}
+                    {{ field }}
+                    {% if field.errors %}
+                      <div class="error-message">{{ field.errors }}</div>
                     {% endif %}
-                    <div class="problem-help-text">{{ _('Date and time when this solution should become available.') }}</div>
                   </div>
+                {% endfor %}
 
+                {% include "widgets/comment_mode.html" %}
+
+                <!-- Auto Generate Solution Button (AI permission required) -->
+                {% if request.user|can_use_ai_features %}
                   <div class="problem-form-group">
-                    <label for="{{ form.authors.id_for_label }}" class="problem-form-label">
-                      <strong>{{ form.authors.label }}{% if form.authors.field.required %}<span class="required-asterisk"> *</span>{% endif %}:</strong>
-                    </label>
-                    {{ form.authors }}
-                    {% if form.authors.errors %}
-                      <div class="error-message">
-                        {% for error in form.authors.errors %}{{ error }}{% endfor %}
-                      </div>
-                    {% endif %}
-                    <div class="problem-help-text">{{ _('Select the authors who contributed to this solution.') }}</div>
+                    <button type="button" id="generate-solution-btn" class="action-btn small" style="margin-right: 10px;">
+                      <i class="fa fa-magic"></i> {{ _('Auto Generate Solution') }}
+                    </button>
+                    <span id="generate-solution-status" style="margin-left: 10px;"></span>
                   </div>
-
-                  <!-- Auto Generate Solution Button (AI permission required) -->
-                  {% if request.user|can_use_ai_features %}
-                    <div class="problem-form-group">
-                      <button type="button" id="generate-solution-btn" class="action-btn small" style="margin-right: 10px;">
-                        <i class="fa fa-magic"></i> {{ _('Auto Generate Solution') }}
+                  <div class="problem-form-group" style="margin-top: -10px;">
+                    <small class="gray">{{ _('Tip: Uses AI to generate a solution based on the problem statement and AC submissions. You can optionally provide your rough ideas.') }}</small>
+                  </div>
+                  <!-- Rough ideas input area (hidden by default) -->
+                  <div id="rough-ideas-input" class="problem-form-group" style="display: none; flex-direction: column; margin-top: 10px; padding: 15px; border: 1px solid; border-radius: 4px;">
+                    <label style="margin-bottom: 8px;"><strong>{{ _('Your rough ideas (optional):') }}</strong></label>
+                    <textarea id="rough-ideas-textarea" placeholder="{{ _('Enter your solution approach, main ideas, or rough draft here. Leave empty to generate from scratch...') }}" style="width: 100%; min-height: 120px; font-family: monospace; font-size: 13px; padding: 10px; border-radius: 4px; border: 1px solid; resize: vertical; margin-bottom: 10px;"></textarea>
+                    <div>
+                      <button type="button" id="do-generate-solution-btn" class="action-btn small">
+                        <i class="fa fa-cogs"></i> {{ _('Generate Solution') }}
                       </button>
-                      <span id="generate-solution-status" style="margin-left: 10px;"></span>
                     </div>
-                    <div class="problem-form-group" style="margin-top: -10px;">
-                      <small class="gray">{{ _('Tip: Uses AI to generate a solution based on the problem statement and AC submissions. You can optionally provide your rough ideas.') }}</small>
-                    </div>
-                    <!-- Rough ideas input area (hidden by default) -->
-                    <div id="rough-ideas-input" class="problem-form-group" style="display: none; flex-direction: column; margin-top: 10px; padding: 15px; border: 1px solid; border-radius: 4px;">
-                      <label style="margin-bottom: 8px;"><strong>{{ _('Your rough ideas (optional):') }}</strong></label>
-                      <textarea id="rough-ideas-textarea" placeholder="{{ _('Enter your solution approach, main ideas, or rough draft here. Leave empty to generate from scratch...') }}" style="width: 100%; min-height: 120px; font-family: monospace; font-size: 13px; padding: 10px; border-radius: 4px; border: 1px solid; resize: vertical; margin-bottom: 10px;"></textarea>
+                  </div>
+                  <div id="generated-solution-result" class="problem-form-group" style="display: none; flex-direction: column;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
+                      <label><strong>{{ _('Generated Solution:') }}</strong></label>
                       <div>
-                        <button type="button" id="do-generate-solution-btn" class="action-btn small">
-                          <i class="fa fa-cogs"></i> {{ _('Generate Solution') }}
-                        </button>
+                        <button type="button" id="generated-solution-insert" class="action-btn small" style="margin-right: 5px;">{{ _('Insert') }}</button>
+                        <button type="button" id="generated-solution-copy" class="action-btn small">{{ _('Copy') }}</button>
                       </div>
                     </div>
-                    <div id="generated-solution-result" class="problem-form-group" style="display: none; flex-direction: column;">
-                      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
-                        <label><strong>{{ _('Generated Solution:') }}</strong></label>
-                        <div>
-                          <button type="button" id="generated-solution-insert" class="action-btn small" style="margin-right: 5px;">{{ _('Insert') }}</button>
-                          <button type="button" id="generated-solution-copy" class="action-btn small">{{ _('Copy') }}</button>
-                        </div>
-                      </div>
-                      <textarea id="generated-solution-content" readonly style="width: 100%; min-height: 300px; font-family: monospace; font-size: 13px; padding: 10px; border-radius: 4px; resize: vertical;"></textarea>
+                    <textarea id="generated-solution-content" readonly style="width: 100%; min-height: 300px; font-family: monospace; font-size: 13px; padding: 10px; border-radius: 4px; resize: vertical;"></textarea>
+                  </div>
+                {% endif %}
+
+                <div class="problem-form-group">
+                  {{ field_label(form.content) }}
+                  {{ form.content }}
+                  {% if form.content.errors %}
+                    <div class="error-message">
+                      {% for error in form.content.errors %}{{ error }}{% endfor %}
                     </div>
                   {% endif %}
+                </div>
 
-                  <div class="problem-form-group">
-                    <label for="{{ form.content.id_for_label }}" class="problem-form-label">
-                      <strong>{{ form.content.label }}{% if form.content.field.required %}<span class="required-asterisk"> *</span>{% endif %}:</strong>
-                    </label>
-                    {{ form.content }}
-                    {% if form.content.errors %}
-                      <div class="error-message">
-                        {% for error in form.content.errors %}{{ error }}{% endfor %}
-                      </div>
-                    {% endif %}
-                    <div class="problem-help-text">{{ _('Write the solution explanation, approach, and implementation details.') }}</div>
-                  </div>
-
-                  <div class="problem-form-actions">
-                    <button type="submit" class="action-btn">
+                <div class="problem-form-actions">
+                  <button type="submit" class="action-btn">
+                    {% if existing_solution %}
                       <i class="fa fa-save"></i> {{ _('Update Solution') }}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            </div>
-          {% else %}
-              <!-- Add Solution Form -->
-            <div class="problem-card">
-              <div class="card-body">
-                <form method="post" data-pending-publication="0" data-review-save-probe="1">
-                  {% csrf_token %}
-
-                  {% if form.non_field_errors() %}
-                    <div class="alert alert-danger">
-                      {% for error in form.non_field_errors() %}
-                        <div><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
-                      {% endfor %}
-                    </div>
-                  {% endif %}
-
-                  <div class="problem-form-group">
-                    <label for="{{ form.is_public.id_for_label }}" class="problem-form-label">
-                      <strong>{{ form.is_public.label }}:</strong>
-                    </label>
-                    {{ form.is_public }}
-                    {% if form.is_public.errors %}
-                      <div class="error-message">
-                        {% for error in form.is_public.errors %}{{ error }}{% endfor %}
-                      </div>
-                    {% endif %}
-                    <div class="problem-help-text">{{ _('Whether this solution should be publicly visible to all users.') }}</div>
-                  </div>
-
-                  <div class="problem-form-group">
-                    <label for="{{ form.publish_on.id_for_label }}" class="problem-form-label">
-                      <strong>{{ form.publish_on.label }}<span class="required-asterisk"> * </span>:</strong>
-                    </label>
-                    {{ form.publish_on }}
-                    {% if form.publish_on.errors %}
-                      <div class="error-message">
-                        {% for error in form.publish_on.errors %}{{ error }}{% endfor %}
-                      </div>
-                    {% endif %}
-                    <div class="problem-help-text">{{ _('Date and time when this solution should become available.') }}</div>
-                  </div>
-
-                  <div class="problem-form-group">
-                    <label for="{{ form.authors.id_for_label }}" class="problem-form-label">
-                      <strong>{{ form.authors.label }}{% if form.authors.field.required %}<span class="required-asterisk"> *</span>{% endif %}:</strong>
-                    </label>
-                    {{ form.authors }}
-                    {% if form.authors.errors %}
-                      <div class="error-message">
-                        {% for error in form.authors.errors %}{{ error }}{% endfor %}
-                      </div>
-                    {% endif %}
-                    <div class="problem-help-text">{{ _('Select the authors who contributed to this solution.') }}</div>
-                  </div>
-
-                  <!-- Auto Generate Solution Button (AI permission required) -->
-                  {% if request.user|can_use_ai_features %}
-                    <div class="problem-form-group">
-                      <button type="button" id="generate-solution-btn" class="action-btn small" style="margin-right: 10px;">
-                        <i class="fa fa-magic"></i> {{ _('Auto Generate Solution') }}
-                      </button>
-                      <span id="generate-solution-status" style="margin-left: 10px;"></span>
-                    </div>
-                    <div class="problem-form-group" style="margin-top: -10px;">
-                      <small class="gray">{{ _('Tip: Uses AI to generate a solution based on the problem statement and AC submissions. You can optionally provide your rough ideas.') }}</small>
-                    </div>
-                    <!-- Rough ideas input area (hidden by default) -->
-                    <div id="rough-ideas-input" class="problem-form-group" style="display: none; flex-direction: column; margin-top: 10px; padding: 15px; border: 1px solid; border-radius: 4px;">
-                      <label style="margin-bottom: 8px;"><strong>{{ _('Your rough ideas (optional):') }}</strong></label>
-                      <textarea id="rough-ideas-textarea" placeholder="{{ _('Enter your solution approach, main ideas, or rough draft here. Leave empty to generate from scratch...') }}" style="width: 100%; min-height: 120px; font-family: monospace; font-size: 13px; padding: 10px; border-radius: 4px; border: 1px solid; resize: vertical; margin-bottom: 10px;"></textarea>
-                      <div>
-                        <button type="button" id="do-generate-solution-btn" class="action-btn small">
-                          <i class="fa fa-cogs"></i> {{ _('Generate Solution') }}
-                        </button>
-                      </div>
-                    </div>
-                    <div id="generated-solution-result" class="problem-form-group" style="display: none; flex-direction: column;">
-                      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
-                        <label><strong>{{ _('Generated Solution:') }}</strong></label>
-                        <div>
-                          <button type="button" id="generated-solution-insert" class="action-btn small" style="margin-right: 5px;">{{ _('Insert') }}</button>
-                          <button type="button" id="generated-solution-copy" class="action-btn small">{{ _('Copy') }}</button>
-                        </div>
-                      </div>
-                      <textarea id="generated-solution-content" readonly style="width: 100%; min-height: 300px; font-family: monospace; font-size: 13px; padding: 10px; border-radius: 4px; resize: vertical;"></textarea>
-                    </div>
-                  {% endif %}
-
-                  <div class="problem-form-group">
-                    <label for="{{ form.content.id_for_label }}" class="problem-form-label">
-                      <strong>{{ form.content.label }}{% if form.content.field.required %}<span class="required-asterisk"> *</span>{% endif %}:</strong>
-                    </label>
-                    {{ form.content }}
-                    {% if form.content.errors %}
-                      <div class="error-message">
-                        {% for error in form.content.errors %}{{ error }}{% endfor %}
-                      </div>
-                    {% endif %}
-                    <div class="problem-help-text">{{ _('Write the solution explanation, approach, and implementation details.') }}</div>
-                  </div>
-
-                  <div class="problem-form-actions">
-                    <button type="submit" class="action-btn">
+                    {% else %}
                       <i class="fa fa-plus"></i> {{ _('Add Solution') }}
-                    </button>
-                  </div>
-                </form>
-              </div>
+                    {% endif %}
+                  </button>
+                </div>
+              </form>
             </div>
-          {% endif %}
+          </div>
         </div>
       </div>
     </div>

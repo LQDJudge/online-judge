@@ -1,10 +1,12 @@
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.db import connection
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
 from django.utils import timezone
 
 from chat_box.models import (
@@ -14,9 +16,12 @@ from chat_box.models import (
     RoomMute,
     UserRoom,
 )
+from chat_box.selectors import get_lobby
 from chat_box.utils import encrypt_url, get_unread_boxes
 from chat_box.views import ChatView, get_status_context, get_unread_count
 from judge.models import (
+    Contest,
+    ContestParticipation,
     Language,
     Notification,
     Problem,
@@ -495,6 +500,105 @@ class ChatMuteTest(TestCase):
         message.refresh_from_db()
         self.assertFalse(self.author_profile.mute)
         self.assertFalse(message.hidden)
+
+
+@override_settings(LANGUAGE_CODE="en")
+class ContestChatAccessTest(TestCase):
+    fixtures = ["language_small"]
+
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user(username="contest_chat_user")
+        self.profile, _ = Profile.objects.get_or_create(user=self.user)
+        self.client.force_login(self.user)
+        self.lobby = get_lobby()
+        self.message = Message.objects.create(
+            room=self.lobby,
+            author=self.profile,
+            body="Lobby message for the access test",
+        )
+
+    def join_contest(self, *, use_clarifications, ended=False):
+        now = timezone.now()
+        contest = Contest.objects.create(
+            key="chataccess",
+            name="Chat access contest",
+            start_time=now - timedelta(hours=2),
+            end_time=now + timedelta(hours=-1 if ended else 1),
+            is_visible=True,
+            use_clarifications=use_clarifications,
+        )
+        self.profile.current_contest = ContestParticipation.objects.create(
+            user=self.profile,
+            contest=contest,
+            virtual=ContestParticipation.LIVE,
+            real_start=contest.start_time,
+        )
+        self.profile.save(update_fields=["current_contest"])
+
+    def test_restricted_contest_hides_icon_and_blocks_chat_pages_and_reads(self):
+        self.join_contest(use_clarifications=True)
+        response = self.client.get(reverse("user_page", args=[self.user.username]))
+        self.assertNotContains(response, 'id="chat-icon"')
+        message = "Chat is disabled during this contest."
+        for url, params in (
+            (reverse("chat", args=[""]), {}),
+            (reverse("chat", args=[self.lobby.pk]), {}),
+            (reverse("chat", args=[self.lobby.pk]), {"only_messages": 1}),
+            (reverse("chat_message_ajax"), {"message": self.message.pk}),
+            (reverse("online_status_ajax"), {}),
+            (reverse("chat_room_list"), {}),
+            (reverse("chat_event_grant", args=[self.lobby.pk]), {}),
+        ):
+            with self.subTest(url=url, params=params):
+                response = self.client.get(url, params)
+                self.assertContains(response, message, status_code=403)
+                self.assertNotContains(response, self.message.body, status_code=403)
+        response = self.client.post(
+            reverse("post_chat_message"), {"room": self.lobby.pk, "body": "Blocked"}
+        )
+        self.assertContains(response, message, status_code=403)
+
+    def test_restricted_contest_blocks_direct_chat_actions(self):
+        other = User.objects.create_user(username="chat_recipient")
+        recipient, _ = Profile.objects.get_or_create(user=other)
+        profile_url = reverse("user_page", args=[other.username])
+        self.assertContains(self.client.get(profile_url), 'id="message-button"')
+        self.join_contest(use_clarifications=True)
+        self.assertNotContains(self.client.get(profile_url), 'id="message-button"')
+        for method, name, params in (
+            (
+                self.client.post,
+                "chat_react",
+                {"message": self.message.pk, "reaction": "like"},
+            ),
+            (self.client.get, "chat_reaction_list", {"message": self.message.pk}),
+            (
+                self.client.get,
+                "get_or_create_room",
+                {"other": encrypt_url(self.profile.pk, recipient.pk)},
+            ),
+            (self.client.post, "update_last_seen", {"room": self.lobby.pk}),
+            (self.client.get, "user_online_status_ajax", {"user": recipient.pk}),
+        ):
+            with self.subTest(name=name):
+                self.assertContains(
+                    method(reverse(name), params),
+                    "Chat is disabled during this contest.",
+                    status_code=403,
+                )
+
+    def test_contest_with_comments_enabled_keeps_chat_available(self):
+        self.join_contest(use_clarifications=False)
+        response = self.client.get(reverse("chat", args=[""]))
+        self.assertContains(response, 'id="chat-icon"')
+        self.assertContains(response, self.message.body)
+
+    def test_chat_returns_after_the_restricted_contest_ends(self):
+        self.join_contest(use_clarifications=True, ended=True)
+        response = self.client.get(reverse("chat", args=[""]))
+        self.assertContains(response, 'id="chat-icon"')
+        self.assertContains(response, self.message.body)
 
 
 class ChatPaginationTest(TestCase):

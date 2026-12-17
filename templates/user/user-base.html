@@ -5,7 +5,7 @@
 {% endblock %}
 
 {% block js_media %}
-  {% if request.user.is_authenticated %}
+  {% if request.user.is_authenticated and not request.contest_chat_locked %}
     <script type="text/javascript">
       $(function () {
         $("#message-button").on("click", function () {
@@ -41,9 +41,11 @@
               {% endif %}
             </button>
           </form>
-          <button class="sidebar-btn message" id="message-button">
-            <i class="fa fa-envelope"></i> {{ _('Message') }}
-          </button>
+          {% if not request.contest_chat_locked %}
+            <button class="sidebar-btn message" id="message-button">
+              <i class="fa fa-envelope"></i> {{ _('Message') }}
+            </button>
+          {% endif %}
         </div>
       {% endif %}
       {% if rating_count and rating_count > 0 %}
