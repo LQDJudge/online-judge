@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 
 {% block js_media %}
-  {{ background_form.media.js }}
   <script src="{{ static('theme-settings.js') }}"></script>
 {% endblock %}
 
@@ -37,64 +36,77 @@
     <section class="theme-section">
       <h3><i class="fa fa-image"></i> {{ _('Background') }}</h3>
 
-    <!-- Custom Upload -->
-      <div class="custom-upload-section">
-        <p class="section-label">{{ _('Your Background') }}:</p>
-        {{ background_form.background_image }}
-        <p class="upload-hint">{{ _('Max 5MB. Supported formats: JPG, PNG, WebP, GIF.') }}</p>
-      </div>
-
-    <!-- Sample Backgrounds -->
-      <div class="sample-backgrounds-section">
-        <p class="section-label">{{ _('Sample Backgrounds') }}:</p>
-        {% if sample_backgrounds %}
-          <div class="background-grid">
-            {% for bg in sample_backgrounds %}
-              <form method="post" class="background-card-form">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="select_sample">
-                <input type="hidden" name="sample_filename" value="{{ bg.filename }}">
-                <button type="submit" class="background-card" title="{{ bg.name }}">
-                  <img src="{{ bg.url }}" alt="{{ bg.name }}">
-                  <div class="bg-name">{{ bg.name }}</div>
-                </button>
-              </form>
-            {% endfor %}
-          </div>
-        {% else %}
-          <p class="no-samples-message">{{ _('No sample backgrounds available.') }}</p>
-        {% endif %}
-
-      <!-- Admin: Upload Sample Background (inline) -->
-        {% if is_superuser %}
-          <div class="admin-upload-inline">
-            <input type="file" id="sample-upload-file" accept="image/*">
-            <button type="button" id="upload-sample-btn" class="action-btn">
-              <i class="fa fa-plus"></i> {{ _('Add Sample') }}
+      {% set displayed_path = christmas_path if christmas_mode else profile.background_image.name %}
+      {% if christmas_season %}
+        <p id="christmas-notice" class="section-description" {% if not christmas_mode %}hidden{% endif %}>{{ _('Christmas mode is on. Choosing a background or effect turns it off.') }}</p>
+      {% endif %}
+      {% macro gallery(images, sample) %}
+        {% set editable = not sample or is_superuser %}
+        <div class="background-grid">
+          {% if editable %}
+            <button type="button" class="bg-card bg-upload" data-action="{{ 'upload_sample' if sample else 'upload' }}"
+                    {% if sample %}aria-label="{{ _('Upload a sample background') }}"
+                    {% else %}aria-label="{{ _('Upload a personal background') }}"{% endif %}>
+              <i class="fa fa-plus" aria-hidden="true"></i>
+              <span class="bg-caption">{{ _('Upload') }}</span>
             </button>
-            {% if sample_backgrounds %}
-              <button type="button" id="manage-samples-btn" class="action-btn secondary-btn">
-                <i class="fa fa-cog"></i> {{ _('Manage') }}
-              </button>
-            {% endif %}
-          </div>
-
-        <!-- Admin: Delete samples modal/section (hidden by default) -->
-          {% if sample_backgrounds %}
-            <div id="admin-samples-manager" class="admin-samples-manager" style="display: none;">
-              <p class="section-label">{{ _('Delete Sample Backgrounds') }}:</p>
-              <div class="admin-bg-grid">
-                {% for bg in sample_backgrounds %}
-                  <div class="admin-bg-item" data-filename="{{ bg.filename }}">
-                    <img src="{{ bg.url }}" alt="{{ bg.name }}">
-                    <button type="button" class="delete-bg-btn" data-filename="{{ bg.filename }}" title="{{ _('Delete') }}">
-                      <i class="fa fa-trash"></i>
-                    </button>
-                  </div>
-                {% endfor %}
-              </div>
-            </div>
           {% endif %}
+          {% if not sample %}
+            <button type="button" class="bg-card bg-none {{ 'selected' if not displayed_path else '' }}"
+                    aria-pressed="{{ 'false' if displayed_path else 'true' }}">
+              <i class="fa fa-ban" aria-hidden="true"></i>
+              <span class="bg-caption">{{ _('No background') }}</span>
+              <i class="fa fa-check bg-check" aria-hidden="true" {% if displayed_path %}hidden{% endif %}></i>
+            </button>
+          {% endif %}
+          {% for bg in images %}
+            {% set selected = displayed_path == bg.image.name %}
+            <div class="bg-card {{ 'selected' if selected else '' }}" data-id="{{ bg.pk }}"
+                 {% if sample %}data-sample-path="{{ bg.image.name }}"{% endif %}
+                 {% if profile.background_image.name == bg.image.name %}data-saved{% endif %}>
+              <button type="button" class="bg-select" aria-pressed="{{ 'true' if selected else 'false' }}"
+                      aria-label="{{ _('Apply %(name)s', name=bg.name) }}" title="{{ bg.name }} · {{ bg.size|filesizeformat(true) }}">
+                <img src="{{ url('background_thumbnail', bg.pk) }}" loading="lazy" decoding="async" alt="">
+                <i class="fa fa-check bg-check" aria-hidden="true" {% if not selected %}hidden{% endif %}></i>
+              </button>
+              {% if editable %}
+                <button type="button" class="bg-caption bg-rename" title="{{ _('Rename %(name)s', name=bg.name) }}">
+                  <span>{{ bg.name }}</span>
+                  <i class="fa fa-pencil" aria-hidden="true"></i>
+                </button>
+                <input class="bg-editor" type="text" aria-label="{{ _('Background name') }}" maxlength="100" hidden>
+                <button type="button" class="bg-delete" {% if sample %}data-sample{% endif %} aria-label="{{ _('Delete %(name)s', name=bg.name) }}">
+                  <i class="fa fa-trash" aria-hidden="true"></i>
+                </button>
+              {% else %}
+                <button type="button" class="bg-caption bg-apply" title="{{ bg.name }}">{{ bg.name }}</button>
+              {% endif %}
+            </div>
+          {% else %}
+            {% if sample and not editable %}
+              <p class="section-description">{{ _('No sample backgrounds available.') }}</p>
+            {% endif %}
+          {% endfor %}
+        </div>
+      {% endmacro %}
+
+      <div class="background-gallery" data-url="{{ url('manage_background') }}"
+           data-error="{{ _('Could not update backgrounds. Please try again.') }}"
+           data-confirm="{{ _('Delete this background? This cannot be undone.') }}">
+        <input type="file" class="bg-file" hidden>
+        <div class="bg-heading">
+          <h4>{{ _('My Backgrounds') }}</h4>
+          <div class="bg-storage">
+            <span>{{ _('Shared storage') }} · {{ storage.used|filesizeformat(true) }} / {{ storage.max|filesizeformat(true) }}</span>
+            <progress value="{{ storage.used }}" max="{{ storage.max }}" aria-label="{{ _('Shared storage') }}"></progress>
+          </div>
+        </div>
+        {{ gallery(personal, false) }}
+        <p class="section-description">{{ _('Still images up to 5 MB each (JPG, PNG or WebP).') }}</p>
+        <h4>{{ _('Sample Backgrounds') }}</h4>
+        {{ gallery(samples, true) }}
+        {% if is_superuser %}
+          <p class="section-description">{{ _('Samples up to 10 MB each (JPG, PNG, WebP or GIF).') }}</p>
         {% endif %}
       </div>
     </section>
@@ -125,7 +137,7 @@
             {% csrf_token %}
             <input type="hidden" name="action" value="update_effect">
             <input type="hidden" name="dynamic_effect" value="{{ effect_key }}">
-            <button type="submit" class="effect-option {{ 'selected' if profile.dynamic_effect == effect_key else '' }}">
+            <button type="submit" class="effect-option {{ 'selected' if ('snow' if christmas_mode else profile.dynamic_effect) == effect_key else '' }}">
               <div class="effect-icon">
                 {% if effect_key == 'none' %}
                   <i class="fa fa-ban"></i>
@@ -154,7 +166,5 @@
   </div>
 
   <input type="hidden" id="csrf-token" value="{{ csrf_token }}">
-  <input type="hidden" id="upload-url" value="{{ url('upload_sample_background') }}">
-  <input type="hidden" id="delete-url" value="{{ url('delete_sample_background') }}">
   <input type="hidden" id="toggle-darkmode-url" value="{{ url('toggle_darkmode_ajax') }}">
 {% endblock %}

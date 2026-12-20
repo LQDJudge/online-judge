@@ -122,6 +122,15 @@ class UserFileUploadConfirmSizeTest(TestCase):
         )
         mock_delete.assert_called_once()
 
+    @patch("judge.views.custom_file_upload.storage_get_file_size")
+    def test_confirm_checks_exact_user_directory(self, get_size):
+        response = self.client.post(
+            reverse("user_file_upload_confirm"),
+            {"file_key": "user_uploads/size_test_user2/other.txt"},
+        )
+        self.assertEqual(response.status_code, 400)
+        get_size.assert_not_called()
+
     def test_confirm_rejects_path_traversal(self):
         """Confirm should reject file_key outside user's storage path."""
         response = self.client.post(
@@ -165,6 +174,29 @@ class SaveToModelSizeTest(TestCase):
 
     def tearDown(self):
         cache.clear()
+
+    @patch("judge.views.direct_upload.default_storage")
+    def test_avatar_upload_cannot_claim_a_gallery_file(self, storage):
+        token = generate_upload_token(
+            profile_id=self.profile.id,
+            model_name="judge.Profile",
+            object_id=self.profile.id,
+            field_name="profile_image",
+            max_size=1024,
+            upload_to="profile_images",
+            prefix="user",
+        )
+        for key in (
+            "sample_backgrounds/winter.jpg",
+            "background_images/test.jpg",
+            "profile_images/bg_user_10_old.jpg",
+        ):
+            response = self.client.post(
+                reverse("direct_upload_save"), {"upload_token": token, "file_key": key}
+            )
+            self.assertEqual(response.status_code, 400)
+        storage.size.assert_not_called()
+        storage.delete.assert_not_called()
 
     @patch("judge.views.direct_upload.default_storage")
     def test_save_rejects_oversized_file(self, mock_storage):

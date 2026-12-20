@@ -91,179 +91,171 @@
     }
 }
 
-// Current background preview
-.current-background-preview {
-    margin-bottom: 20px;
-
-    img {
-        max-width: 300px;
-        max-height: 150px;
-        border-radius: $widget_border_radius;
-        border: 1px solid $border_gray;
-        object-fit: cover;
-    }
-}
-
-// Background actions
-.background-actions {
-    margin-bottom: 20px;
-
-    .inline-form {
-        display: inline-block;
+.theme-settings-page .background-gallery {
+    &[aria-busy] {
+        opacity: 0.65;
     }
 
-    .action-btn.disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
+    .bg-card [hidden] {
+        display: none;
     }
-}
 
-// Sample backgrounds section
-.sample-backgrounds-section {
-    margin-bottom: 20px;
+    h4 {
+        font-size: 1em;
+        margin: 0;
+        color: $widget_black;
+    }
 
-    .no-samples-message {
+    .bg-heading, .bg-caption, .bg-check, .bg-delete {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+    }
+
+    .bg-heading {
+        justify-content: space-between;
+        flex-wrap: wrap;
+    }
+
+    .bg-storage {
+        font-size: 0.85em;
         color: $text-muted;
-        font-style: italic;
-    }
-}
 
-// Background grid
-.background-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 15px;
-    margin-bottom: 15px;
-}
-
-.background-card-form {
-    display: contents;
-}
-
-.background-card {
-    display: block;
-    width: 100%;
-    border: 2px solid $border_gray;
-    border-radius: $widget_border_radius;
-    overflow: hidden;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    background: $surface-primary;
-    padding: 0;
-    text-align: left;
-
-    &:hover {
-        border-color: $theme_color;
-        transform: scale(1.02);
+        progress {
+            display: block;
+            width: 100%;
+            height: 8px;
+            accent-color: $theme_color;
+        }
     }
 
-    img {
+    .background-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(145px, 100%), 1fr));
+        gap: 12px;
+        margin: 12px 0;
+    }
+
+    button {
+        font: inherit;
+        cursor: pointer;
+        color: $widget_black;
+        padding: 0;
+        border: 0;
+        background: transparent;
+
+        &:focus-visible {
+            outline: 3px solid $theme_color;
+            outline-offset: -3px;
+        }
+    }
+
+    .bg-card {
+        display: grid;
+        grid-template-rows: minmax(0, 1fr) 36px;
+        grid-template-columns: minmax(0, 1fr);
+        position: relative;
+        min-width: 0;
         width: 100%;
-        height: 100px;
+        aspect-ratio: 1;
+        box-sizing: border-box;
+        border: 2px solid $border_gray;
+        border-radius: $widget_border_radius;
+        background: $surface-primary;
+        overflow: hidden;
+
+        &:hover, &.selected {
+            border-color: $theme_color;
+        }
+
+        &.selected .bg-caption {
+            font-weight: bold;
+        }
+
+        > i:first-child {
+            align-self: center;
+            font-size: 1.7em;
+        }
+    }
+
+    .bg-upload {
+        border-style: dashed;
+        color: $theme_color;
+    }
+
+    .bg-select img {
+        display: block;
+        width: 100%;
+        height: 100%;
         object-fit: cover;
+    }
+
+    .bg-select {
+        min-height: 0;
+    }
+
+    .bg-caption, .bg-editor {
+        width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+        font-size: 0.87em;
+        padding: 0 8px;
+        background: $background_gray;
+        color: $widget_black;
+    }
+
+    .bg-caption span, .bg-apply {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .bg-apply {
         display: block;
     }
 
-    .bg-name {
-        padding: 8px;
-        text-align: center;
-        background: $background_gray;
-        font-size: 0.85em;
-        color: $widget_black;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-}
-
-// Admin inline upload (below sample backgrounds)
-.admin-upload-inline {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    align-items: center;
-    margin-top: 15px;
-    padding-top: 15px;
-    border-top: 1px dashed $border_gray;
-
-    input[type="file"] {
-        padding: 5px;
-        font-size: 0.9em;
+    .bg-editor {
+        margin: 0;
+        height: 100%;
+        border: 1px solid $theme_color;
     }
 
-    .secondary-btn {
-        background: $background_gray;
-        color: $widget_black;
+    .bg-rename i {
+        opacity: 0.55;
+    }
 
-        &:hover {
-            background: color.adjust($background_gray, $lightness: -5%);
+    .bg-delete, .bg-check {
+        position: absolute;
+        top: 6px;
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        background: $surface-primary;
+        font-size: 0.95em;
+    }
+
+    .bg-delete {
+        right: 6px;
+        opacity: 0.85;
+
+        &:hover, &:focus-visible {
+            color: $announcement_red;
+            opacity: 1;
         }
     }
-}
 
-// Admin samples manager (hidden by default)
-.admin-samples-manager {
-    margin-top: 15px;
-    padding: 15px;
-    background: rgba($color-warning, 0.1);
-    border: 1px dashed $color-warning-border;
-    border-radius: $widget_border_radius;
-
-    .admin-bg-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-        gap: 10px;
+    .bg-check {
+        left: 6px;
+        color: $theme_color;
+        pointer-events: none;
     }
 
-    .admin-bg-item {
-        position: relative;
-        border-radius: $widget_border_radius;
-        overflow: hidden;
-
-        img {
-            width: 100%;
-            height: 70px;
-            object-fit: cover;
-            display: block;
+    @media (max-width: 600px) {
+        .background-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
         }
-
-        .delete-bg-btn {
-            position: absolute;
-            top: 5px;
-            right: 5px;
-            background: $announcement_red;
-            color: $text-on-primary;
-            border: none;
-            padding: 5px 8px;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 0.8em;
-
-            &:hover {
-                background: color.adjust($announcement_red, $lightness: -10%);
-            }
-        }
-    }
-}
-
-// Custom upload section
-.custom-upload-section {
-    margin-top: 20px;
-    padding-top: 15px;
-    border-top: 1px solid $border_gray;
-
-    .custom-upload-form {
-        margin-top: 10px;
-    }
-
-    .upload-hint {
-        margin-top: 10px;
-        font-size: 0.85em;
-        color: $text-muted;
-    }
-
-    .upload-submit-btn {
-        margin-top: 10px;
     }
 }
 
@@ -334,15 +326,7 @@
         }
     }
 
-    .background-grid {
-        grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-    }
-
     .effects-grid {
-        grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
-    }
-
-    .admin-samples-manager .admin-bg-grid {
         grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
     }
 }

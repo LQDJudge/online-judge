@@ -11,6 +11,7 @@ from mptt.querysets import TreeQuerySet
 
 from .models import MiscConfig, NavigationBar, Profile
 from judge.caching import cache_wrapper
+from judge.utils.theme import christmas_context
 
 
 class FixedSimpleLazyObject(SimpleLazyObject):
@@ -34,6 +35,7 @@ def get_resource(request):
         "FONTAWESOME_CSS": settings.FONTAWESOME_CSS,
         "DMOJ_SCHEME": scheme,
         "DMOJ_CANONICAL": settings.DMOJ_CANONICAL,
+        **christmas_context(request),
         "use_darkmode": request.session.get("darkmode", False) == True,
     }
 

@@ -682,15 +682,12 @@ urlpatterns = [
         theme.toggle_darkmode_ajax,
         name="toggle_darkmode_ajax",
     ),
+    re_path(r"^theme/christmas/$", theme.christmas, name="christmas_mode"),
+    re_path(r"^theme/background/$", theme.manage_background, name="manage_background"),
     re_path(
-        r"^theme/upload-sample/$",
-        theme.SampleBackgroundUploadView.as_view(),
-        name="upload_sample_background",
-    ),
-    re_path(
-        r"^theme/delete-sample/$",
-        theme.SampleBackgroundDeleteView.as_view(),
-        name="delete_sample_background",
+        r"^theme/background/(?P<pk>\d{1,10})/thumbnail/$",
+        theme.thumbnail,
+        name="background_thumbnail",
     ),
     re_path(r"^user/bookmarks", user.UserBookMarkPage.as_view(), name="user_bookmark"),
     re_path(

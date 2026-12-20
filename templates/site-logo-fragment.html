@@ -9,6 +9,10 @@
 {% elif logo_override_image is defined and logo_override_image %}
   <img src="{{ logo_override_image|camo }}" alt="{{ SITE_NAME }}" height="44" style="border: none">
 {% else %}
-  <img src="{{ static('icons/logo.svg') }}" alt="{{ SITE_NAME }}" height="44"
+  {% set logo = 'icons/logo.svg' %}
+  {% if christmas_season %}
+    {% set logo = 'icons/christmas/logo-dark.svg' if use_darkmode else 'icons/christmas/logo-light.svg' %}
+  {% endif %}
+  <img src="{{ static(logo) }}" alt="{{ SITE_NAME }}" height="44"
        onerror="this.src=&quot;{{ static('icons/logo.png') }}&quot;; this.onerror=null" style="border: none">
 {% endif %}

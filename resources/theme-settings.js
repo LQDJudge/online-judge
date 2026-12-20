@@ -2,22 +2,7 @@ $(function() {
   'use strict';
 
   var csrfToken = $('#csrf-token').val();
-  var uploadUrl = $('#upload-url').val();
-  var deleteUrl = $('#delete-url').val();
   var toggleDarkmodeUrl = $('#toggle-darkmode-url').val();
-
-  // Toggle manage samples section
-  $('#manage-samples-btn').on('click', function() {
-    $('#admin-samples-manager').slideToggle(300);
-    var icon = $(this).find('i');
-    if (icon.hasClass('fa-cog')) {
-      icon.removeClass('fa-cog').addClass('fa-times');
-      $(this).html('<i class="fa fa-times"></i> Close');
-    } else {
-      icon.removeClass('fa-times').addClass('fa-cog');
-      $(this).html('<i class="fa fa-cog"></i> Manage');
-    }
-  });
 
   // Dark mode toggle
   $('.mode-option').on('click', function() {
@@ -51,106 +36,100 @@ $(function() {
     });
   });
 
-  // Superuser: Upload sample background
-  $('#upload-sample-btn').on('click', function() {
-    var fileInput = $('#sample-upload-file')[0];
+  var gallery = document.querySelector('.background-gallery');
+  var picker = gallery.querySelector('.bg-file');
 
-    if (!fileInput.files.length) {
-      alert('Please select a file to upload.');
-      return;
-    }
-
-    var file = fileInput.files[0];
-
-    // Validate file type
-    var allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-    if (allowedTypes.indexOf(file.type) === -1) {
-      alert('Invalid file type. Please upload a JPG, PNG, WebP, or GIF image.');
-      return;
-    }
-
-    // Validate file size (10MB)
-    if (file.size > 10 * 1024 * 1024) {
-      alert('File too large. Maximum size is 10MB.');
-      return;
-    }
-
-    var formData = new FormData();
-    formData.append('image', file);
-    formData.append('csrfmiddlewaretoken', csrfToken);
-
-    var $btn = $(this);
-    $btn.prop('disabled', true).html('<i class="fa fa-spinner fa-spin"></i> Uploading...');
-
-    $.ajax({
-      url: uploadUrl,
-      type: 'POST',
-      data: formData,
-      processData: false,
-      contentType: false,
-      success: function(response) {
-        if (response.success) {
-          location.reload();
-        } else {
-          alert('Upload failed: ' + (response.error || 'Unknown error'));
-          $btn.prop('disabled', false).html('<i class="fa fa-upload"></i> Upload Sample');
-        }
-      },
-      error: function(xhr) {
-        var error = 'Upload failed.';
-        if (xhr.responseJSON && xhr.responseJSON.error) {
-          error = xhr.responseJSON.error;
-        }
-        alert(error);
-        $btn.prop('disabled', false).html('<i class="fa fa-upload"></i> Upload Sample');
-      }
+  // Keep the current scroll position and any in-progress edits when toggling.
+  window.addEventListener('dynamic-effect-change', function(event) {
+    const { christmas_mode, christmas_path } = event.detail;
+    document.getElementById('christmas-notice').hidden = !christmas_mode;
+    const cards = Array.from(gallery.querySelectorAll('.bg-card[data-id]'));
+    const selected = christmas_mode
+      ? cards.find(card => card.dataset.samplePath === christmas_path)
+      : cards.find(card => card.hasAttribute('data-saved'));
+    const current = selected || gallery.querySelector('.bg-none');
+    gallery.querySelectorAll('.bg-select, .bg-none').forEach(function(button) {
+      const card = button.closest('.bg-card');
+      card.classList.toggle('selected', card === current);
+      button.setAttribute('aria-pressed', String(card === current));
+      button.querySelector('.bg-check').hidden = card !== current;
+    });
+    document.querySelectorAll('.effect-form').forEach(function(form) {
+      form.querySelector('button').classList.toggle('selected', form.dynamic_effect.value === window.DYNAMIC_EFFECT);
     });
   });
 
-  // Superuser: Delete sample background
-  $('.delete-bg-btn').on('click', function() {
-    var filename = $(this).data('filename');
+  function update(action, card, file, name, confirmedCount) {
+    if (gallery.inert) return;
+    var data = new FormData();
+    data.append('csrfmiddlewaretoken', csrfToken);
+    data.append('action', action);
+    if (card) data.append('id', card.dataset.id);
+    if (confirmedCount !== undefined) data.append('confirmed_count', confirmedCount);
+    if (file) data.append('image', file);
+    if (name) data.append('name', name);
 
-    if (!confirm('Are you sure you want to delete this background?')) {
-      return;
-    }
-
-    var $item = $(this).closest('.admin-bg-item');
-    // Also find the corresponding card in the main sample backgrounds grid
-    var $card = $('.background-card-form input[name="sample_filename"][value="' + filename + '"]').closest('.background-card-form');
-
+    gallery.inert = true;
+    gallery.setAttribute('aria-busy', 'true');
     $.ajax({
-      url: deleteUrl,
+      url: gallery.dataset.url,
       type: 'POST',
-      data: {
-        filename: filename,
-        csrfmiddlewaretoken: csrfToken
-      },
-      success: function(response) {
-        if (response.success) {
-          // Remove from admin management section
-          $item.fadeOut(300, function() {
-            $(this).remove();
-          });
-          // Remove from main sample backgrounds grid
-          $card.fadeOut(300, function() {
-            $(this).remove();
-            // If no more samples, show "no samples" message
-            if ($('.background-card-form').length === 0) {
-              $('.background-grid').replaceWith('<p class="no-samples-message">No sample backgrounds available.</p>');
-            }
-          });
-        } else {
-          alert('Delete failed: ' + (response.error || 'Unknown error'));
-        }
-      },
-      error: function(xhr) {
-        var error = 'Delete failed.';
-        if (xhr.responseJSON && xhr.responseJSON.error) {
-          error = xhr.responseJSON.error;
-        }
-        alert(error);
+      dataType: 'json',
+      data: data,
+      processData: false,
+      contentType: false
+    }).done(function(result) {
+      if (result.confirmation) {
+        gallery.inert = false;
+        gallery.removeAttribute('aria-busy');
+        if (confirm(result.confirmation)) update('delete', card, null, null, result.count);
+        return;
       }
+      location.reload();
+    }).fail(function(xhr) {
+      gallery.inert = false;
+      gallery.removeAttribute('aria-busy');
+      alert((xhr.responseJSON && xhr.responseJSON.error) || gallery.dataset.error);
     });
+  }
+
+  $(gallery).on('click', '.bg-upload', function() {
+    picker.value = '';
+    picker.dataset.action = this.dataset.action;
+    picker.accept = 'image/jpeg,image/png,image/webp' + (this.dataset.action === 'upload_sample' ? ',image/gif' : '');
+    picker.click();
+  }).on('change', '.bg-file', function() {
+    if (this.files.length) update(this.dataset.action, null, this.files[0]);
+  }).on('click', '.bg-select, .bg-apply', function() {
+    update('select', this.closest('.bg-card'));
+  }).on('click', '.bg-none', function() {
+    update('clear');
+  }).on('click', '.bg-delete', function() {
+    var card = this.closest('.bg-card');
+    if (this.hasAttribute('data-sample')) update('preview_delete', card);
+    else if (confirm(gallery.dataset.confirm)) update('delete', card);
+  }).on('click', '.bg-rename', function() {
+    var input = this.nextElementSibling;
+    input.value = this.querySelector('span').textContent;
+    this.hidden = true;
+    input.hidden = false;
+    input.focus();
+    input.select();
+  }).on('keydown', '.bg-editor', function(event) {
+    if (event.originalEvent.isComposing) return;
+    if (event.key === 'Escape') this.value = '';
+    if (event.key === 'Enter' || event.key === 'Escape') {
+      event.preventDefault();
+      this.blur();
+      this.previousElementSibling.focus();
+    }
+  }).on('focusout', '.bg-editor', function() {
+    var caption = this.previousElementSibling;
+    var name = this.value.trim();
+    this.hidden = true;
+    caption.hidden = false;
+    if (name && name !== caption.querySelector('span').textContent) {
+      update('rename', this.closest('.bg-card'), null, name);
+    }
   });
 });

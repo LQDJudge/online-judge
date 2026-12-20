@@ -21,10 +21,16 @@
     <link rel="apple-touch-icon" sizes="144x144" href="/apple-touch-icon-144x144.png">
     <link rel="apple-touch-icon" sizes="152x152" href="/apple-touch-icon-152x152.png">
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180x180.png">
-    <link rel="icon" type="image/png" href="/favicon-32x32.png" sizes="32x32">
-    <link rel="icon" type="image/png" href="/android-chrome-192x192.png" sizes="192x192">
-    <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96">
-    <link rel="icon" type="image/png" href="/favicon-16x16.png" sizes="16x16">
+    {% if christmas_season %}
+      <link rel="icon" type="image/png" href="{{ static('icons/christmas/favicon-16x16.png') }}" sizes="16x16">
+      <link rel="icon" type="image/png" href="{{ static('icons/christmas/favicon-32x32.png') }}" sizes="32x32">
+      <link rel="icon" type="image/svg+xml" href="{{ static('icons/christmas/icon.svg') }}" sizes="any">
+    {% else %}
+      <link rel="icon" type="image/png" href="/favicon-32x32.png" sizes="32x32">
+      <link rel="icon" type="image/png" href="/android-chrome-192x192.png" sizes="192x192">
+      <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96">
+      <link rel="icon" type="image/png" href="/favicon-16x16.png" sizes="16x16">
+    {% endif %}
     <link rel="manifest" href="/manifest.json">
     <meta name="msapplication-TileColor" content="#FFBB33">
     <meta name="msapplication-TileImage" content="/mstile-144x144.png">
@@ -91,7 +97,7 @@
     {% if request.profile.background_image %}
       <style>
         @media(min-width: 800px) {
-          #page-container {
+          body:not([data-christmas]) #page-container {
             {# Keep signed query strings intact and encode CSS/HTML delimiters. #}
             background: url("{{ request.profile.background_image.url|urlquote(':/?&=%#@+;,!$()*[]')|safe }}");
             background-size: cover;
@@ -102,6 +108,20 @@
         }
       </style>
     {% endif %}
+    {% if christmas_season %}
+      <style>
+        @media (min-width: 800px) {
+          body[data-christmas] #page-container {
+            background-image: var(--christmas-wallpaper, none);
+          }
+        }
+      </style>
+      {% if christmas_url %}
+        <script>
+          document.documentElement.style.setProperty('--christmas-wallpaper', 'url(' + JSON.stringify({{ christmas_url|tojson }}) + ')');
+        </script>
+      {% endif %}
+    {% endif %}
     {% if not INLINE_JQUERY %}
       <script src="{{ JQUERY_JS }}"></script>
     {% else %}
@@ -109,7 +129,7 @@
     {% endif %}
   </head>
 
-  <body>
+  <body{% if christmas_mode %} data-christmas{% endif %}>
     <svg width="0" height="0" style="display: block">
       <defs>
         <clipPath id="rating-clip">
@@ -174,7 +194,10 @@
           {% endfor %}
         </ul>
 
-        <div style="display: flex; font-size: larger; align-items: center; height: 100%; gap: 1em; padding-left: 2em;">
+        <div class="nav-actions">
+          {% if christmas_season %}
+            {% include "christmas-tree.html" %}
+          {% endif %}
           {% if request.user.is_authenticated %}
             {% if not request.contest_chat_locked %}
               <span title="{{_('Chat')}}">
@@ -287,6 +310,13 @@
       </div>
       <div id="nav-shadow"></div>
     </nav>
+    {% if christmas_greeting %}
+      <aside id="christmas-greeting" hidden>
+        <button type="button" aria-label="{{ _('Dismiss') }}">×</button>
+        <strong>{{ _('Merry Christmas!') }}</strong>
+        <div>{{ _('Click the tree to turn Christmas mode on or off.') }}</div>
+      </aside>
+    {% endif %}
     <div id="loading-bar"></div>
     {% if request.in_contest %}
       <div id="contest-info">
@@ -456,10 +486,17 @@
         </footer>
       {% endblock %}
     </div>
-    {% if request.profile and (request.profile.dynamic_effect != 'none' or request.resolver_match.url_name == 'theme_settings') %}
-      <div id="dynamic-effects-container"></div>
-      <script>window.DYNAMIC_EFFECT = {{ request.profile.dynamic_effect|tojson }}; window.DYNAMIC_EFFECT_LIBRARY = {{ static('tsparticles-2.12.0.bundle.min.js')|tojson }};</script>
+    {% set saved_effect = request.profile.dynamic_effect if request.profile else 'none' %}
+    {% if christmas_season or saved_effect != 'none' or request.resolver_match.url_name == 'theme_settings' %}
+      <script>
+        window.DYNAMIC_EFFECT_DARK = {{ use_darkmode|tojson }};
+        window.DYNAMIC_EFFECT = {{ ('snow' if christmas_mode else saved_effect)|tojson }};
+        window.DYNAMIC_EFFECT_LIBRARY = {{ static('tsparticles-2.12.0.bundle.min.js')|tojson }};
+      </script>
       <script src="{{ static('dynamic-effects.js') }}"></script>
+      {% if christmas_season %}
+        <script src="{{ static('christmas.js') }}" data-effect="{{ saved_effect }}"></script>
+      {% endif %}
     {% endif %}
   </body>
 
