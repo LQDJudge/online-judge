@@ -223,7 +223,7 @@
 
                 // Update file count
                 var currentCount = $('.file-card:not(.removing)').length;
-                $('#file-count').text(currentCount);
+                $('#file-count').text(response.storage.count);
 
                 // Check if no files left
                 if (currentCount === 0) {
@@ -238,7 +238,7 @@
 
               // Update storage info
               if (response.storage) {
-                $('.storage-used').css('width', response.storage.percentage + '%');
+                $('.storage-used').css('width', Math.min(response.storage.percentage, 100) + '%');
                 $('#storage-text').text(response.storage.used_formatted + ' / ' + response.storage.max_formatted + ' (' + response.storage.percentage + '%)');
               }
             } else {
@@ -391,12 +391,17 @@
         <div class="storage-summary">
           <h4>{{ _("Storage Usage") }}</h4>
           <div class="storage-bar">
-            <div class="storage-used" style="width: {{ storage.percentage }}%"></div>
+            <div class="storage-used" style="width: {{ [storage.percentage, 100]|min }}%"></div>
           </div>
           <p>
-            <span id="storage-text">{{ storage.used|filesizeformat }} / {{ storage.max|filesizeformat }} ({{ storage.percentage }}%)</span>
+            <span id="storage-text">{{ storage.used|filesizeformat(true) }} / {{ storage.max|filesizeformat(true) }} ({{ storage.percentage }}%)</span>
             <br>
-            {{ _("Files:") }} <span id="file-count">{{ files|length }}</span> / {{ max_files }}
+            {{ _("Files:") }} <span id="file-count">{{ storage.count }}</span> / {{ max_files }}
+            {% if storage.background_count %}
+              <br>
+              <a href="{{ url('theme_settings') }}">{{ _("My Backgrounds") }}</a>
+              ({{ storage.background_count }}) · {{ storage.background_size|filesizeformat(true) }}
+            {% endif %}
           </p>
         </div>
 
@@ -411,7 +416,7 @@
                 <i class="fa fa-upload"></i> {{ _("Upload") }}
               </button>
             </div>
-            <small>{{ _("Max: ") }}{{ max_file_size|filesizeformat }} {{ _("per file, ") }}{{ max_files }} {{ _("files total") }}</small>
+            <small>{{ _("Max: ") }}{{ max_file_size|filesizeformat(true) }} {{ _("per file, ") }}{{ max_files }} {{ _("files total") }}</small>
           </form>
           <div id="upload-progress" class="upload-progress-bar" style="display: none;">
             <div class="progress-bar-track">
@@ -470,7 +475,7 @@
                 <div class="file-info">
                   <div class="file-name" title="{{ file.name }}">{{ file.name[:30] }}</div>
                   <div class="file-meta">
-                    <span class="file-size">{{ file.size|filesizeformat }}</span> •
+                    <span class="file-size">{{ file.size|filesizeformat(true) }}</span> •
                     <span class="file-date">{{ file.modified.strftime('%Y-%m-%d %H:%M') }}</span>
                   </div>
                 </div>

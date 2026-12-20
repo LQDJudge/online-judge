@@ -1,0 +1,23 @@
+<button type="button" id="christmas-tree" aria-label="{{ _('Christmas mode') }}"
+        aria-pressed="{{ 'true' if christmas_mode else 'false' }}"
+        title="{{ _('Restore my theme') if christmas_mode else _('Enable Christmas mode') }}"
+        data-wish="{{ _('Merry Christmas!') }}"
+        data-enable="{{ _('Enable Christmas mode') }}" data-restore="{{ _('Restore my theme') }}"
+        data-url="{{ url('christmas_mode') }}" data-csrf="{{ csrf_token }}"
+        data-error="{{ _('Could not switch themes. Please try again.') }}">
+  <svg viewBox="0 0 40 44" width="32" height="36" aria-hidden="true">
+    <rect x="17" y="34" width="6" height="8" rx="1.5" fill="#b06132"/>
+    <path d="M20 10L3 34Q2 37 6 37H34Q38 37 37 34Z" fill="#047253"/>
+    <path d="M20 8L6 25Q4 28 8 28H32Q36 28 34 25Z" fill="#069662"/>
+    <path d="M20 5L10 17Q8 20 12 20H28Q32 20 30 17Z" fill="#19b773"/>
+    <path d="M11 19Q21 23 28 17M8 27Q21 34 32 26" stroke="#ffd678" stroke-width="1.5" fill="none"/>
+    <g class="tree-lights">
+      <path d="M20 0L22 4L27 5L23 8L24 13L20 10L16 13L17 8L13 5L18 4Z" fill="#ffcb32" stroke="#ef901a"/>
+      <circle cx="15" cy="20" r="2.4" fill="#ff424b"/>
+      <circle cx="25" cy="19" r="2" fill="#fff0a0"/>
+      <circle cx="11" cy="28" r="2.3" fill="#ffca36"/>
+      <circle cx="21" cy="30" r="2.3" fill="#fffad8"/>
+      <circle cx="30" cy="27" r="2.4" fill="#ff424b"/>
+    </g>
+  </svg>
+</button>

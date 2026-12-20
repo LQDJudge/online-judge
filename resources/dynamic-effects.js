@@ -9,8 +9,9 @@
   } catch (error) {
     // Storage may be unavailable; the override still works for this page.
   }
-  var particleInstances = [];
-  var pendingLoads = [];
+  var light = !window.DYNAMIC_EFFECT_DARK;
+  var particleInstance;
+  var container;
   var libraryPromise;
   var refreshQueue = Promise.resolve();
   var refreshVersion = 0;
@@ -76,37 +77,6 @@
     return Math.max(Math.ceil(minimum * (window.innerWidth < 800 ? 0.6 : 1)), Math.round(value * performanceProfile.particleRatio));
   }
 
-  function mergeParticleOptions(options) {
-    // Keep the explicit device budget: density scaling can round small layers to
-    // zero on phones or inflate the budget on large screens.
-    options.particles.number.density = { enable: false };
-    options.fpsLimit = performanceProfile.fpsLimit;
-    options.detectRetina = false;
-    options.pauseOnBlur = true;
-    options.pauseOnOutsideViewport = true;
-    return options;
-  }
-
-  // Create container for effects
-  function createContainer() {
-    var container = document.getElementById('dynamic-effects-container');
-    if (!container) {
-      container = document.createElement('div');
-      container.id = 'dynamic-effects-container';
-      document.body.appendChild(container);
-    }
-    container.style.cssText = 'position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9999;';
-    return container;
-  }
-
-  // Load tsParticles for effects
-  function loadTsParticles(callback) {
-    var version = refreshVersion;
-    pendingLoads.push(ensureLibrary().then(function() {
-      if (version === refreshVersion) callback();
-    }));
-  }
-
   function ensureLibrary() {
     if (typeof tsParticles !== 'undefined') return Promise.resolve();
     if (!libraryPromise) {
@@ -134,137 +104,181 @@
     return libraryPromise;
   }
 
-  function loadParticleEffect(containerId, options) {
-    var version = refreshVersion;
-    var promise = tsParticles.load(containerId, mergeParticleOptions(options)).then(function(instance) {
-      if (!instance) throw new Error('Unable to initialize particle effects');
-      if (version !== refreshVersion) instance.destroy();
-      else particleInstances.push(instance);
-    });
-    pendingLoads.push(promise);
-    return promise;
+  function fallingCharacters(count, colors, chars, speed, minOpacity) {
+    return {
+      number: { value: count },
+      color: { value: colors },
+      shape: { type: 'char', options: { char: { value: chars, font: 'Segoe UI Emoji', weight: 400 } } },
+      opacity: { value: { min: minOpacity, max: 0.9 } },
+      size: { value: { min: 8, max: 14 } },
+      move: { enable: true, speed: speed, direction: 'bottom', straight: true, outModes: { default: 'out' } },
+      rotate: {
+        value: { min: 0, max: 360 },
+        direction: 'random',
+        animation: { enable: true, speed: 2 }
+      }
+    };
   }
 
-  // Snowflakes effect using tsParticles (blue snowflakes, gentle floating like blossoms)
-  function initSnowflakes() {
-    loadTsParticles(function() {
-      if (typeof tsParticles !== 'undefined') {
-        createContainer();
-        loadParticleEffect('dynamic-effects-container', {
-          particles: {
-            number: { value: scaleParticleCount(25, 12) },
-            color: { value: ['#87CEEB', '#B0E0E6', '#ADD8E6', '#E0FFFF'] },
-            shape: {
-              type: 'char',
-              options: {
-                char: {
-                  value: ['❄', '❅', '❆', '✻'],
-                  font: 'Segoe UI Emoji',
-                  weight: 400
-                }
+  function particleOptions(effect) {
+    switch (effect) {
+      case 'snowflakes':
+        return fallingCharacters(scaleParticleCount(25, 12),
+          light ? ['#548ebd', '#74abd4', '#4787b9'] : ['#87CEEB', '#B0E0E6', '#ADD8E6', '#E0FFFF'],
+          ['❄', '❅', '❆', '✻'], 0.5, 0.4);
+      case 'cherry_blossoms':
+        return fallingCharacters(scaleParticleCount(20, 10),
+          light ? ['#cf4b79', '#de6092', '#c73f6f'] : ['#ffb7c5', '#ffc0cb', '#ff69b4', '#ffaec9'],
+          ['❀', '✿', '❁', '✾'], 0.4, 0.5);
+      case 'rain':
+        return {
+          number: { value: scaleParticleCount(85, 32) },
+          color: { value: light ? ['#386891', '#4079a2', '#376d90'] : ['#87CEEB', '#B0E0E6', '#ADD8E6', '#6eb5ff'] },
+          shape: {
+            type: 'char',
+            options: {
+              char: {
+                value: ['|'],
+                font: 'monospace',
+                weight: 400
               }
-            },
-            opacity: { value: { min: 0.4, max: 0.9 } },
-            size: { value: { min: 8, max: 14 } },
-            move: {
-              enable: true,
-              speed: 0.5,
-              direction: 'bottom',
-              straight: true,
-              outModes: { default: 'out' }
-            },
-            rotate: {
-              value: { min: 0, max: 360 },
-              direction: 'random',
-              animation: { enable: true, speed: 2 }
             }
           },
-          interactivity: { events: { onClick: { enable: false }, onHover: { enable: false } } },
-          background: { color: 'transparent' }
-        });
-      }
-    });
+          opacity: { value: light ? { min: 0.4, max: 0.7 } : { min: 0.3, max: 0.6 } },
+          size: { value: { min: 6, max: 12 } },
+          move: {
+            enable: true,
+            speed: 2.5,
+            direction: 'bottom',
+            straight: true,
+            outModes: { default: 'out' }
+          }
+        };
+      case 'fireflies':
+        return {
+          number: { value: scaleParticleCount(40, 18) },
+          color: { value: light ? ['#cb7e0e', '#e3a01c', '#d98428'] : ['#ffff66', '#ffd700', '#ffa500', '#ffb347', '#ffe135'] },
+          shape: { type: 'circle' },
+          opacity: {
+            value: { min: 0.1, max: 1 },
+            animation: { enable: true, speed: 1.5, minimumValue: 0.1, sync: false }
+          },
+          size: { value: { min: 2, max: 4 } },
+          move: {
+            enable: true,
+            speed: 0.5,
+            direction: 'none',
+            outModes: { default: 'bounce' },
+            random: true
+          },
+          shadow: {
+            enable: true,
+            color: '#ffa500',
+            blur: Math.max(8, Math.round(15 * performanceProfile.particleRatio))
+          }
+        };
+    }
   }
 
-  // Snow effect using tsParticles (small falling snow particles, slower)
+  function random(min, max) {
+    return min + Math.random() * (max - min);
+  }
+
+  // Only transforms and opacity change during flight. Stagger the start so
+  // the whole viewport is populated even on the first frame.
+  function drift(item, phase, speed, alpha, kind) {
+    var distance = window.innerHeight + 80;
+    var duration = distance / Math.abs(speed) * 1000;
+    var offset = random(-50, 50);
+    var frames = [0, 0.25, 0.5, 0.75, 1].map(function(t) {
+      var wave = Math.sin(t * 2 * Math.PI);
+      var x = offset * t + wave * 15;
+      var y = -40 + distance * (speed > 0 ? t : 1 - t);
+      var transform = 'translate3d(' + x + 'px,' + y + 'px,0)';
+      if (kind !== 'snow') {
+        var angle = kind === 'lantern' ? wave * 6 : (t - 0.5) * 90;
+        transform += ' rotate(' + angle + 'deg)';
+      }
+      var opacity = kind === 'sparkle' && t === 0.5 ? alpha * 0.32 : alpha;
+      return {
+        transform: transform,
+        opacity: t === 0 || t === 1 ? 0 : opacity
+      };
+    });
+    item.style.position = 'absolute';
+    item.style.top = '0';
+    item.style.left = random(0, 99) + '%';
+    container.appendChild(item);
+    item.animate(frames, { duration: duration, iterations: Infinity, delay: -duration * phase });
+  }
+
   function initSnow() {
-    loadTsParticles(function() {
-      if (typeof tsParticles !== 'undefined') {
-        createContainer();
-        loadParticleEffect('dynamic-effects-container', {
-          particles: {
-            number: { value: scaleParticleCount(60, 28) },
-            color: { value: '#ffffff' },
-            shape: { type: 'circle' },
-            opacity: { value: { min: 0.3, max: 0.8 } },
-            size: { value: { min: 1, max: 4 } },
-            move: {
-              enable: true,
-              speed: 0.8,
-              direction: 'bottom',
-              straight: false,
-              outModes: { default: 'out' },
-              random: true
-            },
-            wobble: {
-              enable: true,
-              distance: 8,
-              speed: 3
-            }
-          },
-          interactivity: { events: { onClick: { enable: false }, onHover: { enable: false } } },
-          background: { color: 'transparent' }
-        });
-      }
-    });
+    var colors = light ? ['#77a7cb', '#5595c4', '#98bbde'] : ['#ffffff'];
+    var count = scaleParticleCount(72, 18);
+    for (var i = 0; i < count; i++) {
+      // Interleave distant, middle and foreground snow in a 6:3:1 ratio.
+      var level = (i * 7) % 10;
+      var size = level < 6 ? random(2, 4) : level < 9 ? random(4, 5.5) : random(5.5, 7);
+      var speed = level < 6 ? random(11, 15) : level < 9 ? random(15, 19) : random(19, 23);
+      var item = document.createElement('span');
+      item.style.width = item.style.height = size + 'px';
+      item.style.borderRadius = '50%';
+      item.style.backgroundColor = colors[i % colors.length];
+      drift(item, i / count, speed, random(0.35, 0.72), 'snow');
+    }
   }
 
-  // Cherry blossoms effect using tsParticles (slow falling petals)
-  function initCherryBlossoms() {
-    loadTsParticles(function() {
-      if (typeof tsParticles !== 'undefined') {
-        createContainer();
-        loadParticleEffect('dynamic-effects-container', {
-          particles: {
-            number: { value: scaleParticleCount(20, 10) },
-            color: { value: ['#ffb7c5', '#ffc0cb', '#ff69b4', '#ffaec9'] },
-            shape: {
-              type: 'char',
-              options: {
-                char: {
-                  value: ['❀', '✿', '❁', '✾'],
-                  font: 'Segoe UI Emoji',
-                  weight: 400
-                }
-              }
-            },
-            opacity: { value: { min: 0.5, max: 0.9 } },
-            size: { value: { min: 8, max: 14 } },
-            move: {
-              enable: true,
-              speed: 0.4,
-              direction: 'bottom',
-              straight: true,
-              outModes: { default: 'out' }
-            },
-            rotate: {
-              value: { min: 0, max: 360 },
-              direction: 'random',
-              animation: { enable: true, speed: 2 }
-            }
-          },
-          interactivity: { events: { onClick: { enable: false }, onHover: { enable: false } } },
-          background: { color: 'transparent' }
-        });
+  function initLunarNewYear() {
+    var art = {
+      envelope: '<rect x="4" y="1" width="16" height="22" rx="2" fill="#c50b20"/>' +
+        '<rect x="5" y="3" width="14" height="18" rx="1" fill="#fa142b"/>' +
+        '<path d="M4 5L12 10L20 5M6 20H18" stroke="#ffcd35" stroke-width="1.4" fill="none"/>' +
+        '<circle cx="12" cy="12" r="4.2" fill="#ffdb44"/>' +
+        '<path fill="#db370c" d="M12 9L15 12L12 15L9 12Z"/>',
+      lantern: '<path d="M12 0V23M8 3H16M8 19H16" stroke="#eaaa1c" stroke-width="2.6"/>' +
+        '<ellipse cx="12" cy="11" rx="9" ry="8" fill="#c9061b"/>' +
+        '<ellipse cx="12" cy="11" rx="6.2" ry="8" fill="#f32c17" stroke="#ffad16" stroke-width=".8"/>' +
+        '<ellipse cx="12" cy="11" rx="3" ry="8" fill="#ff6331" stroke="#ffd053" stroke-width=".8"/>' +
+        '<path d="M7 4H17M7 18H17" stroke="#ffc82e" stroke-width="1.6"/>',
+      firecracker: '<path d="M12 5Q10 3 17 1" stroke="#ee8a12" fill="none"/>' +
+        '<rect x="7" y="5" width="10" height="17" rx="2" fill="#de2526"/>' +
+        '<path d="M7 8H17M7 19H17" stroke="#ffd255" stroke-width="2"/>',
+      fan: '<path d="M12 19L1 9Q12 -2 23 9Z" fill="#e33a44"/>' +
+        '<path d="M12 22V5M12 19L6 6M12 19L18 6" fill="none" stroke="#ffcb68"/>',
+      stars: '<path fill="#edab18" d="M11 3L14 11L21 13L14 15L11 23L8 15L1 13L8 11ZM19 1L20 4L23 5L20 6L19 9L18 6L15 5L18 4Z"/>',
+      star: '<path fill="currentColor" d="M12 0Q13 11 24 12Q13 13 12 24Q11 13 0 12Q11 11 12 0Z"/>',
+      outline: '<path fill="none" stroke="currentColor" stroke-width="2" d="M12 2L15 9L22 12L15 15L12 22L9 15L2 12L9 9Z"/>'
+    };
+    art.blossom = '';
+    for (var i = 0; i < 5; i++) {
+      art.blossom += '<ellipse transform="rotate(' + (i * 72) + ' 12 12)" cx="12" cy="7" rx="4.2" ry="5.6" fill="#ffce15" stroke="#e28a08" stroke-width=".8"/>';
+    }
+    art.blossom += '<circle cx="12" cy="12" r="3.2" fill="#ee6500"/><circle cx="12" cy="12" r="1.4" fill="#fff3af"/>';
+
+    function add(kind, count, designs, minSize, maxSize, speed) {
+      for (var j = 0; j < count; j++) {
+        var item = document.createElement('span');
+        var lantern = kind === 'lantern';
+        var alpha = lantern ? random(0.75, 0.94) : random(0.58, 0.85);
+        item.style.fontSize = random(minSize, maxSize) + 'px';
+        item.style.lineHeight = '1';
+        item.style.color = light ? '#dc8b00' : '#ffce39';
+        if (lantern) item.style.background = 'radial-gradient(ellipse,rgba(255,151,13,.55),transparent 72%)';
+        item.innerHTML = '<svg width="1em" height="1em" viewBox="0 0 24 24">' + designs[j % designs.length] + '</svg>';
+        drift(item, j / count, speed * random(0.72, 1.3), alpha, kind);
       }
-    });
+    }
+
+    add('decoration', scaleParticleCount(24, 9),
+      [art.envelope, art.blossom, art.blossom, art.firecracker, art.fan, art.blossom], 16, 24, 14);
+    add('lantern', scaleParticleCount(5, 2), [art.lantern], 28, 39, -9);
+    add('sparkle', scaleParticleCount(15, 6), [art.stars, art.star, art.outline], 9, 17, 6);
   }
 
   // Red poinciana / phoenix flower (Hoa Phượng) effect.
   // Keep the same gentle pace as cherry blossoms, but use a warmer red-orange palette
   // and a custom five-petal flower with a pale spotted banner petal and long stamens.
   function initRedPoinciana() {
-    var container = createContainer();
     container.className = (container.className + ' poinciana-effects').trim();
 
     if (!document.getElementById('poinciana-effects-style')) {
@@ -343,244 +357,57 @@
     }
   }
 
-  // Rain effect (falling raindrops - thin lines)
-  function initRain() {
-    loadTsParticles(function() {
-      if (typeof tsParticles !== 'undefined') {
-        createContainer();
-        loadParticleEffect('dynamic-effects-container', {
-          particles: {
-            number: { value: scaleParticleCount(150, 65) },
-            color: { value: ['#87CEEB', '#B0E0E6', '#ADD8E6', '#6eb5ff'] },
-            shape: {
-              type: 'char',
-              options: {
-                char: {
-                  value: ['|'],
-                  font: 'monospace',
-                  weight: 400
-                }
-              }
-            },
-            opacity: { value: { min: 0.3, max: 0.6 } },
-            size: { value: { min: 6, max: 12 } },
-            move: {
-              enable: true,
-              speed: 6,
-              direction: 'bottom',
-              straight: true,
-              outModes: { default: 'out' }
-            }
-          },
-          interactivity: { events: { onClick: { enable: false }, onHover: { enable: false } } },
-          background: { color: 'transparent' }
-        });
-      }
+  async function init(effect, version) {
+    container = document.createElement('div');
+    container.id = 'dynamic-effects-container';
+    container.setAttribute('aria-hidden', 'true');
+    container.style.cssText = 'position:fixed;inset:0;overflow:hidden;pointer-events:none;user-select:none;z-index:9999;';
+    document.body.appendChild(container);
+    if (effect === 'snow') return initSnow();
+    if (effect === 'lunar_new_year') return initLunarNewYear();
+    if (effect === 'red_poinciana') return initRedPoinciana();
+
+    var particles = particleOptions(effect);
+    if (!particles) throw new Error('Unknown effect: ' + effect);
+    await ensureLibrary();
+    if (version !== refreshVersion) return;
+    // Density scaling would override the device budget calculated above.
+    particles.number.density = { enable: false };
+    var instance = await tsParticles.load(container.id, {
+      particles: particles,
+      fpsLimit: performanceProfile.fpsLimit,
+      detectRetina: false,
+      pauseOnBlur: true,
+      pauseOnOutsideViewport: true,
+      interactivity: { events: { onClick: { enable: false }, onHover: { enable: false } } },
+      background: { color: 'transparent' }
     });
-  }
-
-  // Fireflies effect (slow floating glowing particles - yellow/orange only)
-  function initFireflies() {
-    loadTsParticles(function() {
-      if (typeof tsParticles !== 'undefined') {
-        createContainer();
-        loadParticleEffect('dynamic-effects-container', {
-          particles: {
-            number: { value: scaleParticleCount(40, 18) },
-            color: { value: ['#ffff66', '#ffd700', '#ffa500', '#ffb347', '#ffe135'] },
-            shape: { type: 'circle' },
-            opacity: {
-              value: { min: 0.1, max: 1 },
-              animation: { enable: true, speed: 1.5, minimumValue: 0.1, sync: false }
-            },
-            size: { value: { min: 2, max: 4 } },
-            move: {
-              enable: true,
-              speed: 0.5,
-              direction: 'none',
-              outModes: { default: 'bounce' },
-              random: true
-            },
-            shadow: {
-              enable: true,
-              color: '#ffa500',
-              blur: Math.max(8, Math.round(15 * performanceProfile.particleRatio))
-            }
-          },
-          interactivity: { events: { onClick: { enable: false }, onHover: { enable: false } } },
-          background: { color: 'transparent' }
-        });
-      }
-    });
-  }
-
-  // Lunar New Year (Tết) effect - combined festive elements
-  // Includes: red envelopes, yellow blossoms (Hoa Mai), lanterns, sparkles, gold coins
-  function initLunarNewYear() {
-    loadTsParticles(function() {
-      if (typeof tsParticles !== 'undefined') {
-        createContainer();
-        // Create multiple particle systems for different behaviors
-        // Main falling particles (envelopes, blossoms, coins)
-        loadParticleEffect('dynamic-effects-container', {
-          particles: {
-            number: { value: scaleParticleCount(30, 14) },
-            color: { value: ['#ff0000', '#ffd700', '#ffcc00', '#ff4500'] },
-            shape: {
-              type: 'char',
-              options: {
-                char: {
-                  // Vietnamese Tết: red envelopes 🧧, Hoa Mai blossoms ❀✿, firecrackers 🧨, fan 🪭
-                  value: ['🧧', '❀', '✿', '🧨', '🪭', '❀', '✿', '🧧', '❀', '🧧'],
-                  font: 'Segoe UI Emoji',
-                  weight: 400
-                }
-              }
-            },
-            opacity: { value: { min: 0.6, max: 1 } },
-            size: { value: { min: 8, max: 14 } },
-            move: {
-              enable: true,
-              speed: 0.25,
-              direction: 'bottom',
-              straight: false,
-              outModes: { default: 'out' }
-            },
-            rotate: {
-              value: { min: 0, max: 360 },
-              direction: 'random',
-              animation: { enable: true, speed: 1.5 }
-            },
-            wobble: {
-              enable: true,
-              distance: 8,
-              speed: 3
-            }
-          },
-          interactivity: { events: { onClick: { enable: false }, onHover: { enable: false } } },
-          background: { color: 'transparent' }
-        });
-
-        // Create second container for rising lanterns
-        var lanternContainer = document.getElementById('lantern-effects-container');
-        if (!lanternContainer) {
-          lanternContainer = document.createElement('div');
-          lanternContainer.id = 'lantern-effects-container';
-          lanternContainer.style.cssText = 'position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9998;';
-          document.body.appendChild(lanternContainer);
-        }
-        loadParticleEffect('lantern-effects-container', {
-          particles: {
-            number: { value: scaleParticleCount(5, 3) },
-            color: { value: ['#ff4500', '#ff6600', '#ff0000'] },
-            shape: {
-              type: 'char',
-              options: {
-                char: {
-                  value: ['🏮'],
-                  font: 'Segoe UI Emoji',
-                  weight: 400
-                }
-              }
-            },
-            opacity: { value: { min: 0.7, max: 1 } },
-            size: { value: { min: 18, max: 26 } },
-            move: {
-              enable: true,
-              speed: 0.2,
-              direction: 'top',
-              straight: false,
-              outModes: { default: 'out' },
-              random: true
-            },
-            rotate: {
-              value: { min: -5, max: 5 },
-              animation: { enable: true, speed: 0.3 }
-            }
-          },
-          interactivity: { events: { onClick: { enable: false }, onHover: { enable: false } } },
-          background: { color: 'transparent' }
-        });
-
-        // Create third container for twinkling sparkles
-        var sparkleContainer = document.getElementById('sparkle-effects-container');
-        if (!sparkleContainer) {
-          sparkleContainer = document.createElement('div');
-          sparkleContainer.id = 'sparkle-effects-container';
-          sparkleContainer.style.cssText = 'position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9997;';
-          document.body.appendChild(sparkleContainer);
-        }
-        loadParticleEffect('sparkle-effects-container', {
-          particles: {
-            number: { value: scaleParticleCount(20, 8) },
-            color: { value: ['#ffd700', '#ffff00', '#fff68f', '#fffacd'] },
-            shape: {
-              type: 'char',
-              options: {
-                char: {
-                  value: ['✨', '⭐', '✦', '✧'],
-                  font: 'Segoe UI Emoji',
-                  weight: 400
-                }
-              }
-            },
-            opacity: {
-              value: { min: 0.2, max: 1 },
-              animation: { enable: true, speed: 1.5, minimumValue: 0.1, sync: false }
-            },
-            size: { value: { min: 6, max: 12 } },
-            move: {
-              enable: true,
-              speed: 0.15,
-              direction: 'none',
-              outModes: { default: 'bounce' },
-              random: true
-            }
-          },
-          interactivity: { events: { onClick: { enable: false }, onHover: { enable: false } } },
-          background: { color: 'transparent' }
-        });
-      }
-    });
-  }
-
-  function init() {
-    var effect = window.DYNAMIC_EFFECT;
-
-    switch (effect) {
-      case 'snowflakes':
-        initSnowflakes();
-        break;
-      case 'snow':
-        initSnow();
-        break;
-      case 'cherry_blossoms':
-        initCherryBlossoms();
-        break;
-      case 'red_poinciana':
-        initRedPoinciana();
-        break;
-      case 'rain':
-        initRain();
-        break;
-      case 'fireflies':
-        initFireflies();
-        break;
-      case 'lunar_new_year':
-        initLunarNewYear();
-        break;
-      default:
-        console.warn('Unknown effect:', effect);
-    }
+    if (!instance) throw new Error('Unable to initialize particle effects');
+    if (version !== refreshVersion) instance.destroy();
+    else particleInstance = instance;
   }
 
   function cleanup() {
-    particleInstances.forEach(function(instance) { instance.destroy(); });
-    particleInstances = [];
-    ['dynamic-effects-container', 'lantern-effects-container', 'sparkle-effects-container'].forEach(function(id) {
-      var container = document.getElementById(id);
-      if (container) container.remove();
-    });
+    if (particleInstance) particleInstance.destroy();
+    particleInstance = null;
+    if (container) {
+      container.getAnimations({ subtree: true }).forEach(function(animation) { animation.cancel(); });
+      container.remove();
+      container = null;
+    }
+  }
+
+  function updateVisibility() {
+    if (!container) return;
+    if (particleInstance) {
+      if (document.hidden) particleInstance.pause();
+      else particleInstance.play();
+    } else {
+      container.getAnimations({ subtree: true }).forEach(function(animation) {
+        if (document.hidden) animation.pause();
+        else animation.play();
+      });
+    }
   }
 
   function refresh() {
@@ -603,16 +430,11 @@
       }
       performanceProfile = getPerformanceProfile();
       setStatus('loading');
-      pendingLoads = [];
       try {
-        init();
-        // Library callbacks enqueue the individual particle systems.
-        while (pendingLoads.length) {
-          var results = await Promise.allSettled(pendingLoads.splice(0));
-          var failure = results.find(function(result) { return result.status === 'rejected'; });
-          if (failure) throw failure.reason;
-        }
-        if (version === refreshVersion) setStatus('running');
+        await init(window.DYNAMIC_EFFECT, version);
+        if (version !== refreshVersion) return;
+        if (document.hidden) updateVisibility();
+        setStatus('running');
       } catch (error) {
         if (version !== refreshVersion) return;
         cleanup();
@@ -631,6 +453,8 @@
     });
     var retry = document.getElementById('dynamic-effect-retry');
     if (retry) retry.addEventListener('click', refresh);
+    window.addEventListener('dynamic-effect-change', refresh);
+    document.addEventListener('visibilitychange', updateVisibility);
     var resizeTimer;
     window.addEventListener('resize', function() {
       clearTimeout(resizeTimer);

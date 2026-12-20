@@ -1,17 +1,32 @@
 import json
+from io import BytesIO, StringIO
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.core.cache import cache
-from django.test import Client, TestCase
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from bs4 import BeautifulSoup
+from PIL import Image
 
-from judge.models import Language, Profile
+from judge.models import Background, Language, Profile
+from judge.views.custom_file_upload import get_user_files, get_user_storage_usage
 from judge.widgets.direct_upload import generate_upload_token
 
 
+@override_settings(
+    STORAGES={
+        "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"
+        },
+    }
+)
 class ThemeSettingsSampleBackgroundTest(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -71,77 +86,353 @@ class ThemeSettingsSampleBackgroundTest(TestCase):
         for encoded_character in ("%22", "%3C", "%5C", "%0A"):
             self.assertIn(encoded_character, css)
 
-    @patch("judge.views.theme.Profile.dirty_cache")
-    @patch("judge.views.theme.default_storage.open")
-    @patch("judge.views.theme.default_storage.delete")
-    @patch("judge.views.theme.storage_file_exists", return_value=True)
-    def test_select_sample_stores_shared_path_without_copying_file(
-        self, mock_exists, mock_delete, mock_open, mock_dirty_cache
-    ):
-        self.profile.background_image = "background_images/old.jpg"
-        self.profile.save(update_fields=["background_image"])
-        mock_dirty_cache.reset_mock()
-
-        response = self.client.post(
-            reverse("theme_settings"),
-            {"action": "select_sample", "sample_filename": "summer.jpg"},
+    def manage(self, action, **fields):
+        return self.client.post(
+            reverse("manage_background"), {"action": action, **fields}
         )
 
-        self.assertEqual(response.status_code, 302)
-        self.profile.refresh_from_db()
+    def image(self, fmt="PNG"):
+        data = BytesIO()
+        Image.new("RGB", (600, 400)).save(data, fmt)
+        return SimpleUploadedFile("wallpaper.png", data.getvalue(), "image/png")
+
+    def test_upload_switch_rename_clear_and_delete(self):
+        response = self.manage("upload", image=self.image())
+        self.assertEqual(response.status_code, 200)
+        first = Background.objects.get(pk=response.json()["id"])
+        path = first.image.name
+        self.assertEqual(first.owner, self.profile)
+        self.assertEqual(first.size, default_storage.size(path))
+        second = self.manage("upload", image=self.image()).json()["id"]
+        self.assertNotEqual(first.pk, second)
+        self.assertEqual(self.profile.backgrounds.count(), 2)
+        self.assertEqual(self.manage("select", id=first.pk).status_code, 200)
         self.assertEqual(
-            self.profile.background_image.name, "sample_backgrounds/summer.jpg"
+            self.manage("rename", id=first.pk, name="  Mùa hè  ").status_code, 200
         )
-        mock_exists.assert_called_once()
-        mock_open.assert_not_called()
-        mock_delete.assert_called_once_with("background_images/old.jpg")
-        mock_dirty_cache.assert_called_once_with(self.profile.pk)
-
-    @patch("judge.views.theme.default_storage.delete")
-    @patch("judge.views.theme.storage_file_exists", return_value=True)
-    def test_select_sample_does_not_delete_previous_shared_sample(
-        self, mock_exists, mock_delete
-    ):
-        self.profile.background_image = "sample_backgrounds/old.jpg"
-        self.profile.save(update_fields=["background_image"])
-
-        response = self.client.post(
-            reverse("theme_settings"),
-            {"action": "select_sample", "sample_filename": "new.jpg"},
-        )
-
-        self.assertEqual(response.status_code, 302)
+        first.refresh_from_db()
+        self.assertEqual(first.name, "Mùa hè")
+        self.assertEqual(first.image.name, path)
+        self.assertEqual(self.manage("rename", id=first.pk, name=" ").status_code, 400)
         self.profile.refresh_from_db()
+        self.assertEqual(self.profile.background_image.name, path)
+        page = self.client.get(reverse("theme_settings"))
+        self.assertContains(page, "Mùa hè")
+        self.assertNotContains(page, 'data-action="upload_sample"')
+        thumb = self.client.get(reverse("background_thumbnail", args=[first.pk]))
+        self.assertEqual(thumb["Content-Type"], "image/webp")
+        self.assertEqual(Image.open(BytesIO(thumb.content)).size, (360, 240))
+        self.manage("clear")
+        self.profile.refresh_from_db()
+        self.assertFalse(self.profile.background_image)
+        self.assertTrue(default_storage.exists(path))
+        self.manage("select", id=first.pk)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.manage("delete", id=first.pk).status_code, 200)
+        self.profile.refresh_from_db()
+        self.assertFalse(self.profile.background_image)
+        self.assertFalse(default_storage.exists(path))
+        self.assertTrue(self.profile.backgrounds.filter(pk=second).exists())
+
+    def test_sample_permissions_and_in_use_protection(self):
         self.assertEqual(
-            self.profile.background_image.name, "sample_backgrounds/new.jpg"
+            self.manage("upload_sample", image=self.image()).status_code, 403
         )
-        mock_exists.assert_called_once()
-        mock_delete.assert_not_called()
-
-    @patch("judge.views.theme.storage_file_exists")
-    def test_select_sample_rejects_path_traversal(self, mock_exists):
-        response = self.client.post(
-            reverse("theme_settings"),
-            {"action": "select_sample", "sample_filename": "../secret.jpg"},
+        sample = Background.objects.create(
+            image="sample_backgrounds/test.jpg", size=100, name="Test"
         )
-
-        self.assertEqual(response.status_code, 403)
-        mock_exists.assert_not_called()
-
-    @patch("judge.views.theme.storage_delete_file")
-    def test_admin_cannot_delete_sample_background_while_in_use(self, mock_delete):
+        personal = self.manage("upload", image=self.image()).json()["id"]
+        for action in ("rename", "delete"):
+            self.assertEqual(
+                self.manage(action, id=sample.pk, name="New").status_code, 403
+            )
+        self.assertEqual(self.manage("select", id=sample.pk).status_code, 200)
+        self.assertTrue(
+            default_storage.exists(Background.objects.get(pk=personal).image.name)
+        )
         self.user.is_superuser = True
         self.user.save(update_fields=["is_superuser"])
-        self.profile.background_image = "sample_backgrounds/in-use.jpg"
-        self.profile.save(update_fields=["background_image"])
-
-        response = self.client.post(
-            reverse("delete_sample_background"), {"filename": "in-use.jpg"}
+        self.assertEqual(
+            self.manage("upload_sample", image=self.image("GIF")).status_code, 200
+        )
+        self.assertEqual(
+            self.manage("rename", id=sample.pk, name="Summer").status_code, 200
+        )
+        self.assertEqual(self.manage("delete", id=sample.pk).json()["count"], 1)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.background_image.name, sample.image.name)
+        self.assertContains(
+            self.client.get(reverse("theme_settings")), 'data-action="upload_sample"'
         )
 
-        self.assertEqual(response.status_code, 400)
-        self.assertFalse(response.json()["success"])
-        mock_delete.assert_not_called()
+    def test_christmas_is_a_session_override_for_guests_and_members(self):
+        Background.objects.create(
+            image="sample_backgrounds/Giáng_Sinh.jpg", name="Christmas", size=4
+        )
+        self.profile.dynamic_effect = "rain"
+        self.profile.background_image = "background_images/preserved.png"
+        self.profile.save(update_fields=["dynamic_effect", "background_image"])
+        toggle = reverse("christmas_mode")
+        for client in (Client(), self.client):
+            page = client.get(reverse("user_list"))
+            self.assertContains(page, 'id="christmas-tree"')
+            self.assertContains(page, 'window.DYNAMIC_EFFECT = "snow"')
+            self.assertContains(page, 'id="christmas-greeting"')
+            self.assertTrue(client.post(toggle, {"state": "greet"}).json()["show"])
+            self.assertFalse(client.post(toggle, {"state": "greet"}).json()["show"])
+            self.assertEqual(client.get(toggle).status_code, 405)
+            self.assertEqual(client.post(toggle, {"state": "invalid"}).status_code, 400)
+            self.assertFalse(
+                client.post(toggle, {"state": "off"}).json()["christmas_mode"]
+            )
+            page = client.get(reverse("user_list"))
+            self.assertNotContains(page, 'id="christmas-greeting"')
+            self.assertContains(page, "icons/christmas/")
+            self.assertContains(
+                page,
+                (
+                    'window.DYNAMIC_EFFECT = "rain"'
+                    if client == self.client
+                    else 'window.DYNAMIC_EFFECT = "none"'
+                ),
+            )
+            self.assertTrue(
+                client.post(toggle, {"state": "on"}).json()["christmas_mode"]
+            )
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.dynamic_effect, "rain")
+        self.assertEqual(
+            self.profile.background_image.name, "background_images/preserved.png"
+        )
+
+    def test_customization_turns_off_override_but_dark_mode_does_not(self):
+        url = reverse("christmas_mode")
+        self.client.post(url, {"state": "on"})
+        self.client.post(reverse("toggle_darkmode_ajax"), {"mode": "dark"})
+        self.assertTrue(self.client.session["christmas_mode"])
+        self.client.post(
+            reverse("theme_settings"),
+            {"action": "update_effect", "dynamic_effect": "none"},
+        )
+        self.assertFalse(self.client.session["christmas_mode"])
+        self.client.post(url, {"state": "on"})
+        self.manage("clear")
+        self.assertFalse(self.client.session["christmas_mode"])
+        self.assertTrue(self.client.session["darkmode"])
+
+    @patch("judge.utils.theme.CHRISTMAS_BACKGROUND", None)
+    def test_manual_end_of_christmas(self):
+        page = self.client.get(reverse("theme_settings"))
+        self.assertNotContains(page, 'id="christmas-tree"')
+        self.assertNotContains(page, "icons/christmas/")
+        self.assertContains(page, 'window.DYNAMIC_EFFECT = "none"')
+        self.assertEqual(
+            self.client.post(reverse("christmas_mode"), {"state": "on"}).status_code,
+            404,
+        )
+
+    def test_sample_delete_reconfirms_count_and_preserves_effects(self):
+        self.user.is_superuser = True
+        self.user.save(update_fields=["is_superuser"])
+        sample = Background.objects.create(
+            image="sample_backgrounds/Giáng_Sinh.jpg", name="Christmas", size=4
+        )
+        self.assertTrue(
+            self.client.post(reverse("christmas_mode"), {"state": "on"}).json()[
+                "christmas_path"
+            ]
+        )
+        self.assertEqual(self.manage("preview_delete", id=sample.pk).json()["count"], 0)
+        self.manage("select", id=sample.pk)
+        other, _ = Profile.objects.get_or_create(
+            user=User.objects.create_user("second"),
+            defaults={"language": self.language},
+        )
+        Profile.objects.filter(pk=other.pk).update(
+            background_image=sample.image.name, dynamic_effect="rain"
+        )
+        personal = Background.objects.create(
+            owner=other,
+            image="background_images/personal.jpg",
+            name="Personal",
+            size=12,
+        )
+        changed = self.manage("delete", id=sample.pk, confirmed_count=0)
+        self.assertEqual(changed.json()["count"], 2)
+        self.assertTrue(Background.objects.filter(pk=sample.pk).exists())
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertTrue(
+                self.manage("delete", id=sample.pk, confirmed_count=2).json()["success"]
+            )
+        other.refresh_from_db()
+        self.profile.refresh_from_db()
+        self.assertFalse(other.background_image)
+        self.assertFalse(self.profile.background_image)
+        self.assertEqual(other.dynamic_effect, "rain")
+        self.assertTrue(Background.objects.filter(pk=personal.pk).exists())
+        self.assertFalse(
+            self.client.post(reverse("christmas_mode"), {"state": "on"}).json()[
+                "christmas_path"
+            ]
+        )
+        self.assertEqual(self.manage("select", id=sample.pk).status_code, 404)
+
+    def test_private_images_are_owner_only(self):
+        other, _ = Profile.objects.get_or_create(
+            user=User.objects.create_user("other"), defaults={"language": self.language}
+        )
+        bg = Background.objects.create(
+            owner=other, image="private.png", name="secret", size=34
+        )
+        for action in ("select", "delete", "rename"):
+            self.assertEqual(self.manage(action, id=bg.pk, name="x").status_code, 404)
+        self.assertEqual(
+            self.client.get(reverse("background_thumbnail", args=[bg.pk])).status_code,
+            404,
+        )
+        self.assertNotContains(
+            self.client.get(reverse("theme_settings")), "private.png"
+        )
+
+    def test_image_limits_and_shared_storage(self):
+        bad = SimpleUploadedFile("fake.png", b"not an image")
+        self.assertEqual(self.manage("upload", image=bad).status_code, 400)
+        self.assertEqual(
+            self.manage("upload", image=self.image("GIF")).status_code, 400
+        )
+        self.assertEqual(
+            self.manage(
+                "upload",
+                image=SimpleUploadedFile("big.jpg", b"x" * (5 * 1024 * 1024 + 1)),
+            ).status_code,
+            400,
+        )
+        default_storage.save(
+            "user_uploads/theme_user/existing.txt", ContentFile(b"1234")
+        )
+        with self.settings(DMOJ_MAX_FILES_PER_USER=1):
+            self.assertEqual(self.manage("upload", image=self.image()).status_code, 400)
+        with self.settings(DMOJ_USER_MAX_STORAGE=self.image().size + 3):
+            self.assertEqual(self.manage("upload", image=self.image()).status_code, 400)
+        self.assertEqual(self.manage("upload", image=self.image()).status_code, 200)
+        self.user.is_superuser = True
+        self.user.save(update_fields=["is_superuser"])
+        with self.settings(DMOJ_MAX_FILES_PER_USER=2):
+            response = self.client.post(
+                reverse("user_file_upload_config"),
+                {"filename": "test.txt", "file_size": 1},
+            )
+            self.assertEqual(response.status_code, 400)
+        with self.settings(DMOJ_ADMIN_MAX_STORAGE=self.image().size + 4):
+            key = default_storage.save(
+                "user_uploads/theme_user/new.txt", ContentFile(b"x")
+            )
+            response = self.client.post(
+                reverse("user_file_upload_confirm"), {"file_key": key}
+            )
+            self.assertEqual(response.status_code, 400)
+            self.assertFalse(default_storage.exists(key))
+
+    def test_my_files_shares_count_but_keeps_access_restricted(self):
+        self.assertEqual(
+            self.client.get(reverse("custom_file_upload")).status_code, 403
+        )
+        self.manage("upload", image=self.image())
+        self.user.is_superuser = True
+        self.user.save(update_fields=["is_superuser"])
+        default_storage.save("user_uploads/theme_user/notes.txt", ContentFile(b"notes"))
+        get_user_files.dirty(self.user.username)
+        page = self.client.get(reverse("custom_file_upload"))
+        self.assertContains(page, reverse("theme_settings"))
+        before = get_user_storage_usage(self.user.username, self.user)
+        self.assertEqual(before["background_count"], 1)
+        self.assertContains(page, f'<span id="file-count">{before["count"]}</span>')
+        response = self.client.post(
+            reverse("user_file_delete", args=["notes.txt"]),
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(response.json()["storage"]["count"], before["count"] - 1)
+
+    def test_import_skips_files_without_matching_ownership(self):
+        path = default_storage.save(
+            f"background_images/bg_user_{self.profile.pk}0_abc.jpg", self.image("JPEG")
+        )
+        self.profile.background_image = path
+        self.profile.save(update_fields=["background_image"])
+        errors = StringIO()
+        call_command("import_backgrounds", stdout=StringIO(), stderr=errors)
+        self.assertIn("Unverified ownership", errors.getvalue())
+        self.assertFalse(self.profile.backgrounds.exists())
+        self.assertTrue(default_storage.exists(path))
+
+    def test_deleting_unselected_image_preserves_newer_selection_and_override(self):
+        old = self.manage("upload", image=self.image()).json()["id"]
+        recent = self.manage("upload", image=self.image()).json()["id"]
+        self.client.post(reverse("christmas_mode"), {"state": "on"})
+        self.assertEqual(self.manage("delete", id=old).status_code, 200)
+        self.profile.refresh_from_db()
+        self.assertEqual(
+            self.profile.background_image.name,
+            Background.objects.get(pk=recent).image.name,
+        )
+        self.assertTrue(self.client.session["christmas_mode"])
+
+    def test_truncated_jpeg_does_not_replace_current_background(self):
+        original = self.manage("upload", image=self.image()).json()["id"]
+        jpeg = self.image("JPEG").read()
+        truncated = SimpleUploadedFile(
+            "truncated.jpg", jpeg[: len(jpeg) // 2], "image/jpeg"
+        )
+        self.assertEqual(self.manage("upload", image=truncated).status_code, 400)
+        self.profile.refresh_from_db()
+        self.assertEqual(
+            self.profile.background_image.name,
+            Background.objects.get(pk=original).image.name,
+        )
+        self.assertEqual(self.profile.backgrounds.count(), 1)
+
+    def test_missing_original_does_not_prevent_import(self):
+        self.profile.background_image = (
+            f"profile_images/bg_user_{self.profile.pk}_missing.jpg"
+        )
+        self.profile.save(update_fields=["background_image"])
+        default_storage.save("sample_backgrounds/test.png", self.image())
+        errors = StringIO()
+        call_command("import_backgrounds", stdout=StringIO(), stderr=errors)
+        self.assertIn("missing.jpg", errors.getvalue())
+        self.profile.refresh_from_db()
+        self.assertEqual(
+            self.profile.background_image.name,
+            f"profile_images/bg_user_{self.profile.pk}_missing.jpg",
+        )
+        self.assertFalse(self.profile.backgrounds.exists())
+        self.assertTrue(
+            Background.objects.filter(image="sample_backgrounds/test.png").exists()
+        )
+
+    def test_import_is_idempotent_and_preserves_legacy_gif(self):
+        path = default_storage.save(
+            f"profile_images/bg_user_{self.profile.pk}_old.gif", self.image("GIF")
+        )
+        default_storage.save("sample_backgrounds/a.jpg", self.image("JPEG"))
+        self.profile.background_image = path
+        self.profile.save(update_fields=["background_image"])
+        with self.settings(DMOJ_USER_MAX_STORAGE=1):
+            call_command("import_backgrounds", stdout=StringIO())
+            bg = self.profile.backgrounds.get()
+            self.manage("rename", id=bg.pk, name="My old GIF")
+            call_command("import_backgrounds", stdout=StringIO())
+            self.assertEqual(
+                Background.objects.filter(
+                    image__in=[path, "sample_backgrounds/a.jpg"]
+                ).count(),
+                2,
+            )
+            self.assertEqual(self.profile.backgrounds.get().name, "My old GIF")
+            self.assertEqual(self.manage("upload", image=self.image()).status_code, 400)
+            self.profile.refresh_from_db()
+            self.assertEqual(self.profile.background_image.name, path)
+            self.assertEqual(bg.size, default_storage.size(path))
 
 
 class ThemeDirectUploadSampleBackgroundTest(TestCase):
@@ -185,7 +476,7 @@ class ThemeDirectUploadSampleBackgroundTest(TestCase):
         )
 
     @patch("judge.views.direct_upload.default_storage")
-    def test_save_to_model_does_not_delete_previous_shared_sample(self, mock_storage):
+    def test_stale_upload_cannot_replace_selection(self, mock_storage):
         self.profile.background_image = "sample_backgrounds/current.jpg"
         self.profile.save(update_fields=["background_image"])
 
@@ -200,17 +491,15 @@ class ThemeDirectUploadSampleBackgroundTest(TestCase):
             content_type="application/json",
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 409)
         self.profile.refresh_from_db()
         self.assertEqual(
-            self.profile.background_image.name, "background_images/new.jpg"
+            self.profile.background_image.name, "sample_backgrounds/current.jpg"
         )
         mock_storage.delete.assert_not_called()
 
     @patch("judge.views.direct_upload.default_storage")
-    def test_delete_file_clears_shared_sample_without_deleting_storage(
-        self, mock_storage
-    ):
+    def test_stale_delete_cannot_clear_selection(self, mock_storage):
         self.profile.background_image = "sample_backgrounds/current.jpg"
         self.profile.save(update_fields=["background_image"])
 
@@ -220,7 +509,9 @@ class ThemeDirectUploadSampleBackgroundTest(TestCase):
             content_type="application/json",
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 409)
         self.profile.refresh_from_db()
-        self.assertFalse(self.profile.background_image)
+        self.assertEqual(
+            self.profile.background_image.name, "sample_backgrounds/current.jpg"
+        )
         mock_storage.delete.assert_not_called()

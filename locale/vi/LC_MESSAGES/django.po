@@ -22121,3 +22121,162 @@ msgstr "Rời kỳ thi này sẽ kết thúc vĩnh viễn lượt thi chính th�
 #, python-format
 msgid "Joining will automatically leave %(contest)s."
 msgstr "Khi tham gia, bạn sẽ tự động rời kỳ thi %(contest)s."
+
+#: judge/management/commands/import_backgrounds.py:59
+msgid "My background"
+msgstr "Hình nền của tôi"
+
+#: judge/models/background.py:11
+msgid "Image"
+msgstr "Hình ảnh"
+
+#: judge/models/background.py:13
+msgid "File size"
+msgstr "Kích thước tệp"
+
+#: judge/views/custom_file_upload.py:450
+#, python-format
+msgid "File size cannot exceed %(limit)s."
+msgstr "Kích thước tệp không được vượt quá %(limit)s."
+
+#: judge/views/custom_file_upload.py:461 judge/views/theme.py:110
+msgid "File limit reached. Delete a file or background first."
+msgstr "Đã đạt giới hạn số tệp. Hãy xóa bớt tệp hoặc hình nền trước."
+
+#: judge/views/custom_file_upload.py:472 judge/views/theme.py:113
+msgid "Storage limit reached. Delete a file or background first."
+msgstr "Đã hết dung lượng lưu trữ. Hãy xóa bớt tệp hoặc hình nền trước."
+
+#: judge/views/direct_upload.py:66 judge/views/direct_upload.py:164
+#: judge/views/direct_upload.py:270
+msgid "Please reload Theme Settings to manage backgrounds."
+msgstr "Vui lòng tải lại trang Cài đặt giao diện để quản lý hình nền."
+
+#: judge/views/theme.py:90
+#, python-format
+msgid "Choose an image up to %(limit)s MB."
+msgstr "Chọn ảnh có dung lượng tối đa %(limit)s MB."
+
+#: judge/views/theme.py:99
+msgid "Choose a still image for your background."
+msgstr "Vui lòng chọn ảnh tĩnh làm hình nền."
+
+#: judge/views/theme.py:104
+msgid "Invalid or unsupported image."
+msgstr "Ảnh không hợp lệ hoặc không được hỗ trợ."
+
+#: judge/views/theme.py:180
+msgid "Enter a name between 1 and 100 characters."
+msgstr "Nhập tên có từ 1 đến 100 ký tự."
+
+#: templates/user/edit-profile.html:140 templates/user/theme-settings.html:96
+#: templates/user_upload/upload.html:402
+msgid "My Backgrounds"
+msgstr "Hình nền của tôi"
+
+#: templates/user/theme-settings.html:44
+msgid "Upload a sample background"
+msgstr "Tải lên hình nền mẫu"
+
+#: templates/user/theme-settings.html:45
+msgid "Upload a personal background"
+msgstr "Tải lên hình nền cá nhân"
+
+#: templates/user/theme-settings.html:54
+msgid "No background"
+msgstr "Không dùng"
+
+#: templates/user/theme-settings.html:64
+#, python-format
+msgid "Apply %(name)s"
+msgstr "Áp dụng %(name)s"
+
+#: templates/user/theme-settings.html:71
+#, python-format
+msgid "Rename %(name)s"
+msgstr "Đổi tên %(name)s"
+
+#: templates/user/theme-settings.html:75
+msgid "Background name"
+msgstr "Tên hình nền"
+
+#: templates/user/theme-settings.html:76
+#, python-format
+msgid "Delete %(name)s"
+msgstr "Xóa %(name)s"
+
+#: templates/user/theme-settings.html:92
+msgid "Could not update backgrounds. Please try again."
+msgstr "Không thể cập nhật hình nền. Vui lòng thử lại."
+
+#: templates/user/theme-settings.html:93
+msgid "Delete this background? This cannot be undone."
+msgstr "Xóa hình nền này? Bạn không thể hoàn tác thao tác này."
+
+#: templates/user/theme-settings.html:98 templates/user/theme-settings.html:99
+msgid "Shared storage"
+msgstr "Dung lượng dùng chung"
+
+#: templates/user/theme-settings.html:103
+msgid "Still images up to 5 MB each (JPG, PNG or WebP)."
+msgstr "Ảnh tĩnh tối đa 5 MB mỗi ảnh (JPG, PNG hoặc WebP)."
+
+#: templates/user/theme-settings.html:107
+msgid "Samples up to 10 MB each (JPG, PNG, WebP or GIF)."
+msgstr "Hình nền mẫu tối đa 10 MB mỗi ảnh (JPG, PNG, WebP hoặc GIF)."
+
+#: judge/views/theme.py:170
+#, python-format
+msgid "Delete “%(name)s”?"
+msgstr "Xóa “%(name)s”?"
+
+#: judge/views/theme.py:173
+#, python-format
+msgid "This will clear the background for %(count)d user."
+msgid_plural "This will clear the background for %(count)d users."
+msgstr[0] "%(count)d người dùng sẽ không còn hình nền."
+
+#: judge/views/theme.py:178
+msgid "No one has selected this background."
+msgstr "Chưa có ai chọn hình nền này."
+
+#: judge/views/theme.py:180
+msgid "Christmas mode will also lose its background."
+msgstr "Chế độ Giáng sinh cũng sẽ mất hình nền này."
+
+#: judge/views/theme.py:181
+msgid "This cannot be undone."
+msgstr "Bạn không thể hoàn tác thao tác này."
+
+#: templates/base.html:306
+msgid "Dismiss"
+msgstr "Đóng"
+
+#: templates/base.html:307
+msgid "Merry Christmas!"
+msgstr "Giáng sinh vui vẻ!"
+
+#: templates/base.html:308
+msgid "Click the tree to turn Christmas mode on or off."
+msgstr "Nhấn vào cây thông để bật hoặc tắt giao diện Giáng sinh."
+
+#: templates/christmas-tree.html:1
+msgid "Christmas mode"
+msgstr "Chế độ Giáng sinh"
+
+#: templates/christmas-tree.html:3 templates/christmas-tree.html:4
+msgid "Restore my theme"
+msgstr "Khôi phục giao diện của tôi"
+
+#: templates/christmas-tree.html:4
+msgid "Enable Christmas mode"
+msgstr "Bật chế độ Giáng sinh"
+
+#: templates/christmas-tree.html:6
+msgid "Could not switch themes. Please try again."
+msgstr "Không thể chuyển giao diện. Vui lòng thử lại."
+
+#: templates/user/theme-settings.html:41
+msgid "Christmas mode is on. Choosing a background or effect turns it off."
+msgstr ""
+"Chế độ Giáng sinh đang bật. Chọn hình nền hoặc hiệu ứng để tắt chế độ này."

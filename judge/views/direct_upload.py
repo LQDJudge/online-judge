@@ -16,7 +16,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from judge.utils.ratelimit import ratelimit
-from judge.utils.theme import is_sample_background_path
+from judge.utils.theme import is_background_path
 from judge.utils.upload_handler import UploadHandler
 from judge.widgets.direct_upload import get_upload_token_data, UPLOAD_TOKEN_PREFIX
 
@@ -60,6 +60,12 @@ def get_upload_config(request):
     token_data = get_upload_token_data(upload_token)
     if not token_data or token_data["profile_id"] != request.profile.id:
         return JsonResponse({"error": _("Invalid or expired token")}, status=400)
+
+    if token_data.get("field_name") == "background_image":
+        return JsonResponse(
+            {"error": _("Please reload Theme Settings to manage backgrounds.")},
+            status=409,
+        )
 
     try:
         config = UploadHandler.get_upload_config(
@@ -153,6 +159,12 @@ def save_to_model(request):
     if not token_data:
         return JsonResponse({"error": _("Invalid or expired token")}, status=403)
 
+    if token_data.get("field_name") == "background_image":
+        return JsonResponse(
+            {"error": _("Please reload Theme Settings to manage backgrounds.")},
+            status=409,
+        )
+
     if token_data["profile_id"] != request.profile.id:
         return JsonResponse({"error": _("Permission denied")}, status=403)
 
@@ -166,6 +178,17 @@ def save_to_model(request):
         obj = model_class.objects.get(pk=token_data["object_id"])
     except model_class.DoesNotExist:
         return JsonResponse({"error": _("Object not found")}, status=404)
+
+    # Gallery files have a separate ownership and quota lifecycle.
+    folder, _separator, filename = file_key.rpartition("/")
+    if (
+        folder != token_data["upload_to"].rstrip("/")
+        or not filename
+        or "\\" in file_key
+        or filename in (".", "..")
+        or is_background_path(file_key)
+    ):
+        return JsonResponse({"error": _("Invalid file path")}, status=400)
 
     # Verify actual file size on storage (defense against spoofed file_size)
     max_size = token_data.get("max_size")
@@ -206,7 +229,7 @@ def save_to_model(request):
         if (
             old_file_name
             and old_file_name != file_key
-            and not is_sample_background_path(old_file_name)
+            and not is_background_path(old_file_name)
         ):
             try:
                 default_storage.delete(old_file_name)
@@ -253,6 +276,12 @@ def delete_file(request):
     if not token_data:
         return JsonResponse({"error": _("Invalid or expired token")}, status=403)
 
+    if token_data.get("field_name") == "background_image":
+        return JsonResponse(
+            {"error": _("Please reload Theme Settings to manage backgrounds.")},
+            status=409,
+        )
+
     if token_data["profile_id"] != request.profile.id:
         return JsonResponse({"error": _("Permission denied")}, status=403)
 
@@ -271,7 +300,7 @@ def delete_file(request):
         field_name = token_data["field_name"]
         old_file = getattr(obj, field_name, None)
         if old_file and old_file.name:
-            if not is_sample_background_path(old_file.name):
+            if not is_background_path(old_file.name):
                 try:
                     default_storage.delete(old_file.name)
                 except Exception:

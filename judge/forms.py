@@ -138,7 +138,6 @@ class ProfileForm(DirectUploadFormMixin, ModelForm):
             "language",
             "ace_theme",
             "profile_image",
-            "background_image",
         ]
         widgets = {
             "timezone": Select2Widget(attrs={"style": "width:200px"}),
@@ -147,10 +146,6 @@ class ProfileForm(DirectUploadFormMixin, ModelForm):
             "profile_image": DirectUploadImageWidget(
                 upload_to="profile_images",
                 prefix="user",
-            ),
-            "background_image": DirectUploadImageWidget(
-                upload_to="background_images",
-                prefix="bg_user",
             ),
         }
 
@@ -163,7 +158,6 @@ class ProfileForm(DirectUploadFormMixin, ModelForm):
     def __init__(self, *args, **kwargs):
         super(ProfileForm, self).__init__(*args, **kwargs)
         self.fields["profile_image"].required = False
-        self.fields["background_image"].required = False
 
     def clean_profile_image(self):
         profile_image = self.cleaned_data.get("profile_image")
@@ -173,33 +167,6 @@ class ProfileForm(DirectUploadFormMixin, ModelForm):
                     _("File size exceeds the maximum allowed limit of 5MB.")
                 )
         return profile_image
-
-    def clean_background_image(self):
-        background_image = self.cleaned_data.get("background_image")
-        if background_image and isinstance(background_image, UploadedFile):
-            if background_image.size > 5 * 1024 * 1024:
-                raise ValidationError(
-                    _("File size exceeds the maximum allowed limit of 5MB.")
-                )
-        return background_image
-
-
-class ThemeBackgroundForm(DirectUploadFormMixin, ModelForm):
-    """Simple form for theme settings page background upload."""
-
-    class Meta:
-        model = Profile
-        fields = ["background_image"]
-        widgets = {
-            "background_image": DirectUploadImageWidget(
-                upload_to="background_images",
-                prefix="bg_user",
-            ),
-        }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["background_image"].required = False
 
 
 def file_size_validator(file):

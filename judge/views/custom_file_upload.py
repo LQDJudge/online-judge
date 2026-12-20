@@ -8,15 +8,16 @@ from django.shortcuts import render, redirect
 from django.core.files.storage import default_storage
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
+from django.db import transaction
+from django.db.models import Count, Sum
 from django.http import Http404, JsonResponse, HttpResponseForbidden
 from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.template.defaultfilters import filesizeformat
 from django.views.decorators.http import require_POST
 
-from judge.models import Problem
 from judge.caching import cache_wrapper
-
+from judge.models import Background, Problem, Profile
 from judge.utils.upload_handler import UploadHandler
 from judge.utils.storage_helpers import (
     serve_file_with_nginx,
@@ -121,10 +122,16 @@ def get_user_files(username):
 def get_user_storage_usage(username, user):
     """Calculate total storage used by user"""
     files = get_user_files(username)
-    total_size = sum(f["size"] for f in files)
+    backgrounds = Background.objects.filter(owner__user=user).aggregate(
+        count=Count("pk"), size=Sum("size", default=0)
+    )
+    total_size = sum(f["size"] for f in files) + backgrounds["size"]
     _, max_storage = get_user_limits(user)
     return {
         "used": total_size,
+        "count": len(files) + backgrounds["count"],
+        "background_size": backgrounds["size"],
+        "background_count": backgrounds["count"],
         "max": max_storage,
         "percentage": int((total_size / max_storage) * 100) if max_storage > 0 else 0,
     }
@@ -249,6 +256,7 @@ def user_file_delete(request, filename):
                         "success": True,
                         "message": _("File deleted successfully!"),
                         "storage": {
+                            "count": updated_storage["count"],
                             "used": updated_storage["used"],
                             "max": updated_storage["max"],
                             "percentage": updated_storage["percentage"],
@@ -438,33 +446,25 @@ def user_file_upload_config(request):
     # Check file size limit
     if file_size > max_file_size:
         return JsonResponse(
-            {"error": _("File size cannot exceed %s" % filesizeformat(max_file_size))},
+            {
+                "error": _("File size cannot exceed %(limit)s.")
+                % {"limit": filesizeformat(max_file_size)}
+            },
             status=400,
         )
 
     # Check file count limit
-    files = get_user_files(username)
-    if len(files) >= settings.DMOJ_MAX_FILES_PER_USER:
+    usage = get_user_storage_usage(username, request.user)
+    if usage["count"] >= settings.DMOJ_MAX_FILES_PER_USER:
         return JsonResponse(
-            {
-                "error": _(
-                    "Maximum number of files reached (%d files). Please delete some files."
-                    % settings.DMOJ_MAX_FILES_PER_USER
-                )
-            },
+            {"error": _("File limit reached. Delete a file or background first.")},
             status=400,
         )
 
     # Check storage quota
-    total_used = sum(f["size"] for f in files)
-    if total_used + file_size > max_user_storage:
+    if usage["used"] + file_size > max_user_storage:
         return JsonResponse(
-            {
-                "error": _(
-                    "Storage quota exceeded (%s limit). Please delete some files."
-                    % filesizeformat(max_user_storage)
-                )
-            },
+            {"error": _("Storage limit reached. Delete a file or background first.")},
             status=400,
         )
 
@@ -488,6 +488,7 @@ def user_file_upload_config(request):
 
 @login_required
 @require_POST
+@transaction.atomic
 def user_file_upload_confirm(request):
     """
     Confirm a direct upload completed. Invalidates cache and returns updated storage info.
@@ -512,13 +513,19 @@ def user_file_upload_confirm(request):
     user_prefix = get_user_storage_path(username)
 
     # Path traversal check: file_key must be within user's storage path
-    if not validate_path_prefix(file_key, user_prefix):
+    if (
+        not validate_path_prefix(file_key, user_prefix)
+        or file_key.rpartition("/")[0] != user_prefix
+        or "\\" in file_key
+    ):
         return JsonResponse({"error": _("Invalid file path")}, status=400)
 
     # Verify actual file size on storage (defense against spoofed file_size)
     max_file_size, max_user_storage = get_user_limits(request.user)
     try:
         actual_size = storage_get_file_size(default_storage, file_key)
+        if not actual_size:
+            return JsonResponse({"error": _("File not found on storage")}, status=400)
     except Exception:
         return JsonResponse({"error": _("File not found on storage")}, status=400)
 
@@ -533,11 +540,16 @@ def user_file_upload_confirm(request):
             status=400,
         )
 
-    # Check total storage quota with actual size
+    # Serialize the final quota check with uploads from My Backgrounds.
+    Profile.objects.select_for_update().values_list("pk", flat=True).get(
+        pk=request.profile.pk
+    )
     get_user_files.dirty(username)
-    files = get_user_files(username)
-    total_used = sum(f["size"] for f in files)
-    if total_used > max_user_storage:
+    updated_storage = get_user_storage_usage(username, request.user)
+    if (
+        updated_storage["used"] > max_user_storage
+        or updated_storage["count"] > settings.DMOJ_MAX_FILES_PER_USER
+    ):
         try:
             storage_delete_file(default_storage, file_key)
         except Exception:
@@ -548,8 +560,6 @@ def user_file_upload_confirm(request):
             status=400,
         )
 
-    # Get updated storage info
-    updated_storage = get_user_storage_usage(username, request.user)
     file_url = default_storage.url(file_key)
     file_name = os.path.basename(file_key)
 
