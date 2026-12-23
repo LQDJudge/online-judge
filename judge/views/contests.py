@@ -1112,16 +1112,18 @@ def is_contest_clonable(request, contest):
     ):
         return False
 
-    if request.user.has_perm("judge.clone_contest"):
-        return True
-    if contest.access_code and not contest.can_manage_activity_by(request.user):
-        return False
-    if (
-        contest.end_time is not None
-        and contest.end_time + timedelta(days=1) < contest._now
-    ):
-        return True
-    return False
+    # A clone gives its organizer access to the original problem statements.
+    if contest.end_time is None or contest._now <= contest.end_time + timedelta(days=1):
+        return (
+            request.user.is_superuser
+            or contest.authors.filter(pk=request.profile.pk).exists()
+        )
+
+    return (
+        not contest.access_code
+        or request.user.has_perm("judge.clone_contest")
+        or contest.can_manage_activity_by(request.user)
+    )
 
 
 class ContestClone(ContestMixin, TitleMixin, SingleObjectFormView):
