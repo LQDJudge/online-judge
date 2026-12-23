@@ -1,7 +1,10 @@
-from django.test import TestCase
-from django.contrib.auth.models import User
-from django.utils import timezone
 from copy import deepcopy
+from types import SimpleNamespace
+
+from django.contrib.auth.models import Group, Permission, User
+from django.http import Http404
+from django.test import RequestFactory, TestCase
+from django.utils import timezone
 
 from judge.models import (
     Organization,
@@ -11,6 +14,7 @@ from judge.models import (
     Course,
 )
 from judge.models.course import CourseContest
+from judge.views.contests import ContestClone, is_contest_clonable
 
 
 class ContestCloneTestCase(TestCase):
@@ -74,6 +78,89 @@ class ContestCloneTestCase(TestCase):
             name=f"Test Contest {key}",
             start_time=now,
             end_time=now + timezone.timedelta(hours=2),
+        )
+
+    def test_group_permission_cannot_skip_wait(self):
+        self.org1.admins.add(self.profile)
+        group = Group.objects.create(name="Contest cloners")
+        group.permissions.add(
+            Permission.objects.get(
+                content_type__app_label="judge", codename="clone_contest"
+            )
+        )
+        self.user.groups.add(group)
+        self.assertTrue(self.user.has_perm("judge.clone_contest"))
+        request = SimpleNamespace(user=self.user, profile=self.profile)
+        contest = self._create_contest("clonewait")
+        for hours_after_end in (-3, -1, 23, 24):
+            with self.subTest(hours_after_end=hours_after_end):
+                contest._now = contest.end_time + timezone.timedelta(
+                    hours=hours_after_end
+                )
+                self.assertFalse(is_contest_clonable(request, contest))
+        contest._now = contest.end_time + timezone.timedelta(days=1, seconds=1)
+        self.assertTrue(is_contest_clonable(request, contest))
+
+    def test_access_code_rules_still_apply_after_wait(self):
+        self.org1.admins.add(self.profile)
+        request = SimpleNamespace(user=self.user, profile=self.profile)
+        contest = self._create_contest("protectedclone")
+        contest.access_code = "private"
+        contest._now = contest.end_time + timezone.timedelta(days=2)
+        self.assertFalse(is_contest_clonable(request, contest))
+        self.user.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="judge", codename="clone_contest"
+            )
+        )
+        request.user = User.objects.get(pk=self.user.pk)
+        self.assertTrue(is_contest_clonable(request, contest))
+
+    def test_early_clone_requires_current_authorship_or_superuser(self):
+        self.org1.admins.add(self.profile)
+        request = SimpleNamespace(user=self.user, profile=self.profile)
+        contest = self._create_contest("cloneauthor")
+        contest.authors.add(self.profile)
+        self.assertTrue(is_contest_clonable(request, contest))
+        contest.authors.remove(self.profile)
+        contest.curators.add(self.profile)
+        self.assertFalse(is_contest_clonable(request, contest))
+        self.user.is_superuser = True
+        self.assertTrue(is_contest_clonable(request, contest))
+
+    def test_author_still_needs_a_destination(self):
+        contest = self._create_contest("nodestination")
+        contest.authors.add(self.profile)
+        request = SimpleNamespace(user=self.user, profile=self.profile)
+        self.assertFalse(is_contest_clonable(request, contest))
+
+    def test_clone_post_checks_authorization_before_creating_copy(self):
+        self.org1.admins.add(self.profile)
+        contest = self._create_contest("clonesource")
+        contest.is_visible = True
+        contest.save()
+        request = RequestFactory().post(
+            "/",
+            {
+                "key": "clonecopy",
+                "target_type": "organization",
+                "organization": self.org1.pk,
+            },
+        )
+        request.user = self.user
+        request.profile = self.profile
+        view = ContestClone()
+        view.setup(request, contest=contest.key)
+        with self.assertRaises(Http404):
+            view.post(request)
+        self.assertFalse(Contest.objects.filter(key="clonecopy").exists())
+
+        contest.authors.add(self.profile)
+        view = ContestClone()
+        view.setup(request, contest=contest.key)
+        self.assertEqual(view.post(request).status_code, 302)
+        self.assertTrue(
+            Contest.objects.filter(key="clonecopy", is_visible=False).exists()
         )
 
     def test_clone_contest_to_organization_sets_is_organization_private(self):
