@@ -5,7 +5,7 @@ from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from judge.bridge.judge_handler import JudgeHandler
+from judge.bridge.judge_handler import JudgeHandler, _summarize_internal_error
 from judge.models import Language, Notification, Problem, Profile, Submission
 from judge.models.notification import NotificationCategory
 from judge.utils.problem_data import notify_problem_authors
@@ -99,6 +99,57 @@ class ProblemErrorNotificationTest(TestCase):
         )
         self.assertEqual(notification.extra_data["problem_code"], problem.code)
         self.assertEqual(notification.extra_data["submission_id"], submission.id)
+
+    def test_checker_error_notification_shows_first_diagnostic_instead_of_marker(self):
+        problem = self._make_problem()
+        problem.authors.add(self.author)
+        submission = self._make_submission(problem)
+        diagnostic = "checker.cpp:63:9: error: ‘assert’ was not declared in this scope"
+        message = (
+            "Traceback\n"
+            "dmoj.error.CompileError: checker.cpp: In function ‘int check()’:\r\n"
+            "checker.cpp:12:1: warning: unused variable\r\n"
+            f"{diagnostic}\r\n"
+            "   63 | assert(ok);\r\n"
+            "      | ^~~~~~\r\n"
+            "checker.cpp:127:1: error: expected declaration\r\n"
+            "  127 |\r\n"
+            "      |    \r\n"
+        )
+        with patch("judge.bridge.judge_handler.notify_problem_authors"):
+            JudgeHandler._notify_on_internal_error(
+                SimpleNamespace(name="judge2"), submission.id, message
+            )
+
+        notification = Notification.objects.get(owner=self.author)
+        self.assertEqual(notification.extra_data["error_summary"], diagnostic)
+        self.assertIn(diagnostic, notification.html_link)
+
+    def test_compiler_summary_handles_carets_and_fatal_errors(self):
+        diagnostic = (
+            "checker.cpp:12:34: error: a function-definition is not allowed here"
+        )
+        message = (
+            "dmoj.error.CompileError: checker.cpp: In function ‘checkSol()’:\n"
+            f"{diagnostic}\n   12 | int main() {{\n      |            ^"
+        )
+        self.assertEqual(_summarize_internal_error(message), diagnostic)
+        fatal = "gen.cpp:1:10: fatal error: " + "x" * 250
+        self.assertEqual(
+            _summarize_internal_error(
+                f"dmoj.error.CompileError: {fatal}\ncompilation terminated."
+            ),
+            fatal[:240],
+        )
+
+    def test_summary_preserves_non_compiler_and_empty_fallbacks(self):
+        self.assertEqual(
+            _summarize_internal_error(
+                "context: error: earlier\nTimeoutError: worker timed out\n"
+            ),
+            "TimeoutError: worker timed out",
+        )
+        self.assertEqual(_summarize_internal_error(None), "No error details supplied.")
 
     def test_internal_error_without_problem_owner_keeps_admin_fallback(self):
         problem = self._make_problem("perrnone")

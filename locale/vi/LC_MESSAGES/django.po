@@ -22280,3 +22280,59 @@ msgstr "Không thể chuyển giao diện. Vui lòng thử lại."
 msgid "Christmas mode is on. Choosing a background or effect turns it off."
 msgstr ""
 "Chế độ Giáng sinh đang bật. Chọn hình nền hoặc hiệu ứng để tắt chế độ này."
+
+#: judge/views/problem_data.py:546
+#, python-format
+msgid "File %(name)s is missing. Upload it again."
+msgstr "Thiếu tệp %(name)s. Vui lòng tải lại tệp này lên."
+
+#: judge/views/problem_data.py:550
+#, python-format
+msgid "Use a different filename for %(name)s."
+msgstr "Vui lòng đổi tên tệp %(name)s để tránh trùng tên."
+
+#: judge/views/problem_data.py:561
+msgid "Test data rows have changed. Reload the page before saving."
+msgstr ""
+"Các dòng dữ liệu chấm đã thay đổi. Vui lòng tải lại trang trước khi lưu."
+
+#: judge/views/problem_data.py:586
+msgid "Communication problems require a manager and a process count."
+msgstr "Bài dạng giao tiếp cần có chương trình quản lý và số tiến trình."
+
+#: judge/views/problem_data.py:595
+msgid "Communication problems with a signature require a C/C++ grader."
+msgstr "Bài dạng giao tiếp có định nghĩa hàm cần có trình chấm C/C++."
+
+#: judge/views/problem_data.py:598
+msgid "Add at least one signature grader."
+msgstr "Vui lòng thêm ít nhất một trình chấm cho bài dạng viết hàm."
+
+#: judge/views/problem_data.py:613
+msgid "Upload the C++ checker file for the selected checker."
+msgstr "Vui lòng tải lên tệp C++ cho trình kiểm tra đã chọn."
+
+#: judge/views/problem_data.py:617
+msgid "Upload the interactor file for the selected checker."
+msgstr ""
+"Vui lòng tải lên tệp chương trình tương tác cho trình kiểm tra đã chọn."
+
+#: judge/views/problem_data.py:621
+msgid "Upload a generator or remove the generator arguments."
+msgstr "Vui lòng tải lên trình sinh test hoặc xóa các tham số sinh test."
+
+#: judge/views/problem_data.py:636
+msgid "Signature grader"
+msgstr "Trình chấm bài dạng viết hàm"
+
+#: judge/views/problem_data.py:755 judge/views/problem_data.py:1002
+msgid "The ZIP upload expired or is invalid. Upload it again."
+msgstr "Tệp ZIP đã hết hạn hoặc không hợp lệ. Vui lòng tải lại tệp lên."
+
+#: templates/problem/data.html:636
+msgid "Could not save test data. Please try again."
+msgstr "Không thể lưu dữ liệu chấm. Vui lòng thử lại."
+
+#: templates/problem/data.html:1620
+msgid "ZIP uploaded. Click Apply to save it."
+msgstr "Đã tải tệp ZIP lên. Nhấn “Lưu!” để áp dụng thay đổi."

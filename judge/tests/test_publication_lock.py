@@ -7,13 +7,13 @@ from zipfile import ZipFile
 from types import SimpleNamespace
 from unittest.mock import PropertyMock, patch
 
+import yaml
 from bs4 import BeautifulSoup
 
 from django.contrib.auth.models import Permission, User
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.cache import cache
-from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import Http404, JsonResponse
 from django.test import RequestFactory, TestCase, override_settings
@@ -37,6 +37,7 @@ from judge.models import (
     LanguageTemplate,
     Problem,
     ProblemData,
+    ProblemTestCase,
     ProblemGroup,
     ProblemReviewRun,
     ProblemTranslation,
@@ -63,6 +64,7 @@ from judge.views.contest_review import (
 )
 from judge.views.contests import can_view_contest_clarifications
 from judge.views.api.api_v1 import api_v1_contest_detail
+from judge.utils.problem_data import ProblemDataStorage
 from judge.views.problem_data import ProblemManagerMixin
 from judge.views.internal import publish_problem
 from judge.views.problem import (
@@ -842,7 +844,6 @@ class PublicationLockTest(TestCase):
             "problem_edit_language_templates",
             "problem_edit_translations",
             "problem_data",
-            "problem_zip_upload",
         )
         run = ProblemReviewRun.objects.create(
             problem=self.problem,
@@ -865,6 +866,41 @@ class PublicationLockTest(TestCase):
                 run.refresh_from_db()
                 self.assertEqual(run.status, "R")
 
+    def test_staging_zip_does_not_authorize_withdrawing_publication(self):
+        row = self.submit()
+        self.client.force_login(self.author)
+        package = BytesIO()
+        with ZipFile(package, "w") as archive:
+            archive.writestr("sample.in", "1")
+            archive.writestr("sample.out", "2")
+        with TemporaryDirectory() as directory, override_settings(
+            CHUNK_UPLOAD_DIR=directory
+        ):
+            upload = self.client.post(
+                reverse("problem_zip_upload", args=[self.problem.code]),
+                {
+                    "qqfile": SimpleUploadedFile("cases.zip", package.getvalue()),
+                    "qquuid": "pending",
+                    "qqfilename": "cases.zip",
+                },
+            )
+            self.assertTrue(upload.json()["success"])
+            form = {**self._test_data_form(), "pending_zip": upload.json()["token"]}
+            self.client.force_login(self.admin)
+            url = reverse("problem_data", args=[self.problem.code])
+            self.assertEqual(self.client.post(url, form).status_code, 400)
+            self.client.force_login(self.author)
+            response = self.client.post(
+                url,
+                form,
+                headers={"X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(response.status_code, 409)
+            self.assertTrue(response.json()["requires_publication_confirmation"])
+            row.refresh_from_db()
+            self.assertEqual(row.status, PublicRequest.PENDING)
+            self.assertFalse(self.problem.cases.exists())
+
     def test_chunked_zip_keeps_review_running_until_package_is_saved(self):
         data = ProblemData.objects.create(problem=self.problem)
         initial_revision = data.test_revision
@@ -876,12 +912,7 @@ class PublicationLockTest(TestCase):
         )
         self.client.force_login(self.author)
         url = reverse("problem_zip_upload", args=[self.problem.code])
-        probe = self.client.post(
-            url,
-            headers={"X-Review-Save-Probe": "1", "X-Requested-With": "XMLHttpRequest"},
-        )
-        self.assertEqual(probe.status_code, 409)
-        token = probe.json()["publication_confirmation_token"]
+        apply_url = reverse("problem_data", args=[self.problem.code])
         package = BytesIO()
         with ZipFile(package, "w") as archive:
             archive.writestr("sample.in", "1 2")
@@ -890,13 +921,12 @@ class PublicationLockTest(TestCase):
         midpoint = len(payload) // 2
 
         with TemporaryDirectory() as directory, override_settings(
-            CHUNK_UPLOAD_DIR=directory + "/chunks"
-        ), patch(
-            "judge.views.problem_data.gettempdir", return_value=directory
+            CHUNK_UPLOAD_DIR=directory + "/chunks",
+            DMOJ_PROBLEM_DATA_ROOT=directory + "/data",
         ), patch.object(
             ProblemData._meta.get_field("zipfile"),
             "storage",
-            FileSystemStorage(location=directory + "/data"),
+            ProblemDataStorage(),
         ):
             for index, part in enumerate((payload[:midpoint], payload[midpoint:])):
                 response = self.client.post(
@@ -908,22 +938,176 @@ class PublicationLockTest(TestCase):
                         "qqpartindex": index,
                         "qqtotalparts": 2,
                         "qqtotalfilesize": len(payload),
-                        "confirm_withdraw_publication": "1",
-                        "publication_confirmation_token": token,
                     },
                 )
                 self.assertEqual(response.status_code, 200)
                 self.assertTrue(response.json()["success"])
                 run.refresh_from_db()
                 data.refresh_from_db()
-                if index == 0:
-                    self.assertEqual(run.status, ProblemReviewRun.RUNNING)
-                    self.assertFalse(data.zipfile)
-                    self.assertEqual(data.test_revision, initial_revision)
-                else:
-                    self.assertEqual(run.status, ProblemReviewRun.CANCELLED)
-                    self.assertTrue(data.zipfile)
-                    self.assertGreater(data.test_revision, initial_revision)
+                self.assertEqual(run.status, ProblemReviewRun.RUNNING)
+                self.assertFalse(data.zipfile)
+                self.assertEqual(data.test_revision, initial_revision)
+
+            self.assertEqual(response.json()["files"], ["sample.in", "sample.out"])
+            pending = response.json()["token"]
+            headers = {"X-Requested-With": "XMLHttpRequest"}
+            probe = self.client.post(
+                apply_url, headers={**headers, "X-Review-Save-Probe": "1"}
+            )
+            self.assertEqual(probe.status_code, 409)
+            form = {
+                **self._test_data_form(),
+                "pending_zip": pending,
+                "confirm_withdraw_publication": "1",
+                "publication_confirmation_token": probe.json()[
+                    "publication_confirmation_token"
+                ],
+            }
+            invalid = self.client.post(
+                apply_url, {**form, "cases-0-input_file": "wrong.in"}, headers=headers
+            )
+            self.assertEqual(invalid.status_code, 400)
+            self.assertIn("wrong.in", str(invalid.json()))
+            run.refresh_from_db()
+            data.refresh_from_db()
+            self.assertEqual(run.status, ProblemReviewRun.RUNNING)
+            self.assertFalse(data.zipfile)
+            self.assertEqual(data.test_revision, initial_revision)
+
+            with self.captureOnCommitCallbacks(execute=True):
+                saved = self.client.post(apply_url, form, headers=headers)
+            self.assertEqual(saved.status_code, 200, saved.content)
+            self.assertTrue(saved.json()["success"])
+            run.refresh_from_db()
+            data.refresh_from_db()
+            self.assertEqual(run.status, ProblemReviewRun.CANCELLED)
+            self.assertGreater(data.test_revision, initial_revision)
+            self.assertEqual(data.zipfile.read(), payload)
+            with data.zipfile.storage.open(self.problem.code + "/init.yml") as stream:
+                init = yaml.safe_load(stream)
+            self.assertEqual(init["archive"], "cases.zip")
+            self.assertEqual(init["test_cases"][0]["in"], "sample.in")
+            self.assertEqual(
+                self.client.post(apply_url, form, headers=headers).status_code, 400
+            )
+
+    def _test_data_form(self):
+        return {
+            "problem-data-output_zip_size_mb": 10,
+            "problem-data-checker": "standard",
+            "signature-graders-TOTAL_FORMS": 0,
+            "signature-graders-INITIAL_FORMS": 0,
+            "cases-TOTAL_FORMS": 1,
+            "cases-INITIAL_FORMS": 0,
+            "cases-0-order": 0,
+            "cases-0-type": "C",
+            "cases-0-batch_scoring": "sum",
+            "cases-0-points": 1,
+            "cases-0-input_file": "sample.in",
+            "cases-0-output_file": "sample.out",
+        }
+
+    def test_invalid_test_data_preserves_working_package(self):
+        self.client.force_login(self.author)
+        url = reverse("problem_data", args=[self.problem.code])
+        package = BytesIO()
+        with ZipFile(package, "w") as archive:
+            archive.writestr("sample.in", "1")
+            archive.writestr("sample.out", "2")
+        payload = package.getvalue()
+        with TemporaryDirectory() as directory, override_settings(
+            DMOJ_PROBLEM_DATA_ROOT=directory
+        ), patch.object(
+            ProblemData._meta.get_field("zipfile"),
+            "storage",
+            ProblemDataStorage(),
+        ) as storage:
+            data = ProblemData.objects.create(
+                problem=self.problem, zipfile=SimpleUploadedFile("old.zip", payload)
+            )
+            init = storage.save(self.problem.code + "/init.yml", BytesIO(b"original"))
+            case = ProblemTestCase.objects.create(
+                dataset=self.problem,
+                order=0,
+                points=5,
+                is_pretest=False,
+                input_file="sample.in",
+                output_file="sample.out",
+            )
+            form = {
+                **self._test_data_form(),
+                "cases-INITIAL_FORMS": 1,
+                "cases-0-id": case.pk,
+            }
+            headers = {"X-Requested-With": "XMLHttpRequest"}
+            for changes in [
+                {"problem-data-zipfile": SimpleUploadedFile("bad.zip", b"bad")},
+                {"problem-data-zipfile-clear": "on"},
+                {
+                    "problem-data-zipfile": SimpleUploadedFile("new.zip", payload),
+                    "cases-0-points": "",
+                },
+                {"problem-data-checker": "testlib"},
+                {"problem-data-use_ioi_signature": "on"},
+                {"cases-0-DELETE": "on"},
+                {"cases-0-output_file": "missing.out"},
+                {
+                    "cases-TOTAL_FORMS": 2,
+                    "cases-1-type": "E",
+                    "cases-1-batch_scoring": "sum",
+                    "cases-1-order": 1,
+                },
+                {"pending_zip": "forged"},
+            ]:
+                with self.subTest(fields=list(changes)):
+                    response = self.client.post(
+                        url, {**form, **changes}, headers=headers
+                    )
+                    self.assertEqual(response.status_code, 400, response.content)
+                    data.refresh_from_db()
+                    case.refresh_from_db()
+                    self.assertEqual(case.points, 5)
+                    self.assertEqual(data.zipfile.read(), payload)
+                    self.assertFalse(storage.exists(self.problem.code + "/new.zip"))
+                    with storage.open(init) as stream:
+                        self.assertEqual(stream.read(), b"original")
+            response = self.client.post(
+                url,
+                {
+                    **form,
+                    "problem-data-zipfile": SimpleUploadedFile("new.zip", payload),
+                    "cases-TOTAL_FORMS": 3,
+                    "cases-0-order": 1,
+                    "cases-1-order": 0,
+                    "cases-1-type": "S",
+                    "cases-1-points": 10,
+                    "cases-1-batch_scoring": "min",
+                    "cases-1-is_pretest": "on",
+                    "cases-2-order": 2,
+                    "cases-2-type": "E",
+                    "cases-2-batch_scoring": "sum",
+                },
+                headers=headers,
+            )
+            self.assertEqual(response.status_code, 200, response.content)
+            data.refresh_from_db()
+            self.assertEqual(data.zipfile.name, self.problem.code + "/new.zip")
+            self.assertEqual(data.zipfile.read(), payload)
+            with storage.open(init) as stream:
+                config = yaml.safe_load(stream)
+            self.assertEqual(config["archive"], "new.zip")
+            batch = config["test_cases"][0]
+            self.assertEqual(batch["score_type"], "min")
+            self.assertEqual(batch["batched"][0]["in"], "sample.in")
+            self.assertEqual(config["pretest_test_cases"], [batch])
+            self.assertEqual(
+                list(
+                    self.problem.cases.order_by("order").values_list(
+                        "type", "is_pretest"
+                    )
+                ),
+                [("S", True), ("C", True), ("E", True)],
+            )
 
     def test_editorial_probe_requires_consent_without_saving_or_cancelling(self):
         self.client.force_login(self.author)
@@ -1053,7 +1237,7 @@ class PublicationLockTest(TestCase):
 
     def test_json_accept_header_keeps_machine_readable_confirmation(self):
         row = self.submit()
-        request = self._request(path="/problem/locktest/test_data/upload")
+        request = self._request(path="/problem/locktest/attachments/upload")
         request.META["HTTP_ACCEPT"] = "application/json"
         response = ContentMutationMiddleware(
             lambda request: self.fail("Upload must wait for confirmation")
@@ -1079,7 +1263,7 @@ class PublicationLockTest(TestCase):
     def test_browser_upload_requires_files_to_be_selected_again(self):
         self.submit()
         request = self._request(
-            path="/problem/locktest/test_data/upload",
+            path="/problem/locktest/attachments/upload",
             data={"file": StringIO("uncommitted file")},
         )
         response = ContentMutationMiddleware(
@@ -1094,7 +1278,7 @@ class PublicationLockTest(TestCase):
     def test_file_mutation_requires_confirmation_before_execution(self):
         self.submit()
         request = RequestFactory().post(
-            "/problem/locktest/test_data/upload",
+            "/problem/locktest/attachments/upload",
             {},
             HTTP_X_REQUESTED_WITH="XMLHttpRequest",
         )
@@ -1114,7 +1298,7 @@ class PublicationLockTest(TestCase):
             user=outsider, defaults={"language": self.profile.language}
         )
         request = self._request(
-            path="/problem/locktest/test_data/upload", user=outsider
+            path="/problem/locktest/attachments/upload", user=outsider
         )
         request.profile = profile
         response = ContentMutationMiddleware(
@@ -1138,8 +1322,8 @@ class PublicationLockTest(TestCase):
         for path, ajax in (
             ("/problem/locktest/edit", True),
             ("/problem/locktest/edit", False),
-            ("/problem/locktest/test_data/upload", True),
-            ("/problem/locktest/test_data/upload", False),
+            ("/problem/locktest/attachments/upload", True),
+            ("/problem/locktest/attachments/upload", False),
         ):
             request = self._request(
                 path=path,
