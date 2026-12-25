@@ -22452,8 +22452,8 @@ msgid "Sort by participant"
 msgstr "Sắp xếp theo tên thí sinh"
 
 #: templates/contest/ai-detection.html
-msgid "Select a score to open the submission."
-msgstr "Chọn điểm để xem bài nộp."
+msgid "Select a score to preview the code."
+msgstr "Chọn điểm để xem mã nguồn."
 
 #: templates/contest/ai-detection.html
 msgid "No participants have AI-like results."
@@ -22466,3 +22466,11 @@ msgstr "Cách đọc điểm và quản lý báo cáo"
 #: templates/contest/ai-detection.html
 msgid "Each contest can run once every 30 minutes. Deleting results does not reset this limit."
 msgstr "Mỗi kỳ thi chỉ được kiểm tra một lần trong 30 phút. Xóa kết quả không làm thay đổi thời gian chờ."
+
+#: templates/contest/ai-source-dialog.html
+msgid "Open full submission"
+msgstr "Xem bài nộp đầy đủ"
+
+#: templates/contest/ai-source-dialog.html
+msgid "Could not load the source code."
+msgstr "Không tải được mã nguồn."

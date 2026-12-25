@@ -133,6 +133,17 @@ class SubmissionDetailBase(LoginRequiredMixin, TitleMixin, SubmissionMixin, Deta
 
         raise PermissionDenied()
 
+    @staticmethod
+    def highlight_submission(submission):
+        if not hasattr(submission, "source"):
+            raise Http404()
+        return highlight_code(
+            submission.source.source,
+            submission.language.pygments,
+            linenos=False,
+            title=submission.language,
+        )
+
     def get_title(self):
         submission = self.object
         return _("Submission of %(problem)s by %(user)s") % {
@@ -291,12 +302,7 @@ class SubmissionStatus(SubmissionDetailBase):
                 context["test_data_timeout_component"] = "checker"
         context["result_json_url"] = ""
         if self.highlight_source:
-            context["highlighted_source"] = highlight_code(
-                submission.source.source,
-                submission.language.pygments,
-                linenos=False,
-                title=submission.language,
-            )
+            context["highlighted_source"] = self.highlight_submission(submission)
 
         if self.can_see_testcases():
             context["can_see_testcases"] = True
@@ -333,6 +339,17 @@ class SubmissionTestCaseQuery(SubmissionStatus):
             request.GET["id"]
         )
         return super(SubmissionTestCaseQuery, self).get(request, *args, **kwargs)
+
+
+class SubmissionSourcePreview(SubmissionDetailBase):
+    # Use the same access check as the full page without fetching test cases.
+    queryset = SubmissionDetailBase.queryset.prefetch_related(None)
+
+    def get(self, request, *args, **kwargs):
+        return JsonResponse(
+            {"highlighted_source": self.highlight_submission(self.get_object())},
+            headers={"Cache-Control": "private, no-store"},
+        )
 
 
 class SubmissionSourceRaw(SubmissionDetailBase):
