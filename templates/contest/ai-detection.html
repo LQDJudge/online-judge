@@ -25,7 +25,7 @@
   {% if report and report.completed_at %}
     <p>{{ _('Last completed') }} {{ report.completed_at }} · {{ _('Model') }} <code>{{ report.model_digest[:12] }}</code></p>
     {% if rows %}
-      <p>{{ _('The percentage shows the share of historical reference programs in the same language that scored lower. It is not the probability of AI use. Equal scores are excluded.') }}</p>
+      <p>{{ _('The AI score assumes equal numbers of generated and historical solutions. It does not estimate cheating in this contest. The AI-like label uses a stricter threshold.') }}</p>
       <div style="overflow-x:auto">
         <table class="table">
           <thead>
@@ -43,10 +43,12 @@
                 <th scope="row">{{ username }}</th>
                 {% for cell in cells %}
                   <td>
-                    {% for language, submission_id, decision, percentile in cell %}
+                    {% for language, submission_id, decision, probability in cell %}
                       <div><a href="{{ url('submission_status', submission_id) }}">{{ language }} · {{ decision.label }}</a>
-                        {% if percentile is not none %}
-                          <span>{{ _('Higher than') }} {{ '%.2f'|format(percentile) }}%</span>
+                        {% if probability is not none %}
+                          <span>{{ _('Benchmark AI score') }}
+                            {% if probability < 0.01 %}&lt;1%{% elif probability > 0.99 %}&gt;99%{% else %}{{ '%.1f'|format(100 * probability) }}%{% endif %}
+                          </span>
                         {% endif %}</div>
                     {% else %}
                       —

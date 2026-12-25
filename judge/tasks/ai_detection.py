@@ -60,11 +60,13 @@ def _screen(contest_id, problem_id, language, states, templates, unsupported):
                 ).values_list("submission_id", "source")
             )
         for pk, runtime in batch:
-            decision, percentile = predict(
+            decision, benchmark_probability = predict(
                 states, sources.get(pk), language, templates.get((problem_id, runtime))
             )
             yield ContestAIResult(
-                submission_id=pk, decision=decision, percentile=percentile
+                submission_id=pk,
+                decision=decision,
+                benchmark_probability=benchmark_probability,
             )
 
 

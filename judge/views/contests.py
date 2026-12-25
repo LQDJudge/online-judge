@@ -2344,7 +2344,7 @@ class ContestAIDetectionView(ContestAIDetectionMixin, TitleMixin, DetailView):
         participants = dict(page.object_list)
         cells = defaultdict(list)
         totals = defaultdict(int)
-        for user, problem, language, submission, decision, percentile in (
+        for user, problem, language, submission, decision, benchmark_probability in (
             results.filter(submission__user_id__in=participants.keys())
             .order_by("submission__language__common_name")
             .values_list(
@@ -2353,11 +2353,16 @@ class ContestAIDetectionView(ContestAIDetectionMixin, TitleMixin, DetailView):
                 "submission__language__common_name",
                 "submission_id",
                 "decision",
-                "percentile",
+                "benchmark_probability",
             )
         ):
             cells[user, problem].append(
-                (language, submission, ContestAIResult.Decision(decision), percentile)
+                (
+                    language,
+                    submission,
+                    ContestAIResult.Decision(decision),
+                    benchmark_probability,
+                )
             )
             totals[user] += decision == ContestAIResult.Decision.AI
         context.update(

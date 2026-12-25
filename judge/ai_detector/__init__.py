@@ -1,6 +1,5 @@
 """Optional, local contest screening. No source execution, network or grading."""
 
-from bisect import bisect_left
 from functools import lru_cache
 from typing import NamedTuple
 import hashlib
@@ -17,11 +16,9 @@ LANGUAGES = ("C++", "Python", "Java")
 
 
 def _check_language(name, state):
-    reference = state["reference"]
-    if (
-        not reference
-        or not all(map(math.isfinite, reference))
-        or reference != sorted(reference)
+    calibration = state["calibration"]
+    if not math.isfinite(calibration["intercept"]) or not (
+        0 < calibration["slope"] < math.inf
     ):
         raise ValueError
     heads = state["heads"]
@@ -82,7 +79,11 @@ def load_model(path):
         raw = Path(path).read_bytes()
         artifact = json.loads(raw)
         states = artifact["languages"]
-        if artifact["schema"] != 1 or set(states) != set(LANGUAGES):
+        if (
+            artifact["schema"] != 2
+            or artifact["calibration_prior"] != 0.5
+            or set(states) != set(LANGUAGES)
+        ):
             raise ValueError
         for name, state in states.items():
             _check_language(name, state)
@@ -115,11 +116,11 @@ def _score(row, state):
 
 class Prediction(NamedTuple):
     decision: str
-    percentile: float | None
+    benchmark_probability: float | None
 
 
 def evidence_score(states, source, language, starter=None):
-    """Use the same margin for reference programs and contest submissions."""
+    """Use the same margin for calibration and contest submissions."""
     if language not in LANGUAGES:
         return None
     try:
@@ -151,17 +152,20 @@ def evidence_score(states, source, language, starter=None):
 
 
 def predict(states, source, language, starter=None):
-    """Rank against historical programs of this language. Ties count as equal."""
+    """Estimate AI probability under the balanced benchmark prior only."""
     score = evidence_score(states, source, language, starter)
     if score is None:
         return Prediction("insufficient_evidence", None)
     state = states[language]
-    reference = state["reference"]
-    percentile = 100 * bisect_left(reference, score) / len(reference)
+    calibration = state["calibration"]
+    logit = calibration["slope"] * score + calibration["intercept"]
+    probability = 1 / (1 + math.exp(-max(-30, min(30, logit))))
+    # Keep the conservative category thresholds independent of the probability.
+
     if score <= 0:
         decision = "historical_like"
     elif score > state["threshold"]:
         decision = "ai_like"
     else:
         decision = "uncertain"
-    return Prediction(decision, percentile)
+    return Prediction(decision, probability)

@@ -65,7 +65,7 @@ class Migration(migrations.Migration):
                         max_length=24,
                     ),
                 ),
-                ("percentile", models.FloatField(null=True)),
+                ("benchmark_probability", models.FloatField(null=True)),
                 (
                     "report",
                     models.ForeignKey(

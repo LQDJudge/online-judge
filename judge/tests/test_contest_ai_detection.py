@@ -49,11 +49,12 @@ def dummy_model():
         low=0,
         high=1,
         threshold=1,
-        reference=[-1, 0, 1, 2],
+        calibration={"slope": 1, "intercept": -1},
     )
     screened = dict(base, screen=head, minimum=1)
     return {
-        "schema": 1,
+        "schema": 2,
+        "calibration_prior": 0.5,
         "languages": {
             "Python": base,
             "C++": screened,
@@ -73,19 +74,22 @@ class PredictorTests(SimpleTestCase):
             self.assertEqual(len(digest), 64)
             self.assertIs(load_model(path)[1], states)
             loop = "int i=0;while(i<3){if(i>0){if(i==1){i++;}}i++;}" + "i++;" * 70
-            self.assertEqual(
-                predict(states, "int main(){" + loop + "}", "C++"), ("ai_like", 75.0)
-            )
-            self.assertEqual(
-                predict(states, "class Main{void f(){" + loop + "}}", "Java"),
-                ("ai_like", 100.0),
-            )
-            self.assertEqual(predict(states, PROGRAM, "Python"), ("ai_like", 75.0))
+            cpp = predict(states, "int main(){" + loop + "}", "C++")
+            java = predict(states, "class Main{void f(){" + loop + "}}", "Java")
+            py = predict(states, PROGRAM, "Python")
+            for result in (cpp, java, py):
+                self.assertEqual(result.decision, "ai_like")
+                self.assertTrue(0 < result.benchmark_probability < 1)
+            self.assertGreater(java.benchmark_probability, cpp.benchmark_probability)
+            self.assertAlmostEqual(py.benchmark_probability, 0.7310585786)
             states["Python"]["threshold"] = 2
-            self.assertEqual(predict(states, PROGRAM, "Python"), ("uncertain", 75.0))
+            self.assertEqual(
+                predict(states, PROGRAM, "Python"),
+                ("uncertain", py.benchmark_probability),
+            )
             states["Python"]["offset"] = -2
             self.assertEqual(
-                predict(states, PROGRAM, "Python"), ("historical_like", 25.0)
+                predict(states, PROGRAM, "Python").decision, "historical_like"
             )
             del model["languages"]["Java"]
             path.write_text(json.dumps(model))
@@ -93,12 +97,26 @@ class PredictorTests(SimpleTestCase):
             with self.assertRaises(RuntimeError):
                 load_model(path)
 
-    def test_percentile_counts_strictly_lower_scores_in_the_same_language(self):
+    def test_calibration_is_independent_of_category(self):
         states = dummy_model()["languages"]
-        states["Python"]["reference"] = [1, 2, 2, 3, 4]
-        self.assertEqual(predict(states, PROGRAM, "Python"), ("ai_like", 20.0))
-        states["Python"]["reference"] = [2, 2, 2]
-        self.assertEqual(predict(states, PROGRAM, "Python"), ("ai_like", 0.0))
+        for intercept, expected in [(-1000, 0), (-2, 0.5), (1000, 1)]:
+            states["Python"]["calibration"] = dict(slope=1, intercept=intercept)
+            decision, p = predict(states, PROGRAM, "Python")
+            self.assertEqual(decision, "ai_like")
+            self.assertAlmostEqual(p, expected)
+            self.assertTrue(0 < p < 1)
+
+    def test_invalid_calibration_is_rejected(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "model.json"
+            model = dummy_model()
+            for slope in (0, -1, float("nan"), float("inf")):
+                model["languages"]["Java"]["calibration"] = dict(
+                    slope=slope, intercept=1
+                )
+                path.write_text(json.dumps(model))
+                with self.assertRaises(RuntimeError):
+                    load_model(path)
 
     def test_evidence_before_scoring(self):
         for lang in LANGUAGES:
@@ -256,8 +274,9 @@ class ContestDetectionTests(TestCase):
         )
         self.assertContains(response, "Insufficient evidence")
         self.assertContains(response, "AI-like")
-        self.assertContains(response, "Higher than 75.00%", count=1)
-        self.assertIsNone(report.results.get(submission=short).percentile)
+        self.assertContains(response, "Benchmark AI score", count=1)
+        self.assertContains(response, "73.1%", count=1)
+        self.assertIsNone(report.results.get(submission=short).benchmark_probability)
         self.assertContains(response, "competitor")
         self.assertNotContains(response, "print(42)")
         self.assertIn("no-store", response["Cache-Control"])
@@ -327,7 +346,7 @@ class ContestDetectionTests(TestCase):
 
         def delete_report(*args):
             ContestAIReport.objects.filter(pk=report.pk).delete()
-            return ("ai_like", 75.0)
+            return ("ai_like", 0.75)
 
         with patch("judge.ai_detector.predict", side_effect=delete_report):
             self.assertEqual(self.run_job(report), 0)

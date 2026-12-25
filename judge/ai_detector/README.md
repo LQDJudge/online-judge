@@ -47,25 +47,35 @@ syntax, IOI signature, communication and output-only tasks yield insufficient
 evidence. Quiz entries and other languages are excluded.
 
 The worker reads existing submission sources in bounded batches. The queue
-receives the contest ID and request UUID. Reports store category, percentile and submission
+receives the contest ID and request UUID. Reports store category, benchmark probability and submission
 reference, completion time, request UUID and model digest. They do not store
 source copies. AI-like and historical-like describe styles. Uncertain means
 neither cutoff was met. None of these categories is a probability.
 
-Each eligible result shows the percentage of same-language reference scores
-strictly below its margin, rounded to two decimal places. Equal scores remain
-in the denominator. A secondary classifier veto caps the margin at the AI-like
-cutoff. This rank compares code style, not the proportion of code copied or
-the probability of misconduct. Even a rank of 100% only means that the score
-exceeded the available historical sample. Insufficient evidence has no rank.
+### How to read the percentage
 
-The initial reference uses one earliest eligible CodeNet program per historical
-account in each language (10,448 C++, 2,000 Python, 4,534 Java). This is an
-external sample and can differ from local students. Changing the reference
-distribution changes the ranks without moving the decision thresholds.
+For each eligible submission the worker maps its margin through a
+language-specific logistic calibration. The displayed AI score estimates
+the probability of the generated class **on a benchmark with equal shares
+of AI and historical code**. It cannot estimate the probability that a
+student cheated or the fraction of code generated. Classroom prevalence,
+task difficulty, edits and generator changes can shift the score.
+Insufficient evidence yields no score. The UI uses <1% and >99% at the
+extremes to avoid implying certainty.
 
-The schema-1 JSON artifact has a `languages` object keyed by `C++`, `Python`
-and `Java`. Each entry includes three sparse linear scoring heads, normalization
-and mixing parameters, a cutoff and a sorted numeric `reference` array. C++ and Java also use a classroom
-classifier. Java adds a tree ensemble. The synthetic fixture in
+Calibration used 446 earlier task-matched Gemini and historical solution
+pairs. Five-fold validation grouped by assignment selected the calibration
+method by log loss for each language. A 50% cutoff would flag too many
+historical programs. The original category thresholds stay independent and
+can return uncertain even when a benchmark score is high. Do not treat any
+score as an automatic decision.
+
+### Artifact format
+
+The schema-2 JSON artifact has `calibration_prior` set to 0.5 and a
+`languages` object keyed by `C++`, `Python` and `Java`. Each entry includes
+three linear scoring heads for sparse features, normalization and mixing
+parameters, a cutoff, and a `calibration` object with positive `slope` and
+finite `intercept`. C++ and Java also use a classroom classifier. Java adds
+a tree ensemble. The synthetic fixture in
 `judge/tests/test_contest_ai_detection.py` demonstrates the schema.
