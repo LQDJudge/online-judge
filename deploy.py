@@ -3,6 +3,7 @@
 
 import argparse
 import fcntl
+import functools
 import json
 import os
 import re
@@ -20,9 +21,11 @@ JUDGE_IMAGE = "vnoj/judge-tierlqdoj"
 PIDFILE = Path("/tmp/dmoj-site.pid")
 
 
-def run(command, *args, cwd=SITE, **kwargs):
+def run(command, *args, cwd=None, **kwargs):
     # Only split static command strings. Paths and other arguments stay separate.
-    return subprocess.run([*command.split(), *args], cwd=cwd, check=True, **kwargs)
+    return subprocess.run(
+        [*command.split(), *args], cwd=cwd or SITE, check=True, **kwargs
+    )
 
 
 def read(command, *args, **kwargs):
@@ -123,7 +126,7 @@ def replace(name, expected, policy, *spec):
     run("docker rm", old)
 
 
-def roll_judges(revision, names):
+def roll_judges(revision, names, completed, save):
     image = f"{JUDGE_IMAGE}:release-{revision[:12]}"
     context = JUDGES / ".docker/tierlqdoj"
     run("docker build --build-arg", f"TAG={revision}", "-t", image, context)
@@ -136,6 +139,8 @@ def roll_judges(revision, names):
         "0.0.0.0",
     ]
     for name in names:
+        if name in completed:
+            continue
         replace(
             name,
             set(names),
@@ -147,6 +152,8 @@ def roll_judges(revision, names):
             *command,
             name,
         )
+        completed.append(name)
+        save()
     run("docker tag", image, f"{JUDGE_IMAGE}:latest")
 
 
@@ -192,71 +199,198 @@ def check_site():
     )
 
 
-def deploy_site(args, revision, names):
-    if args.celery:
-        run("sudo supervisorctl status celery celery-beat")
-    if args.bridge:
-        image = build_bridge(revision)
+# Shared imports need a restart in every process that loads them.
+SHARED = (
+    "judge/models/",
+    "judge/contest_format/",
+    "judge/judgeapi.py",
+    "judge/event_poster",
+    "judge/caching.py",
+    "judge/auto_review/test_statistics.py",
+    "judge/utils/problem_data.py",
+    "judge/utils/problems.py",
+    "judge/utils/submission_results.py",
+    "judge/utils/unicode.py",
+    "judge/tasks/submission.py",
+    "judge/tasks/coordinator.py",
+    "dmoj/settings",
+    "dmoj_install_pymysql.py",
+)
+WORKERS = (
+    "judge/ai_detector/",
+    "judge/auto_review/",
+    "judge/blog_composer/",
+    "judge/chatbot/",
+    "judge/ml/",
+    "judge/moderation",
+    "judge/package_import/",
+    "judge/services/",
+    "judge/utils/",
+    "judge/markdown",
+    "ai_features/",
+    "llm_service/",
+)
 
-    # Keep the original diff if an interrupted deployment is retried after merge.
-    marker = SITE / ".git/lqdoj-deploy-base"
-    if not marker.exists():
-        marker.write_text(read("git rev-parse HEAD"))
-    changed = read("git diff --name-only", marker.read_text(), revision).splitlines()
-    run("git merge --ff-only", revision)
-    if "requirements.txt" in changed:
-        run("python -m pip install -r requirements.txt")
-    run("python manage.py check")
-    run("python manage.py migrate", "--noinput" if args.migrate else "--check")
-    run("python manage.py compilemessages -l vi")
-    if any(p.startswith("resources/") or p.endswith("djangojs.po") for p in changed):
-        run("bash -e make_style.sh")
-        run("python manage.py compilejsi18n -l vi")
-        run("python manage.py collectstatic --noinput")
-    check_site()
-    run("uwsgi --reload", PIDFILE)
-    run(
-        "curl --retry 5 --retry-all-errors --max-time 12 -fsS -o /dev/null https://lqdoj.edu.vn/"
-    )
-    if args.celery:
-        run("sudo supervisorctl restart celery celery-beat")
-    if args.bridge:
-        switch_bridge(image, names)
-    marker.unlink()
+
+def affected(path):
+    if (
+        "/tests/" in path
+        or path.startswith((".docker/dev-local/", "docs/", "sample_conf/"))
+        or path.endswith(("/tests.py", ".md"))
+        or path == "deploy.py"
+    ):
+        return set()
+    if path == "requirements.txt":
+        return {"dependencies", "migrate", "web", "celery", "bridge"}
+    if "/migrations/" in path and path.endswith(".py"):
+        return {"migrate", "web"}
+    if path.startswith(
+        (
+            "judge/bridge/",
+            "judge/management/commands/runbridged.py",
+            "dmoj_bridge_async.py",
+            ".docker/bridge/Dockerfile",
+        )
+    ):
+        return {"bridge"}
+    if path.startswith(SHARED):
+        return {"web", "celery", "bridge"}
+    if path.startswith(("judge/tasks/", "dmoj_celery.py")) or path.endswith(
+        "/tasks.py"
+    ):
+        return {"celery"}
+    if path.startswith(WORKERS) or path.endswith(("/models.py", "/apps.py")):
+        return {"web", "celery"}
+    if path.startswith("locale/") and path.endswith(".po"):
+        steps = {"messages", "web"}
+        if path.endswith("djangojs.po"):
+            steps.update(("jsi18n", "static"))
+        return steps
+    if path.endswith((".scss", ".sass")) or path in (
+        "make_style.sh",
+        ".browserslistrc",
+    ):
+        return {"styles", "static"}
+    if path.startswith("resources/") or "/static/" in path:
+        return {"static"}
+    if path.startswith("templates/") or path.endswith((".py", ".html")):
+        return {"web"}
+    return set()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-
-    def flag(name, help_text):
-        parser.add_argument(name, action="store_true", help=help_text)
-
-    flag("--bridge", "also rebuild and restart the bridge")
-    flag("--celery", "also restart Celery and beat via sudo")
-    flag("--migrate", "apply pending migrations instead of checking")
-    flag("--judges", "only roll the local judges one at a time")
-    flag("--dry-run", "inspect the target and services without deploying")
-    args = parser.parse_args()
-    if args.judges and (args.bridge or args.celery or args.migrate):
-        parser.error("--judges is a separate rollout")
-
-    require(PYTHON.is_file(), f"Missing site virtualenv at {PYTHON.parent}")
-    os.environ["PATH"] = f"{PYTHON.parent}:{os.environ['PATH']}"
-    repo = JUDGES if args.judges else SITE
-    if not args.judges:
-        check_site()
+def revisions(repo):
     require(
         read("git branch --show-current", cwd=repo) == "master",
         f"{repo} must be on master",
     )
     run("git diff --quiet HEAD --", cwd=repo)
-    revision = read(
-        "git ls-remote --exit-code origin refs/heads/master", cwd=repo
-    ).split()[0]
-    print(f"{repo.name} -> {revision}", flush=True)
+    head = read("git rev-parse HEAD", cwd=repo)
+    run("git fetch --quiet --no-tags origin master", cwd=repo)
+    target = read("git rev-parse FETCH_HEAD", cwd=repo)
+    run("git merge-base --is-ancestor", head, target, cwd=repo)
+    print(f"{repo.name}: {head[:12]} -> {target[:12]}", flush=True)
+    return head, target
 
-    names = []
-    if args.judges or args.bridge:
+
+def plan(state, site, judges, force):
+    @functools.lru_cache(None)
+    def changes(base):
+        if base == site:
+            return set()
+        # Include both sides of renames, e.g. moving a task into a different package.
+        paths = read("git diff --no-renames --name-only", base, site, "--")
+        return set().union(*(affected(p) for p in paths.splitlines()))
+
+    steps = changes(state["web"]) - {"bridge", "celery"}
+    for service in ("bridge", "celery"):
+        if service in changes(state[service]):
+            steps.add(service)
+    if state["judges"] != judges or state.get("rolling"):
+        steps.add("judges")
+    return steps | force
+
+
+def deploy_web(steps):
+    if "dependencies" in steps:
+        run("python -m pip install -r requirements.txt")
+    run("python manage.py check")
+    if "migrate" in steps:
+        run("python manage.py migrate --noinput")
+    if "messages" in steps:
+        run("python manage.py compilemessages -l vi -l en")
+    if "styles" in steps:
+        run("bash -e make_style.sh")
+    if "jsi18n" in steps:
+        for language in ("vi", "en"):
+            run("python manage.py compilejsi18n -l", language)
+    if "static" in steps:
+        run("python manage.py collectstatic --noinput")
+    if "web" in steps:
+        check_site()
+        run("uwsgi --reload", PIDFILE)
+        run(
+            "curl --retry 5 --retry-all-errors --max-time 12 -fsS -o /dev/null https://lqdoj.edu.vn/"
+        )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    overrides = ("web", "celery", "bridge", "judges", "migrate")
+    for name in overrides:
+        parser.add_argument(
+            "--" + name, action="store_true", help=f"force the {name} step as well"
+        )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="fetch and show the plan without deploying",
+    )
+    args = parser.parse_args()
+    force = {name for name in overrides if getattr(args, name)}
+    require(PYTHON.is_file(), f"Missing site virtualenv at {PYTHON.parent}")
+    os.environ["PATH"] = f"{PYTHON.parent}:{os.environ['PATH']}"
+    head, site = revisions(SITE)
+    judge_head, judges = revisions(JUDGES)
+
+    marker = SITE / ".git/lqdoj-deployed.json"
+    if marker.exists():
+        state = json.loads(marker.read_text())
+    else:
+        # Bootstrap from the installed checkouts before either fast-forward.
+        state = dict(web=head, celery=head, bridge=head, judges=judge_head)
+
+    def save():
+        tmp = marker.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state) + "\n")
+        tmp.replace(marker)
+
+    steps = plan(state, site, judges, force)
+    updates = [
+        (repo, target)
+        for repo, old, target in [(SITE, head, site), (JUDGES, judge_head, judges)]
+        if old != target
+    ]
+    if not steps and not updates:
+        print("Already up to date.")
+        if not args.dry_run and not marker.exists():
+            save()
+        return
+    order = (
+        "dependencies",
+        "migrate",
+        "messages",
+        "styles",
+        "jsi18n",
+        "static",
+        "web",
+        "celery",
+        "bridge",
+        "judges",
+    )
+    print("Plan:", ", ".join(s for s in order if s in steps) or "fast-forward only")
+    if "web" in steps:
+        check_site()
+    if steps & {"judges", "bridge"}:
         containers = read("docker ps -a --format", "{{.Names}}").splitlines()
         names = sorted(
             filter(re.compile(r"judge[0-9]+").fullmatch, containers),
@@ -266,19 +400,39 @@ def main():
             len(names) >= 2 and set(names) <= connected(status()),
             "Need at least two judges and all local judges healthy",
         )
-        print("Connected:", ", ".join(names), flush=True)
+        if "judges" in steps:
+            if args.judges or state.get("rolling", {}).get("target") != judges:
+                state["rolling"] = {"target": judges, "completed": []}
+            completed = state["rolling"]["completed"]
+            print("Rolling:", ", ".join(n for n in names if n not in completed))
     if args.dry_run:
-        print("Dry run only. No deployment performed.")
         return
 
-    run("git fetch origin master", cwd=repo)
-    run("git merge-base --is-ancestor HEAD", revision, cwd=repo)
-    if args.judges:
-        run("git merge --ff-only", revision, cwd=repo)
-        roll_judges(revision, names)
-    else:
-        deploy_site(args, revision, names)
-    print(f"Deployed {revision}")
+    if "celery" in steps:
+        run("sudo supervisorctl status celery celery-beat")
+    if "bridge" in steps:
+        image = build_bridge(site)
+    save()
+    for repo, target in updates:
+        run("git merge --ff-only", target, cwd=repo)
+    if steps - {"celery", "bridge", "judges"}:
+        deploy_web(steps)
+        state["web"] = site
+        save()
+    if "celery" in steps:
+        run("sudo supervisorctl restart celery celery-beat")
+        state["celery"] = site
+        save()
+    if "bridge" in steps:
+        switch_bridge(image, names)
+        state["bridge"] = site
+        save()
+    if "judges" in steps:
+        roll_judges(judges, names, completed, save)
+        state["judges"] = judges
+        del state["rolling"]
+        save()
+    print("Deployment complete.")
 
 
 if __name__ == "__main__":

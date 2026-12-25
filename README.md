@@ -377,18 +377,18 @@ It is assumed you have completed the [Installation](#installation) steps (databa
 
 ## Manual updates on the existing LQDOJ host
 
-SSH in as the site owner. Run one of these commands from `~/online-judge`. Each rollout targets the corresponding repository's `origin/master`.
+From `~/online-judge` on the server, run as the site owner. The first run treats the two installed checkouts as deployed. After installing the script, let it pull updates.
 
 ```bash
-./deploy.py                   # Update the website and reload uWSGI
-./deploy.py --bridge          # Also rebuild and replace the single bridge
-./deploy.py --judges          # Roll judge-server only, one container at a time
-./deploy.py --judges --dry-run
+./deploy.py --dry-run   # Fetch both master branches and preview the plan
+./deploy.py             # Apply the plan for the latest revisions
 ```
 
-Add `--dry-run` to inspect the target and current services without deploying. For website releases, add `--migrate` to apply reviewed migrations or `--celery` to restart the worker and beat via sudo. Without `--migrate`, pending migrations stop the rollout before reload.
+Both commands fetch Git metadata for `online-judge` and `~/judge-server`. A preview leaves the checkouts, deployment records and services unchanged. A normal run fast-forwards clean master branches. It uses changed paths to select dependency updates, **automatic database migrations**, translation and static builds, a web reload, Celery and beat restarts (sudo), and a bridge rebuild. Review migration changes before deploying. A bridge update waits for an empty queue and briefly disconnects all judges.
 
-Use `--judges` separately. The script builds once from `~/judge-server`, then checks each replacement's bridge connection, heartbeat, problems and runtimes before proceeding. A failed replacement restores that container and stops the rollout. Earlier replacements stay deployed. A disconnected submission may run again. Schedule bridge updates during quiet periods because the single bridge briefly disconnects all judges.
+A new judge-server revision triggers a rolling update. Each judge must reconnect, send a heartbeat and advertise problems and runtimes before the next replacement. An interrupted submission may run again. A failed replacement attempts to restore that container and stops the rollout. Rerun `./deploy.py` to resume. Successful service revisions and individual judge progress are saved in `.git/lqdoj-deployed.json`. Earlier successful steps and database changes stay in place.
+
+Use `--web`, `--celery`, `--migrate`, `--bridge` or `--judges` to force additional steps. Forcing `--judges` starts a full roll even if some judges already updated.
 
 ## Pre-deployment Configuration
 
@@ -1056,18 +1056,18 @@ Giả sử bạn đã hoàn thành các bước [Cài đặt](#cài-đặt) (dat
 
 ### Cập nhật thủ công trên máy chủ LQDOJ
 
-Đăng nhập SSH bằng tài khoản chạy website. Trong `~/online-judge`, chọn một lệnh bên dưới. Mỗi lần triển khai dùng nhánh `origin/master` của kho mã tương ứng.
+Trong `~/online-judge` trên máy chủ, chạy lệnh bằng tài khoản vận hành website. Lần đầu, script coi hai phiên bản đang có trên máy là các bản đã triển khai. Sau khi cài script, hãy để script tự cập nhật mã nguồn.
 
 ```bash
-./deploy.py                   # Cập nhật website và nạp lại uWSGI
-./deploy.py --bridge          # Cập nhật cả website và bridge
-./deploy.py --judges          # Chỉ cập nhật judge-server, lần lượt từng máy chấm
-./deploy.py --judges --dry-run
+./deploy.py --dry-run   # Kiểm tra hai nhánh master và xem kế hoạch
+./deploy.py             # Triển khai những thay đổi mới nhất
 ```
 
-Thêm `--dry-run` để kiểm tra phiên bản và dịch vụ mà không triển khai. Khi cập nhật website, thêm `--migrate` để áp dụng các migration đã xem xét hoặc `--celery` để khởi động lại worker và beat bằng sudo. Nếu còn migration chưa áp dụng và thiếu `--migrate`, lệnh sẽ dừng trước khi nạp lại uWSGI.
+Cả hai lệnh đều chạy Git fetch cho `online-judge` và `~/judge-server`. Chế độ xem trước giữ nguyên thư mục làm việc, trạng thái triển khai và các dịch vụ. Khi triển khai, script chỉ cập nhật nhánh master sạch theo kiểu fast-forward. Dựa trên các tệp thay đổi, script cập nhật thư viện, **tự động áp dụng migration**, biên dịch bản dịch và tài nguyên tĩnh, nạp lại web, khởi động lại Celery và beat (cần sudo) hoặc tạo lại bridge. Kiểm tra migration trước khi triển khai. Khi cập nhật bridge, script đợi hàng đợi trống rồi tạm ngắt kết nối tất cả máy chấm.
 
-Chạy riêng `--judges`. Script tạo một image từ `~/judge-server`, sau đó kiểm tra kết nối, phản hồi, danh sách bài và ngôn ngữ của từng máy chấm mới trước khi chuyển sang máy tiếp theo. Nếu lỗi, script khôi phục máy chấm đang thay rồi dừng. Các máy đã cập nhật thành công vẫn giữ phiên bản mới. Bài đang chấm có thể được chấm lại. Nên cập nhật bridge khi ít bài nộp vì hệ thống chỉ có một bridge và tất cả máy chấm sẽ tạm mất kết nối.
+Khi judge-server có phiên bản mới, script thay lần lượt từng máy chấm. Máy vừa thay phải kết nối lại, phản hồi và báo danh sách bài cùng ngôn ngữ trước khi thay máy tiếp theo. Bài đang chấm có thể được chấm lại. Nếu gặp lỗi, script thử khôi phục container đang thay rồi dừng. Chạy lại `./deploy.py` để tiếp tục. Tệp `.git/lqdoj-deployed.json` lưu phiên bản của từng dịch vụ và tiến độ từng máy chấm. Các bước đã thành công và thay đổi cơ sở dữ liệu vẫn được giữ nguyên.
+
+Thêm `--web`, `--celery`, `--migrate`, `--bridge` hoặc `--judges` để buộc chạy thêm bước tương ứng. Cờ `--judges` cập nhật lại toàn bộ máy chấm kể cả những máy đã cập nhật.
 
 ### Cấu hình trước triển khai
 
