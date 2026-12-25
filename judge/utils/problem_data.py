@@ -5,6 +5,8 @@ import yaml
 import shutil
 
 from django.core.files.base import ContentFile
+from django.db import transaction
+from django.utils.functional import cached_property
 from django.core.files.storage import FileSystemStorage
 from django.conf import settings
 from django.urls import reverse
@@ -69,15 +71,30 @@ class ProblemDataError(Exception):
 
 
 class ProblemDataCompiler(object):
-    def __init__(self, problem, data, cases, files):
+    def __init__(self, problem, data, cases, files, *, graders=None):
         self.problem = problem
         self.data = data
         self.cases = cases
-        self.files = files
+        self.files = set(files)
+        self.graders = graders
+        self.normalized = []
 
         self.generator = data.generator
 
+    @cached_property
+    def cpp_key(self):
+        return _get_latest_cpp_key()
+
+    def signature_graders(self):
+        return (
+            self.graders
+            if self.graders is not None
+            else self.problem.signature_graders.all()
+        )
+
     def make_init(self):
+        # Normalize the proposed rows in memory. A later row may still fail.
+        self.normalized.clear()
         cases = []
         batch = None
 
@@ -114,8 +131,6 @@ class ProblemDataCompiler(object):
                     % case.checker
                 )
 
-            latest_cpp_key = _get_latest_cpp_key()
-
             if case.checker == "customcpp":
                 custom_checker_path = split_path_first(case.custom_checker_cpp.name)
                 if len(custom_checker_path) != 2:
@@ -128,7 +143,7 @@ class ProblemDataCompiler(object):
                 checker_args.update(
                     {
                         "files": custom_checker_path[1],
-                        "lang": latest_cpp_key,
+                        "lang": self.cpp_key,
                         "type": "lqdoj",
                     }
                 )
@@ -154,7 +169,7 @@ class ProblemDataCompiler(object):
                 checker_args.update(
                     {
                         "files": custom_checker_path[1],
-                        "lang": latest_cpp_key,
+                        "lang": self.cpp_key,
                         # `testlibcms` uses the CMS-style testlib fork (Kian Mirjalali) which
                         # expects argv `input answer output` and prints CMS-format scores.
                         "type": "cms" if case.checker == "testlibcms" else "testlib",
@@ -173,6 +188,7 @@ class ProblemDataCompiler(object):
             return case.checker
 
         for i, case in enumerate(self.cases, 1):
+            before = self._case_values(case)
             if case.type == "C":
                 data = {}
                 if case.points is None:
@@ -184,7 +200,7 @@ class ProblemDataCompiler(object):
                 else:
                     data["is_pretest"] = case.is_pretest
 
-                if not self.generator:
+                if not self.generator or case.input_file:
                     if case.input_file not in self.files:
                         raise ProblemDataError(
                             _(
@@ -192,6 +208,7 @@ class ProblemDataCompiler(object):
                             )
                             % {"case_num": i, "filename": case.input_file}
                         )
+                if not self.generator or case.output_file:
                     if case.output_file not in self.files:
                         raise ProblemDataError(
                             _(
@@ -216,7 +233,6 @@ class ProblemDataCompiler(object):
                     data["checker"] = make_checker(case)
                 else:
                     case.checker_args = ""
-                case.save(update_fields=("checker_args", "is_pretest"))
                 (batch["batched"] if batch else cases).append(data)
             elif case.type == "S":
                 if batch:
@@ -247,7 +263,6 @@ class ProblemDataCompiler(object):
                     case.checker_args = ""
                 case.input_file = ""
                 case.output_file = ""
-                case.save(update_fields=("checker_args", "input_file", "output_file"))
             elif case.type == "E":
                 if not batch:
                     raise ProblemDataError(
@@ -259,9 +274,10 @@ class ProblemDataCompiler(object):
                 case.generator_args = ""
                 case.checker = ""
                 case.checker_args = ""
-                case.save()
                 end_batch()
                 batch = None
+            if before != self._case_values(case):
+                self.normalized.append(case)
         if batch:
             end_batch()
 
@@ -333,7 +349,7 @@ class ProblemDataCompiler(object):
             filename = validator_path[1]
             ext = os.path.splitext(filename)[1].lower()
             if ext == ".cpp":
-                lang = _get_latest_cpp_key()
+                lang = self.cpp_key
             elif ext == ".py":
                 lang = "PY3"
             else:
@@ -358,7 +374,7 @@ class ProblemDataCompiler(object):
             communication = {
                 "manager": {
                     "files": mgr_path[1],
-                    "lang": _get_latest_cpp_key(),
+                    "lang": self.cpp_key,
                 },
                 "num_processes": int(self.data.communication_num_processes),
                 # IOI/CMS managers print a score to stdout and always exit 0;
@@ -368,7 +384,7 @@ class ProblemDataCompiler(object):
             # Reuse the C/C++ signature grader as the stub + header.
             if self.data.use_ioi_signature:
                 signature = {}
-                for grader in self.problem.signature_graders.all():
+                for grader in self.signature_graders():
                     handler_path = split_path_first(grader.handler.name)
                     if len(handler_path) != 2:
                         continue
@@ -389,7 +405,7 @@ class ProblemDataCompiler(object):
             init["communication"] = communication
         elif self.data.use_ioi_signature:
             signature_graders = {}
-            for grader in self.problem.signature_graders.all():
+            for grader in self.signature_graders():
                 handler_path = split_path_first(grader.handler.name)
                 if len(handler_path) != 2:
                     raise ProblemDataError(_("Invalid signature handler"))
@@ -411,6 +427,28 @@ class ProblemDataCompiler(object):
 
         return init
 
+    _normalized_fields = (
+        "checker_args",
+        "is_pretest",
+        "input_file",
+        "output_file",
+        "generator_args",
+        "checker",
+    )
+
+    def _case_values(self, case):
+        return tuple(getattr(case, field) for field in self._normalized_fields)
+
+    def publish(self, serialized):
+        if self.normalized:
+            self.problem.cases.bulk_update(
+                self.normalized, self._normalized_fields, batch_size=200
+            )
+        self.data.zipfile.storage.save(
+            "%s/init.yml" % self.problem.code, ContentFile(serialized)
+        )
+        transaction.on_commit(self._notify_judges)
+
     def compile(self):
         from judge.models import problem_data_storage
 
@@ -424,8 +462,7 @@ class ProblemDataCompiler(object):
         else:
             self.data.feedback = ""
             self.data.save()
-            problem_data_storage.save(yml_file, ContentFile(init))
-            self._notify_judges()
+            self.publish(init)
 
     def _notify_judges(self):
         """Notify connected judges that problem data has changed.

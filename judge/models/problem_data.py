@@ -250,10 +250,13 @@ class ProblemData(models.Model):
         self.__original_zipfile = self.zipfile
 
     def save(self, *args, **kwargs):
-        if self.__original_zipfile:
-            if self.zipfile != self.__original_zipfile:
-                self.__original_zipfile.delete(save=False)
-        return super(ProblemData, self).save(*args, **kwargs)
+        original = self.__original_zipfile
+        super().save(*args, **kwargs)
+        if kwargs.get("update_fields") is None or "zipfile" in kwargs["update_fields"]:
+            # FieldFile.delete() would also clear the replacement on this instance.
+            if original and original != self.zipfile:
+                original.storage.delete(original.name)
+            self.__original_zipfile = self.zipfile
 
     def has_yml(self):
         return problem_data_storage.exists("%s/init.yml" % self.problem.code)

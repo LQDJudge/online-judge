@@ -63,7 +63,15 @@ SubmissionData = namedtuple(
 
 
 def _summarize_internal_error(error_message):
-    for line in reversed((error_message or "").splitlines()):
+    message = error_message or ""
+    # Compiler output often ends with a source excerpt or a caret marker.
+    parts = message.rsplit("dmoj.error.CompileError:", 1)
+    if len(parts) == 2:
+        for line in parts[1].splitlines():
+            if ": error:" in line or ": fatal error:" in line:
+                return line.strip()[:240]
+
+    for line in reversed(message.splitlines()):
         line = line.strip()
         if line:
             return line[:240]
@@ -163,10 +171,11 @@ def _notify_problem_owners_in_app(problem, submission, error_type, error_message
         reverse("problem_data", args=[problem.code]),
         problem.name,
     )
+    summary = _summarize_internal_error(error_message)
     html_link = format_html(
         _("Problem data error in {problem}: {summary}. Review test data."),
         problem=problem_link,
-        summary=_summarize_internal_error(error_message),
+        summary=summary,
     )
     Notification.objects.bulk_create_notifications(
         user_ids=list(owner_ids),
@@ -178,7 +187,7 @@ def _notify_problem_owners_in_app(problem, submission, error_type, error_message
             "problem_name": problem.name,
             "submission_id": submission.id,
             "error_type": error_type,
-            "error_summary": _summarize_internal_error(error_message),
+            "error_summary": summary,
         },
         deduplicate=True,
     )
@@ -202,6 +211,7 @@ def _notify_admins_in_app(problem, submission, error_type, error_message):
         reverse("submission_status", args=[submission.id]),
         submission.id,
     )
+    summary = _summarize_internal_error(error_message)
     html_link = format_html(
         _(
             "Judge worker timeout for {problem}, submission {submission}: "
@@ -209,7 +219,7 @@ def _notify_admins_in_app(problem, submission, error_type, error_message):
         ),
         problem=problem_link,
         submission=submission_link,
-        summary=_summarize_internal_error(error_message),
+        summary=summary,
     )
     Notification.objects.bulk_create_notifications(
         user_ids=admin_ids,
@@ -221,7 +231,7 @@ def _notify_admins_in_app(problem, submission, error_type, error_message):
             "problem_name": problem.name,
             "submission_id": submission.id,
             "error_type": error_type,
-            "error_summary": _summarize_internal_error(error_message),
+            "error_summary": summary,
             "admin_only": True,
         },
         deduplicate=True,
