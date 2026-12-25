@@ -33,6 +33,9 @@ class ValidationQueueTests(TestCase):
         )
 
     def setUp(self):
+        # The bridge normally runs outside a transaction. Closing its connection
+        # here would roll back TestCase's enclosing MariaDB transaction.
+        self.enterContext(patch("judge.bridge.judge_list.db.close_old_connections"))
         self.pool = JudgeList()
 
     def validation(self, status="P", minutes=0):
