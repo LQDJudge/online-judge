@@ -1,0 +1,67 @@
+<dialog class="review-dialog" id="ai-source" aria-labelledby="ai-source-title">
+  <div class="review-dialog-heading">
+    <div>
+      <h3 id="ai-source-title">{{ _('Source code') }}</h3>
+      <div class="gray"></div>
+    </div>
+    <form method="dialog">
+      <button class="action-btn small outlined" type="submit" autofocus aria-label="{{ _('Close') }}"><i class="fa fa-times" aria-hidden="true"></i></button>
+    </form>
+  </div>
+  <div class="ai-source-content"></div>
+  <div class="review-dialog-actions">
+    <span role="status" data-loading="{{ _('Loading…') }}" data-error="{{ _('Could not load the source code.') }}"></span>
+    <a class="action-btn small">{{ _('Open full submission') }} <i class="fa fa-arrow-right" aria-hidden="true"></i></a>
+  </div>
+</dialog>
+<script>
+  (() => {
+    const dialog = document.getElementById('ai-source');
+    if (!dialog.showModal || !window.AbortController || !window.fetch) return;
+    const table = document.querySelector('.ai-report table');
+    const code = dialog.querySelector('.ai-source-content');
+    const status = dialog.querySelector('[role="status"]');
+    let request;
+
+    dialog.addEventListener('close', () => {
+      if (dialog.open) return;
+      request?.abort();
+      code.textContent = '';
+    });
+    dialog.addEventListener('click', event => {
+      if (event.target === dialog) dialog.close();
+    });
+    table.addEventListener('click', async event => {
+      const link = event.target.closest('a.ai-score');
+      if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      // Skip the site's navigation loading bar for in-place previews.
+      event.stopPropagation();
+      request?.abort();
+      request = new AbortController();
+      const {signal} = request;
+      const cell = link.closest('td');
+      const participant = cell.parentElement.querySelector('.user-name a').textContent;
+      const problem = table.tHead.rows[0].cells[cell.cellIndex];
+      dialog.querySelector('h3').textContent = participant + ' · ' + problem.textContent.trim() + ' · ' + problem.title;
+      dialog.querySelector('.gray').textContent = link.title + ' ' + link.querySelector('strong').textContent;
+      dialog.querySelector('a').href = link.href;
+      status.textContent = status.dataset.loading;
+      code.textContent = '';
+      dialog.showModal();
+      try {
+        const response = await fetch(link.dataset.source, {signal, cache: 'no-store', mode: 'same-origin', redirect: 'error'});
+        if (!response.ok || response.headers.get('Content-Type')?.split(';')[0] !== 'application/json') {
+          throw new Error('Source unavailable');
+        }
+        const {highlighted_source} = await response.json();
+        if (signal.aborted || !dialog.open) return;
+        // Only insert HTML produced by the submission page's escaping highlighter.
+        code.innerHTML = highlighted_source;
+        status.textContent = '';
+      } catch (error) {
+        if (!signal.aborted) status.textContent = status.dataset.error;
+      }
+    }, {capture: true});
+  })();
+</script>

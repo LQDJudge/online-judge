@@ -27,6 +27,7 @@ from judge.models import (
     ProblemData,
     ProblemGroup,
     Profile,
+    Quiz,
     Submission,
     SubmissionSource,
 )
@@ -314,13 +315,56 @@ class ContestDetectionTests(TestCase):
         self.assertContains(response, "Refresh report")
         self.assertEqual(response.context["participant_count"], 2)
         self.assertEqual(response.context["review_count"], 1)
-        self.assertEqual(response.context["rows"][0][0], "competitor")
+        self.assertEqual(response.context["rows"][0][0], self.participant.pk)
         by_name = self.client.get(self.url, {"sort": "name"})
-        self.assertEqual(by_name.context["rows"][0][0], "another")
+        self.assertEqual(by_name.context["rows"][0][0], other.user_id)
         filtered = self.client.get(self.url, {"filter": "review"})
         self.assertEqual(len(filtered.context["rows"]), 1)
-        self.assertEqual(filtered.context["rows"][0][0], "competitor")
+        self.assertEqual(filtered.context["rows"][0][0], self.participant.pk)
         self.assertEqual(filtered.context["rows"][0][2], 1)
+
+    def test_ranking_labels_profile_and_lazy_source(self):
+        self.contest.problem_label_script = 'function(n) return "Q" .. (n + 1) end'
+        self.contest.save()
+        ContestProblem.objects.create(
+            contest=self.contest,
+            quiz=Quiz.objects.create(code="intro", title="Intro"),
+            order=0,
+            points=1,
+        )
+        submission = self.submit(100, PROGRAM)
+        self.run_job(self.start())
+        response = self.client.get(self.url)
+        self.assertContains(response, 'title="AI sample problem"')
+        self.assertContains(response, ">Q2</a>")
+        self.assertNotContains(response, ">Q1</a>")
+        self.assertContains(response, reverse("user_page", args=["competitor"]))
+        self.assertContains(
+            response, reverse("submission_status", args=[submission.pk])
+        )
+        source = reverse("submission_source_preview", args=[submission.pk])
+        self.assertContains(response, 'data-source="' + source + '"')
+        self.assertContains(response, "Open full submission")
+        self.assertNotContains(response, "for i in range(10)")
+        preview = self.client.get(source)
+        self.assertIn("no-store", preview["Cache-Control"])
+        self.assertIn('class="highlight"', preview.json()["highlighted_source"])
+        self.assertIn('class="filename"', preview.json()["highlighted_source"])
+        SubmissionSource.objects.filter(submission=submission).update(
+            source="<script>alert(1)</script>"
+        )
+        escaped = self.client.get(source).json()["highlighted_source"]
+        self.assertNotIn("<script>", escaped)
+        self.assertIn("&lt;", escaped)
+        missing = self.submit(0, None)
+        self.assertEqual(
+            self.client.get(
+                reverse("submission_source_preview", args=[missing.pk])
+            ).status_code,
+            404,
+        )
+        self.client.force_login(self.profile("observer").user)
+        self.assertEqual(self.client.get(source).status_code, 403)
 
     def test_run_view_rerun_delete(self):
         old = self.submit(90, "print(42)")

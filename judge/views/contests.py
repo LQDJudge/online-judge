@@ -2325,11 +2325,14 @@ class ContestAIDetectionView(ContestAIDetectionMixin, TitleMixin, DetailView):
         if not report or not report.completed_at:
             return context
 
-        problems = list(
-            self.object.contest_problems.filter(problem__isnull=False)
-            .select_related("problem")
-            .order_by("order")
-        )
+        # Quizzes occupy positions in the ranking even though they have no code.
+        entries = get_contest_problems(self.object)
+        problems = [item for item in entries if item.problem_id]
+        context["problem_labels"] = {
+            item.pk: self.object.get_label_for_problem(index)
+            for index, item in enumerate(entries)
+            if item.problem_id
+        }
         results = report.results.filter(
             submission__contest_object=self.object,
             submission__problem_id__in=[p.problem_id for p in problems],
@@ -2359,12 +2362,10 @@ class ContestAIDetectionView(ContestAIDetectionMixin, TitleMixin, DetailView):
             self.request.GET.get("page")
         )
         participants = {
-            row["submission__user_id"]: (
-                row["submission__user__user__username"],
-                row["flagged"],
-            )
-            for row in page.object_list
+            row["submission__user_id"]: row["flagged"] for row in page.object_list
         }
+        Profile.get_cached_instances(*participants)
+        Profile.prefetch_cache_public_identity(*participants)
         context.update(
             review_only=review_only,
             by_name=by_name,
@@ -2395,8 +2396,8 @@ class ContestAIDetectionView(ContestAIDetectionMixin, TitleMixin, DetailView):
             problems=problems,
             page=page,
             rows=[
-                (username, [cells[uid, p.problem_id] for p in problems], total)
-                for uid, (username, total) in participants.items()
+                (uid, [cells[uid, p.problem_id] for p in problems], total)
+                for uid, total in participants.items()
             ],
         )
         return context

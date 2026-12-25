@@ -623,6 +623,11 @@ urlpatterns = [
         paged_list_view(submission.AllFriendSubmissions, "all_friend_submissions"),
     ),
     re_path(
+        r"^src/(?P<submission>\d+)/preview$",
+        submission.SubmissionSourcePreview.as_view(),
+        name="submission_source_preview",
+    ),
+    re_path(
         r"^src/(?P<submission>\d+)/raw$",
         submission.SubmissionSourceRaw.as_view(),
         name="submission_source_raw",
