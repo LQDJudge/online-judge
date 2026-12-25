@@ -1,13 +1,11 @@
 <dialog class="review-dialog" id="ai-source" aria-labelledby="ai-source-title">
   <div class="review-dialog-heading">
-    <div>
-      <h3 id="ai-source-title">{{ _('Source code') }}</h3>
-      <div class="gray"></div>
-    </div>
+    <h3 id="ai-source-title">{{ _('Source code') }}</h3>
     <form method="dialog">
       <button class="action-btn small outlined" type="submit" autofocus aria-label="{{ _('Close') }}"><i class="fa fa-times" aria-hidden="true"></i></button>
     </form>
   </div>
+  <div class="gray"></div>
   <div class="ai-source-content"></div>
   <div class="review-dialog-actions">
     <span role="status" data-loading="{{ _('Loading…') }}" data-error="{{ _('Could not load the source code.') }}"></span>

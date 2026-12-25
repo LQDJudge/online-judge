@@ -7,28 +7,19 @@
 
 {% block two_col_media %}
   <style>
-    .ai-report .ranking-table-wrapper { max-height: 70vh; margin-top: .75em; }
-    .ai-report .ranking-filters-primary, .ai-report .ranking-actions { flex-wrap: wrap; }
-    .ai-report .user-with-img a { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .ai-report #users-table .ai-score { position: relative; white-space: nowrap; flex-direction: row !important; gap: .35em; }
-    .ai-report #users-table .ai-score + .ai-score { margin-top: 2px; }
-    .ai-report #users-table a.ai_like, .ai-report .ai_like { color: #99420a; background: #ffebd7; }
-    .ai-report #users-table a.historical_like, .ai-report .historical_like { color: #146457; background: #e5f5ef; }
-    .ai-report #users-table a.uncertain, .ai-report .uncertain { color: #415775; background: #edf2f9; }
-    .ai-report #users-table a.insufficient_evidence, .ai-report .insufficient_evidence { color: #586575; background: #f1f2f2; }
-    .ai-report #users-table .ai-score:hover, .ai-report .ai-score:focus-visible { outline: 1px solid currentColor; }
-    #ai-source .review-dialog-heading { flex-wrap: nowrap; overflow-wrap: anywhere; }
+    .ai-report .ranking-table-wrapper { max-height: 70vh; }
     #ai-source .highlight pre { max-height: 50vh; overflow: auto; }
   </style>
 {% endblock %}
 
 {% block middle_content %}
+  {% set tones = {'ai_like': 'orange', 'historical_like': 'green', 'uncertain': 'blue', 'insufficient_evidence': 'gray'} %}
   {% set icons = {'ai_like': 'fa-flag', 'historical_like': 'fa-history', 'uncertain': 'fa-question-circle', 'insufficient_evidence': 'fa-minus-circle'} %}
   {% set completed = report and report.completed_at %}
   {% set pending = cooldown and report.request_id %}
   {% set sort = 'name' if by_name else 'score' %}
   {% set subset = 'review' if review_only else 'all' %}
-  <section class="contest-ranking-page ai-report">
+  <section class="contest-ranking-page review-workspace ai-report">
     <div class="ranking-filters-primary">
       <div>
         <h2>{{ _('AI detection') }}</h2>
@@ -51,17 +42,17 @@
       {{ _('For manual review only. A score measures similarity to AI-generated code and cannot prove misconduct.') }}
     </p>
     {% if completed and participant_count %}
-      <div class="ranking-filters-primary">
-        <div class="ranking-actions">
+      <p class="ranking-filters-primary">
+        <span class="ranking-filters-group">
           <a class="action-btn small {{ 'outlined' if review_only }}" href="?filter=all&amp;sort={{ sort }}" {% if not review_only %}aria-current="page"{% endif %}>{{ _('All participants') }} <b>{{ participant_count }}</b></a>
           <a class="action-btn small {{ 'outlined' if not review_only }}" href="?filter=review&amp;sort={{ sort }}" {% if review_only %}aria-current="page"{% endif %}>{{ _('With AI-like results') }} <b>{{ review_count }}</b></a>
-        </div>
+        </span>
         <a class="action-btn small outlined" href="?filter={{ subset }}&amp;sort={{ 'score' if by_name else 'name' }}"
            title="{{ _('Sort by highest score') if by_name else _('Sort by participant') }}">
           <i class="fa {{ 'fa-sort-alpha-down' if by_name else 'fa-sort-amount-down' }}" aria-hidden="true"></i>
           {{ _('Participant') if by_name else _('Highest score first') }}
         </a>
-      </div>
+      </p>
       {% if rows %}
         <div class="ranking-table-wrapper" role="region" aria-label="{{ _('Benchmark AI score') }}" tabindex="0">
           <table id="users-table" class="table striped no-border modern">
@@ -85,14 +76,16 @@
                   <td class="rank-td">{{ total }}</td>
                   <td class="user-name" role="rowheader"><div>{{ link_user(uid, show_image=True) }}</div></td>
                   {% for cell in cells %}
-                    <td class="problem-score-col">
+                    <td class="points problem-score-col">
                       {% for language, submission_id, decision, probability in cell %}
-                        <a class="ai-score {{ decision.value }}" href="{{ url('submission_status', submission_id) }}"
-                           data-source="{{ url('submission_source_preview', submission_id) }}" aria-haspopup="dialog"
+                        <a class="ai-score review-status-badge {{ tones[decision.value] }}" href="{{ url('submission_status', submission_id) }}"
+                           data-source="{{ url('submission_source_preview', submission_id) }}" aria-haspopup="dialog" aria-describedby="legend-{{ decision.value }}"
                            title="{{ language }} · {{ decision.label }}{% if probability is not none %} · {{ _('Benchmark AI score') }}{% endif %}">
-                          <strong>{% if decision.value == 'ai_like' %}<i class="fa fa-flag" aria-hidden="true"></i> {% endif %}{% if probability is none %}—{% elif probability < 0.01 %}&lt;1%{% elif probability > 0.99 %}&gt;99%{% else %}{{ '%.1f'|format(100 * probability) }}%{% endif %}</strong>
-                          <small>{{ 'Py' if language == 'Python' else language }}</small>
-                          <span class="sr-only">{{ decision.label }}</span>
+                          <span>
+                            {% if decision.value == 'ai_like' %}<i class="fa fa-flag" aria-hidden="true"></i>{% endif %}
+                            <strong>{% if probability is none %}—{% elif probability < 0.01 %}&lt;1%{% elif probability > 0.99 %}&gt;99%{% else %}{{ '%.1f'|format(100 * probability) }}%{% endif %}</strong>
+                            <small>{{ 'Py' if language == 'Python' else language }}</small>
+                          </span>
                         </a>
                       {% else %}
                         <span class="gray">—</span>
@@ -106,7 +99,7 @@
         </div>
         <p class="ranking-filters-display">
           {% for decision in decisions %}
-            <small class="{{ decision.value }}"><i class="fa {{ icons[decision.value] }}" aria-hidden="true"></i> {{ decision.label }}</small>
+            <small id="legend-{{ decision.value }}" class="review-status-badge {{ tones[decision.value] }}"><i class="fa {{ icons[decision.value] }}" aria-hidden="true"></i> {{ decision.label }}</small>
           {% endfor %}
           <small class="gray">{{ _('Select a score to preview the code.') }}</small>
         </p>
