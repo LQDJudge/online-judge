@@ -377,7 +377,7 @@ It is assumed you have completed the [Installation](#installation) steps (databa
 
 ## Manual updates on the existing LQDOJ host
 
-From `~/online-judge` on the server, run as the site owner. The first run treats the two installed checkouts as deployed. After installing the script, let it pull updates.
+From `~/online-judge` on the server, run as the site owner. The first run uses the installed checkouts as its Git baseline and discovers the existing local judges. To provision a new host, see [Bridge and local judges](#bridge-and-local-judges-docker). After installing the script, let it pull updates.
 
 ```bash
 ./deploy.py --dry-run   # Fetch both master branches and preview the plan
@@ -529,69 +529,19 @@ sudo certbot --nginx -d <your domain>
 
 Certbot will automatically modify the Nginx config to add SSL. If you enable SSL, uncomment the SSL settings in `local_settings.py` (see [Pre-deployment Configuration](#pre-deployment-configuration)).
 
-## Bridge (Docker)
+## Bridge and local judges (Docker)
 
-LQDOJ runs the bridge in Docker (instead of Supervisor as in standard DMOJ). The Docker files are in [`.docker/bridge/`](.docker/bridge/).
+On the LQDOJ host, the deployment command uses the existing site database, `~/dmojsite` virtual environment, `~/online-judge/dmoj/local_settings.py`, local MariaDB and Memcached sockets, and Docker with host networking. Keep ports 9998 and 9999 available. The bridge build uses the repository Dockerfile and mounts the private settings read-only at runtime.
 
-Build the bridge image (run from the parent of the `online-judge` directory):
-
-```bash
-.docker/bridge/build.sh
-```
-
-Start the bridge:
+Clone [judge-server](https://github.com/LQDJudge/judge-server) once if needed.
 
 ```bash
-.docker/bridge/run.sh
+git clone https://github.com/LQDJudge/judge-server.git ~/judge-server
 ```
-
-The bridge uses `--network=host` so it can connect to the host's database on `127.0.0.1` and be reachable by judges on port 9999.
-
-Verify the bridge is running:
-
-```bash
-docker logs bridge
-```
-
-## Judge Setup (Docker)
-
-LQDOJ uses Docker-based judges built from the [DMOJ judge-server](https://github.com/DMOJ/judge-server). Scripts are in [`.docker/judge/`](.docker/judge/).
-
-### Build the Judge Image
-
-Clone the judge-server repo alongside the online-judge directory (if not already done):
-
-```bash
-git clone https://github.com/LQDJudge/judge-server.git
-```
-
-Then build the Docker image:
-
-```bash
-.docker/judge/build_image.sh
-```
-
-By default the script looks for `judge-server/` next to `online-judge/`. Set `JUDGE_SERVER_DIR` to override.
-
-> **Tip:** The full `tierlqdoj` image includes all runtimes and takes a long time to build. For a quick start, you can build `tier1` instead (Python 2/3, C/C++, Java 8, Pascal):
-> ```bash
-> cd judge-server/.docker && make judge-tier1
-> ```
-> Then set `JUDGE_IMAGE=vnoj/judge-tier1:latest` when running judges.
-
-### Register Judges
-
-Register judges in the site database (run from the `online-judge` directory with virtualenv activated):
-
-```bash
-.docker/judge/register_judges.sh 1 10 '<authentication key>'
-```
-
-This registers `judge1` through `judge10` with the given key. You can also add judges via the admin panel: **Admin** -> **Judges** -> **Add Judge**.
 
 ### Judge Configuration
 
-Create a config file in your problems directory (e.g., `/mnt/problems/__conf__/general.yml`). A full sample is at [`sample_conf/judge.yml`](sample_conf/judge.yml). The judge name is passed via the command line, so the config only needs the key and paths:
+Create a config file in your problems directory (e.g., `~/problems/__conf__/general.yml`). A full sample is at [`sample_conf/judge.yml`](sample_conf/judge.yml). The judge name is passed via the command line, so the config only needs the key and paths:
 
 ```yaml
 key: '<authentication key>'
@@ -613,29 +563,18 @@ runtime:
 
 Note: the `problem_storage_globs` uses `/problems/` because that's the mount point inside the Docker container.
 
-### Start Judges
-
-Set `PROBLEMS_DIR` to your problems directory before running judges:
+### Start the bridge and judges
 
 ```bash
-export PROBLEMS_DIR=/path/to/problems
+cd ~/online-judge
+./deploy.py --judge-range 1 10 --dry-run
+./deploy.py --judge-range 1 10
+~/dmojsite/bin/python manage.py bridge_status
 ```
 
-Start a single judge:
+The inclusive range registers missing accounts from the private YAML key. Blocked accounts and mismatched keys stop registration. The script builds missing images, starts the bridge first and brings up one judge at a time. A ready judge reports a heartbeat, supported problems and runtimes.
 
-```bash
-.docker/judge/start_judge.sh judge1
-```
-
-Start multiple judges at once:
-
-```bash
-.docker/judge/start_judges.sh 1 5
-```
-
-This starts `judge1` through `judge5`. Each judge runs in its own Docker container with `--network=host`.
-
-Verify judges are connected in **Admin** -> **Judges** — they should appear as online.
+Subsequent `./deploy.py` runs remember the local judge names in `.git/lqdoj-deployed.json`, create missing containers and start stopped ones. A missing `latest` image tag triggers a build even without Git changes. An image-only repair leaves running containers alone. Ranges add judges and never remove them. To add two more, run `./deploy.py --judge-range 11 12`. Use `--judges` only to force a rolling replacement. For bridge logs use `tail -f ~/tmp_docker/bridge.log`.
 
 ### Judges on Separate Servers
 
@@ -677,13 +616,12 @@ inactive-account cleanup, score recomputation, contribution recomputation,
 organization-private flag sync, and auto-review reapers.
 
 Use cron only for server/infrastructure scripts that should stay outside the
-Django worker process, such as backups, bridge container restarts, or external ML
+Django worker process, such as backups or external ML
 pipelines. Example production crontab entries:
 
 ```crontab
 0 2 * * * /home/ubuntu/backup/backup.sh >> /home/ubuntu/backup/backup.log 2>&1
 0 3 * * * /home/ubuntu/cronjobs/ml_gen_data.sh
-30 2 * * * /home/ubuntu/bridge/run.sh >> /home/ubuntu/bridge/cron.log 2>&1
 ```
 
 ---
@@ -1208,69 +1146,19 @@ sudo certbot --nginx -d <domain của bạn>
 
 Certbot sẽ tự động chỉnh sửa cấu hình Nginx để thêm SSL. Nếu bật SSL, bỏ comment các cài đặt SSL trong `local_settings.py`.
 
-### Bridge (Docker)
+### Bridge và máy chấm cục bộ (Docker)
 
-LQDOJ chạy bridge trong Docker (thay vì Supervisor như DMOJ chuẩn). Các file Docker nằm trong [`.docker/bridge/`](.docker/bridge/).
+Trên máy chủ LQDOJ, lệnh triển khai sử dụng cơ sở dữ liệu của website, môi trường ảo `~/dmojsite`, tệp `~/online-judge/dmoj/local_settings.py`, socket MariaDB và Memcached cục bộ cùng Docker dùng mạng của máy chủ. Dành hai cổng 9998 và 9999 cho bridge. Script dùng Dockerfile trong kho mã và gắn tệp cấu hình riêng ở chế độ chỉ đọc khi chạy.
 
-Build image:
-
-```bash
-.docker/bridge/build.sh
-```
-
-Khởi động bridge:
+Nếu chưa có [judge-server](https://github.com/LQDJudge/judge-server), tải kho mã một lần.
 
 ```bash
-.docker/bridge/run.sh
+git clone https://github.com/LQDJudge/judge-server.git ~/judge-server
 ```
-
-Bridge sử dụng `--network=host` để kết nối đến database trên host (127.0.0.1) và để judge kết nối được qua port 9999.
-
-Kiểm tra bridge đang chạy:
-
-```bash
-docker logs bridge
-```
-
-### Cài đặt Judge (Docker)
-
-LQDOJ sử dụng judge chạy trên Docker từ [DMOJ judge-server](https://github.com/DMOJ/judge-server). Các script nằm trong [`.docker/judge/`](.docker/judge/).
-
-#### Build Judge Image
-
-Clone repo judge-server cạnh thư mục online-judge (nếu chưa có):
-
-```bash
-git clone https://github.com/LQDJudge/judge-server.git
-```
-
-Build Docker image:
-
-```bash
-.docker/judge/build_image.sh
-```
-
-Mặc định script tìm `judge-server/` cạnh `online-judge/`. Đặt `JUDGE_SERVER_DIR` để thay đổi.
-
-> **Mẹo:** Image `tierlqdoj` đầy đủ chứa tất cả runtime và build rất lâu. Để test nhanh, có thể build `tier1` (Python 2/3, C/C++, Java 8, Pascal):
-> ```bash
-> cd judge-server/.docker && make judge-tier1
-> ```
-> Sau đó đặt `JUDGE_IMAGE=vnoj/judge-tier1:latest` khi chạy judge.
-
-#### Đăng ký Judge
-
-Đăng ký judge vào database (chạy từ thư mục `online-judge` với virtualenv đã activate):
-
-```bash
-.docker/judge/register_judges.sh 1 10 '<authentication key>'
-```
-
-Lệnh trên đăng ký `judge1` đến `judge10`. Bạn cũng có thể thêm qua admin: **Admin** -> **Judges** -> **Add Judge**.
 
 #### Cấu hình Judge
 
-Tạo file cấu hình trong thư mục problems (ví dụ: `/mnt/problems/__conf__/general.yml`). File mẫu đầy đủ tại [`sample_conf/judge.yml`](sample_conf/judge.yml). Tên judge được truyền qua command line, nên file cấu hình chỉ cần key và đường dẫn:
+Tạo file cấu hình trong thư mục problems (ví dụ: `~/problems/__conf__/general.yml`). File mẫu đầy đủ tại [`sample_conf/judge.yml`](sample_conf/judge.yml). Tên judge được truyền qua command line, nên file cấu hình chỉ cần key và đường dẫn:
 
 ```yaml
 key: '<authentication key>'
@@ -1285,27 +1173,18 @@ runtime:
 
 Lưu ý: `problem_storage_globs` dùng `/problems/` vì đó là mount point bên trong Docker container.
 
-#### Khởi động Judge
-
-Đặt `PROBLEMS_DIR` trỏ đến thư mục problems trước khi chạy:
+#### Khởi động bridge và máy chấm
 
 ```bash
-export PROBLEMS_DIR=/path/to/problems
+cd ~/online-judge
+./deploy.py --judge-range 1 10 --dry-run
+./deploy.py --judge-range 1 10
+~/dmojsite/bin/python manage.py bridge_status
 ```
 
-Khởi động một judge:
+Script đăng ký các máy chấm còn thiếu trong khoảng từ 1 đến 10 bằng khóa trong tệp YAML riêng. Nếu máy đã bị chặn hoặc khóa không khớp, bước đăng ký sẽ dừng. Script tạo image còn thiếu, khởi động bridge trước rồi lần lượt khởi động các máy chấm. Máy chấm phải phản hồi và báo danh sách bài cùng ngôn ngữ.
 
-```bash
-.docker/judge/start_judge.sh judge1
-```
-
-Khởi động nhiều judge cùng lúc:
-
-```bash
-.docker/judge/start_judges.sh 1 5
-```
-
-Kiểm tra judge đã kết nối trong **Admin** -> **Judges** — judge sẽ hiển thị trạng thái online.
+Các lần chạy `./deploy.py` tiếp theo dùng danh sách tên đã lưu trong `.git/lqdoj-deployed.json` để tạo lại container bị mất và khởi động container đã dừng. Khi thiếu thẻ `latest`, script tạo lại image kể cả khi mã nguồn không đổi. Nếu chỉ thiếu image, các container đang chạy được giữ nguyên. Để thêm hai máy, dùng `./deploy.py --judge-range 11 12`. Thao tác này không xóa máy khác. Cờ `--judges` buộc thay lần lượt toàn bộ máy chấm. Xem nhật ký bridge bằng `tail -f ~/tmp_docker/bridge.log`.
 
 #### Judge trên server riêng
 
@@ -1346,12 +1225,11 @@ worker. Nhóm này bao gồm moderation, dọn notification, dọn session, dọ
 không hoạt động, tính lại score, tính lại contribution, đồng bộ cờ
 organization-private và các reaper của auto-review.
 
-Chỉ dùng cron cho script hạ tầng nằm ngoài Django worker, ví dụ backup, restart
-container bridge hoặc pipeline ML bên ngoài. Ví dụ crontab production:
+Chỉ dùng cron cho script hạ tầng nằm ngoài Django worker, ví dụ backup
+hoặc pipeline ML bên ngoài. Ví dụ crontab production:
 
 ```crontab
 0 2 * * * /home/ubuntu/backup/backup.sh >> /home/ubuntu/backup/backup.log 2>&1
 0 3 * * * /home/ubuntu/cronjobs/ml_gen_data.sh
-30 2 * * * /home/ubuntu/bridge/run.sh >> /home/ubuntu/bridge/cron.log 2>&1
 ```
 </details>
