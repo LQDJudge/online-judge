@@ -388,6 +388,8 @@ Both commands fetch Git metadata for `online-judge` and `~/judge-server`. A prev
 
 A new judge-server revision triggers a rolling update. Each judge must reconnect, send a heartbeat and advertise problems and runtimes before the next replacement. An interrupted submission may run again. A failed replacement attempts to restore that container and stops the rollout. Rerun `./deploy.py` to resume. Successful service revisions and individual judge progress are saved in `.git/lqdoj-deployed.json`. Earlier successful steps and database changes stay in place.
 
+After a successful deployment, each service keeps `:latest` and the last distinct image as `:previous`. Once both tags exist, the script removes older release and rollback tags for `bridge` and `vnoj/judge-tierlqdoj`, skipping images used by any container, including stopped ones. It also clears unused Docker build cache older than seven days across the host’s builder. Dry runs, failed deployments and runs with no changes skip cleanup. Cleanup errors produce a warning.
+
 Use `--web`, `--celery`, `--migrate`, `--bridge` or `--judges` to force additional steps. Forcing `--judges` starts a full roll even if some judges already updated.
 
 ## Pre-deployment Configuration
@@ -1004,6 +1006,8 @@ Trong `~/online-judge` trên máy chủ, chạy lệnh bằng tài khoản vận
 Cả hai lệnh đều chạy Git fetch cho `online-judge` và `~/judge-server`. Chế độ xem trước giữ nguyên thư mục làm việc, trạng thái triển khai và các dịch vụ. Khi triển khai, script chỉ cập nhật nhánh master sạch theo kiểu fast-forward. Dựa trên các tệp thay đổi, script cập nhật thư viện, **tự động áp dụng migration**, biên dịch bản dịch và tài nguyên tĩnh, nạp lại web, khởi động lại Celery và beat (cần sudo) hoặc tạo lại bridge. Kiểm tra migration trước khi triển khai. Khi cập nhật bridge, script đợi hàng đợi trống rồi tạm ngắt kết nối tất cả máy chấm.
 
 Khi judge-server có phiên bản mới, script thay lần lượt từng máy chấm. Máy vừa thay phải kết nối lại, phản hồi và báo danh sách bài cùng ngôn ngữ trước khi thay máy tiếp theo. Bài đang chấm có thể được chấm lại. Nếu gặp lỗi, script thử khôi phục container đang thay rồi dừng. Chạy lại `./deploy.py` để tiếp tục. Tệp `.git/lqdoj-deployed.json` lưu phiên bản của từng dịch vụ và tiến độ từng máy chấm. Các bước đã thành công và thay đổi cơ sở dữ liệu vẫn được giữ nguyên.
+
+Sau khi triển khai thành công, mỗi dịch vụ giữ image hiện tại với thẻ `:latest` và image khác gần nhất với thẻ `:previous`. Khi đã có cả hai thẻ, script xóa các thẻ phát hành và khôi phục cũ hơn của `bridge` và `vnoj/judge-tierlqdoj`, bỏ qua image mà bất kỳ container nào đang dùng, kể cả container đã dừng. Script cũng dọn bộ nhớ đệm build Docker không dùng quá 7 ngày trên toàn bộ builder của máy chủ. Nếu chỉ xem trước, triển khai thất bại hoặc không có thay đổi, script bỏ qua bước dọn dẹp. Nếu dọn dẹp gặp lỗi, script hiển thị cảnh báo.
 
 Thêm `--web`, `--celery`, `--migrate`, `--bridge` hoặc `--judges` để buộc chạy thêm bước tương ứng. Cờ `--judges` cập nhật lại toàn bộ máy chấm kể cả những máy đã cập nhật.
 
