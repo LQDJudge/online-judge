@@ -84,7 +84,6 @@
                           <span>
                             {% if decision.value == 'ai_like' %}<i class="fa fa-flag" aria-hidden="true"></i>{% endif %}
                             <strong>{% if probability is none %}—{% elif probability < 0.01 %}&lt;1%{% elif probability > 0.99 %}&gt;99%{% else %}{{ '%.1f'|format(100 * probability) }}%{% endif %}</strong>
-                            <small>{{ 'Py' if language == 'Python' else language }}</small>
                           </span>
                         </a>
                       {% else %}
