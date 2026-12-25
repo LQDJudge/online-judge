@@ -454,6 +454,10 @@ class FakeSubmissionForGradingEnd:
 
 
 class JudgeHandlerGradingEndTests(TestCase):
+    def setUp(self):
+        # Keep these grading lifecycle tests independent of review evidence queries.
+        self.enterContext(patch("judge.bridge.judge_handler._queue_review_freshness"))
+
     def test_grading_end_saves_verdict_queues_result_json_then_frees_judge(self):
         calls = []
         submission = FakeSubmissionForGradingEnd(calls)

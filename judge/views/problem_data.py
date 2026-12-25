@@ -1,21 +1,24 @@
+import hashlib
 import json
 import mimetypes
 import os
+import time
 import uuid
+from copy import copy
 from itertools import chain
-import shutil
-from tempfile import gettempdir
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from zipfile import BadZipfile, ZipFile
-
-import reversion
-from celery.result import AsyncResult
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.core.files import File
-from django.core.files.base import ContentFile
+from django.core import signing
 from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
+from django.core.files.uploadedfile import UploadedFile
+from django.db import transaction
+from django.db.models import FileField
 from django.forms import (
     BaseModelFormSet,
     HiddenInput,
@@ -34,6 +37,10 @@ from django.utils.html import escape, format_html, json_script
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext as _, gettext_lazy
 from django.views.generic import DetailView, View
+
+import reversion
+import yaml
+from celery.result import AsyncResult
 
 from judge.highlight_code import highlight_code
 from judge.content_mutation import (
@@ -56,7 +63,7 @@ from judge.models import (
 )
 from judge.utils.generator_static_package import build_generator_static_package
 from judge.utils.permissions import can_use_ai_features
-from judge.utils.problem_data import ProblemDataCompiler
+from judge.utils.problem_data import ProblemDataCompiler, ProblemDataError
 from judge.utils.unicode import utf8text
 from judge.utils.views import TitleMixin
 from judge.widgets.fine_uploader import (
@@ -119,6 +126,16 @@ def checker_args_cleaner(self):
 
 class ProblemDataForm(ModelForm):
     def clean_zipfile(self):
+        upload = self.files.get(self.add_prefix("zipfile"))
+        user = getattr(getattr(self, "request", None), "user", None)
+        if upload and not upload.name.lower().endswith(".zip"):
+            raise ValidationError(_("Your zip file is invalid!"))
+        if (
+            upload
+            and upload.size > MAX_TESTDATA_FILE_SIZE
+            and not (user and user.is_superuser)
+        ):
+            raise ValidationError(ZIP_SIZE_ERROR)
         if hasattr(self, "zip_valid") and not self.zip_valid:
             raise ValidationError(_("Your zip file is invalid!"))
         return self.cleaned_data["zipfile"]
@@ -313,7 +330,9 @@ class ProblemSignatureGraderFormSet(BaseModelFormSet):
         languages = []
         for form in self.forms:
             if form.cleaned_data and not form.cleaned_data.get("DELETE", False):
-                language = form.cleaned_data["language"]
+                language = form.cleaned_data.get("language")
+                if not language:
+                    continue
                 if language in languages:
                     form.add_error("language", _("Each language must be unique."))
                 languages.append(language)
@@ -330,7 +349,6 @@ class ProblemCaseFormSet(
         self.valid_files = kwargs.pop("valid_files", None)
         self.problem_time_limit = kwargs.pop("problem_time_limit", None)
         self.enforce_total_time_limit = kwargs.pop("enforce_total_time_limit", False)
-        self.require_test_cases = kwargs.pop("require_test_cases", False)
         super(ProblemCaseFormSet, self).__init__(*args, **kwargs)
 
     def _construct_form(self, i, **kwargs):
@@ -369,7 +387,7 @@ class ProblemCaseFormSet(
         if any(self.errors):
             return
 
-        if self.require_test_cases and num_tests == 0:
+        if num_tests == 0:
             raise ValidationError(
                 _(
                     "At least one test case must be configured. Uploading a ZIP file "
@@ -475,6 +493,147 @@ class ProblemSubmissionDiff(TitleMixin, ProblemMixin, DetailView):
         return context
 
 
+ZIP_TTL = 24 * 60 * 60
+ZIP_SALT = "problem-data-zip"
+ZIP_SIZE_ERROR = gettext_lazy(
+    "File size exceeds 50 MB limit. Contact admin for larger uploads."
+)
+
+
+def _zip_folder():
+    return Path(settings.CHUNK_UPLOAD_DIR) / "problem-zips"
+
+
+def _archive_files(source):
+    with ZipFile(source) as archive:
+        return [entry.filename for entry in archive.infolist() if not entry.is_dir()]
+
+
+def _pending_zip(request, problem):
+    token = request.POST.get("pending_zip")
+    if not token:
+        return None
+    owner, problem_id, key, name = signing.loads(token, salt=ZIP_SALT, max_age=ZIP_TTL)
+    if (
+        owner != request.user.pk
+        or problem_id != problem.pk
+        or "problem-data-zipfile" in request.FILES
+    ):
+        raise signing.BadSignature
+    path = _zip_folder() / key
+    request.FILES["problem-data-zipfile"] = UploadedFile(
+        path.open("rb"), name=name, size=path.stat().st_size
+    )
+    return path
+
+
+def _proposed_files(instance, problem, names, active):
+    """Resolve new upload names the same way FileField will, without saving."""
+    proposed = copy(instance)
+    proposed.problem = problem
+    for field in instance._meta.fields:
+        if not isinstance(field, FileField):
+            continue
+        value = getattr(instance, field.name)
+        if not value or (value._committed and field.name not in active):
+            continue
+        name = value.name
+        if not value._committed:
+            name = field.generate_filename(proposed, name)
+            setattr(proposed, field.name, name)
+        elif not value.storage.exists(name):
+            raise ProblemDataError(
+                _("File %(name)s is missing. Upload it again.") % {"name": name}
+            )
+        if name in names or len(name) > field.max_length:
+            raise ProblemDataError(
+                _("Use a different filename for %(name)s.") % {"name": name}
+            )
+        names.add(name)
+    return proposed
+
+
+def _active_rows(formset):
+    expected = {row.pk for row in formset.get_queryset()}
+    submitted = [f.instance.pk for f in formset.initial_forms]
+    if len(submitted) != len(expected) or set(submitted) != expected:
+        raise ProblemDataError(
+            _("Test data rows have changed. Reload the page before saving.")
+        )
+    return [
+        f.instance
+        for f in formset.forms
+        if f.cleaned_data and not f.cleaned_data.get("DELETE")
+    ]
+
+
+def _prepare_test_data(problem, data, cases, graders, files):
+    names = {problem.code + "/init.yml"}
+    active = {"zipfile", "generator", "testcase_validator"}
+    if data.checker in ("customcpp", "testlib", "testlibcms"):
+        active.add("custom_checker_cpp")
+    if data.checker in ("interact", "interacttl"):
+        active.add("interactive_judge")
+    if data.communication_num_processes:
+        active.add("communication_manager")
+    data = _proposed_files(data, problem, names, active)
+    grader_fields = {"handler", "header"} if data.use_ioi_signature else set()
+    graders = [_proposed_files(g, problem, names, grader_fields) for g in graders]
+    communication = data.communication_manager and data.communication_num_processes
+    if data.is_communication and not communication:
+        raise ProblemDataError(
+            _("Communication problems require a manager and a process count.")
+        )
+    if (
+        data.use_ioi_signature
+        and communication
+        and not any(g.language == "c" for g in graders)
+    ):
+        raise ProblemDataError(
+            _("Communication problems with a signature require a C/C++ grader.")
+        )
+    if data.use_ioi_signature and not graders:
+        raise ProblemDataError(_("Add at least one signature grader."))
+    if data.use_ioi_signature and any(
+        g.language == "c" and not g.header for g in graders
+    ):
+        raise ProblemDataError(_("Invalid signature header for C/C++"))
+    if (
+        data.checker in ("customcpp", "testlib", "testlibcms")
+        and not data.custom_checker_cpp
+        and not (data.checker != "customcpp" and communication)
+    ):
+        raise ProblemDataError(
+            _("Upload the C++ checker file for the selected checker.")
+        )
+    if data.checker in ("interact", "interacttl") and not data.interactive_judge:
+        raise ProblemDataError(
+            _("Upload the interactor file for the selected checker.")
+        )
+    if not data.generator and any(c.generator_args for c in cases if c.type != "E"):
+        raise ProblemDataError(
+            _("Upload a generator or remove the generator arguments.")
+        )
+    cases.sort(key=lambda c: c.order)
+    compiler = ProblemDataCompiler(problem, data, cases, files, graders=graders)
+    return compiler, yaml.safe_dump(compiler.make_init())
+
+
+def _validation_errors(data, cases, graders):
+    def errors(form, prefix=""):
+        for key, messages in form.errors.items():
+            label = form.fields[key].label if key in form.fields else ""
+            for message in messages:
+                yield prefix + (f"{label}: " if label else "") + message
+
+    yield from errors(data)
+    for formset, label in ((cases, _("Test case")), (graders, _("Signature grader"))):
+        yield from formset.non_form_errors()
+        for index, form in enumerate(formset.forms, 1):
+            if not form.cleaned_data.get("DELETE"):
+                yield from errors(form, f"{label} #{index} · ")
+
+
 class ProblemDataView(TitleMixin, ProblemManagerMixin):
     template_name = "problem/data.html"
 
@@ -498,28 +657,19 @@ class ProblemDataView(TitleMixin, ProblemManagerMixin):
             data=self.request.POST if post else None,
             prefix="problem-data",
             files=self.request.FILES if post else None,
-            instance=ProblemData.objects.get_or_create(problem=self.object)[0],
+            instance=ProblemData.objects.filter(problem=self.object).first()
+            or ProblemData(problem=self.object),
         )
         form.request = self.request
         return form
 
-    def has_data_zip(self, data, post=False):
-        if post and "problem-data-zipfile-clear" in self.request.POST:
-            return False
-        if post and "problem-data-zipfile" in self.request.FILES:
-            return True
-        return bool(data.zipfile)
-
-    def get_case_formset(self, files, post=False, data=None):
-        if data is None:
-            data = ProblemData.objects.get_or_create(problem=self.object)[0]
+    def get_case_formset(self, files, post=False):
         return ProblemCaseFormSet(
             data=self.request.POST if post else None,
             prefix="cases",
             valid_files=files,
             problem_time_limit=self.object.time_limit,
             enforce_total_time_limit=not self.request.user.is_superuser,
-            require_test_cases=self.has_data_zip(data, post=post),
             queryset=ProblemTestCase.objects.filter(dataset_id=self.object.pk).order_by(
                 "order"
             ),
@@ -545,30 +695,26 @@ class ProblemDataView(TitleMixin, ProblemManagerMixin):
         )
 
     def get_valid_files(self, data, post=False):
+        if post and "problem-data-zipfile-clear" in self.request.POST:
+            return []
+        upload = self.request.FILES.get("problem-data-zipfile") if post else None
         try:
-            if post and "problem-data-zipfile-clear" in self.request.POST:
-                return []
-            elif post and "problem-data-zipfile" in self.request.FILES:
-                return ZipFile(self.request.FILES["problem-data-zipfile"]).namelist()
-            elif data.zipfile:
-                return ZipFile(data.zipfile.path).namelist()
-        except BadZipfile:
-            return []
-        except FileNotFoundError:
-            return []
+            if upload:
+                return _archive_files(upload)
+            if data.zipfile:
+                return _archive_files(data.zipfile.path)
+        except (BadZipfile, FileNotFoundError, UnicodeDecodeError):
+            return None
         return []
 
     def get_context_data(self, **kwargs):
         context = super(ProblemDataView, self).get_context_data(**kwargs)
         if "data_form" not in context:
             context["data_form"] = self.get_data_form()
-            valid_files = context["valid_files"] = self.get_valid_files(
-                context["data_form"].instance
+            valid_files = context["valid_files"] = (
+                self.get_valid_files(context["data_form"].instance) or []
             )
-            context["data_form"].zip_valid = valid_files is not False
-            context["cases_formset"] = self.get_case_formset(
-                valid_files, data=context["data_form"].instance
-            )
+            context["cases_formset"] = self.get_case_formset(valid_files)
             context["signature_grader_formset"] = self.get_signature_grader_formset()
 
         data = context["data_form"].instance
@@ -596,19 +742,42 @@ class ProblemDataView(TitleMixin, ProblemManagerMixin):
 
     def post(self, request, *args, **kwargs):
         self.object = problem = self.get_object()
+        try:
+            pending = _pending_zip(request, problem)
+        except (signing.BadSignature, FileNotFoundError):
+            return JsonResponse(
+                {"error": _("The ZIP upload expired or is invalid. Upload it again.")},
+                status=400,
+            )
         data_form = self.get_data_form(post=True)
         valid_files = self.get_valid_files(data_form.instance, post=True)
-        data_form.zip_valid = valid_files is not False
-        cases_formset = self.get_case_formset(
-            valid_files, post=True, data=data_form.instance
-        )
+        data_form.zip_valid = valid_files is not None
+        valid_files = valid_files or []
+        cases_formset = self.get_case_formset(valid_files, post=True)
         signature_grader_formset = self.get_signature_grader_formset(post=True)
 
-        if (
-            data_form.is_valid()
-            and cases_formset.is_valid()
-            and signature_grader_formset.is_valid()
-        ):
+        valid = all(
+            [
+                data_form.is_valid(),
+                cases_formset.is_valid(),
+                signature_grader_formset.is_valid(),
+            ]
+        )
+        if valid:
+            try:
+                compiler, init = _prepare_test_data(
+                    problem,
+                    data_form.instance,
+                    _active_rows(cases_formset),
+                    _active_rows(signature_grader_formset),
+                    valid_files,
+                )
+            except ProblemDataError as error:
+                valid = False
+                data_form.add_error(None, error.message)
+
+        ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        if valid:
             changed = (
                 data_form.has_changed()
                 or cases_formset.has_changed()
@@ -626,10 +795,16 @@ class ProblemDataView(TitleMixin, ProblemManagerMixin):
             confirmation = publication_change_confirmation(request, problem, changed)
             if confirmation is not None:
                 return confirmation
+            response = (
+                JsonResponse({"success": True})
+                if ajax
+                else HttpResponseRedirect(request.get_full_path())
+            )
             if not changed:
-                return HttpResponseRedirect(request.get_full_path())
+                return response
             with reversion.create_revision():
-                data = data_form.save()
+                data_form.instance.feedback = ""
+                data_form.save()
                 for case in cases_formset.save(commit=False):
                     case.dataset_id = problem.id
                     case.save()
@@ -645,10 +820,23 @@ class ProblemDataView(TitleMixin, ProblemManagerMixin):
                 reversion.set_user(request.user)
                 reversion.set_comment(_("Updated test data"))
 
-            ProblemDataCompiler.generate(
-                problem, data, problem.cases.order_by("order"), valid_files
+                compiler.publish(init)
+            if pending:
+                transaction.on_commit(
+                    lambda: pending.unlink(missing_ok=True), robust=True
+                )
+            return response
+        if ajax:
+            return JsonResponse(
+                {
+                    "errors": list(
+                        _validation_errors(
+                            data_form, cases_formset, signature_grader_formset
+                        )
+                    )
+                },
+                status=400,
             )
-            return HttpResponseRedirect(request.get_full_path())
         return self.render_to_response(
             self.get_context_data(
                 data_form=data_form,
@@ -748,75 +936,79 @@ class ProblemGeneratorStaticPackageView(ProblemManagerMixin, View):
 
 
 class ProblemZipUploadView(ProblemManagerMixin, View):
-    def dispatch(self, *args, **kwargs):
-        return super(ProblemZipUploadView, self).dispatch(*args, **kwargs)
+    """Keep an upload private until the author applies a valid form."""
 
     def post(self, request, *args, **kwargs):
-        self.object = self.get_object()
-        problem_data = get_object_or_404(ProblemData, problem=self.object)
+        problem = self.get_object()
         form = FineUploadForm(request.POST, request.FILES)
+        invalid = JsonResponse(
+            {"success": False, "error": _("Your zip file is invalid!")}
+        )
+        if not form.is_valid():
+            return invalid
+        attrs = form.cleaned_data
+        name = attrs["qqfilename"]
+        if (
+            len(name.encode()) > 255
+            or not name.lower().endswith(".zip")
+            or "/" in name
+            or "\\" in name
+            or "\x00" in name
+        ):
+            return invalid
+        size = attrs["qqtotalfilesize"] or attrs["qqfile"].size
+        parts = attrs["qqtotalparts"] or 1
+        index = attrs["qqpartindex"] or 0
+        if not 0 <= index < parts or (parts > 1 and attrs["qqpartindex"] is None):
+            return invalid
+        if (
+            not request.user.is_superuser
+            and max(size, attrs["qqfile"].size) > MAX_TESTDATA_FILE_SIZE
+        ):
+            return JsonResponse({"success": False, "error": ZIP_SIZE_ERROR})
 
-        if form.is_valid():
-            # Server-side file size validation for non-superusers
-            # Check on every chunk request to reject early before saving any data
-            total_size = form.cleaned_data.get("qqtotalfilesize") or 0
-            if not request.user.is_superuser and total_size > MAX_TESTDATA_FILE_SIZE:
-                # Clean up any existing chunks for this upload
-                fileuid = form.cleaned_data["qquuid"]
-                chunks_dir = getattr(settings, "CHUNK_UPLOAD_DIR", gettempdir())
-                chunk_folder = os.path.join(chunks_dir, fileuid)
-                if os.path.exists(chunk_folder):
-                    shutil.rmtree(chunk_folder)
+        # Never use client-controlled ids as filesystem paths. Scope resumable
+        # chunks to this editor and problem, even before issuing a signed token.
+        key = (request.user.pk, problem.pk, attrs["qquuid"])
+        attrs["qquuid"] = hashlib.sha256(repr(key).encode()).hexdigest()
+        folder = _zip_folder()
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for old in folder.glob("*.zip"):
+            try:
+                if old.stat().st_mtime < time.time() - ZIP_TTL:
+                    old.unlink()
+            except FileNotFoundError:
+                pass
+        with TemporaryDirectory(dir=folder) as dest:
+            try:
+                handle_upload(attrs["qqfile"], attrs, dest)
+            except FileNotFoundError:
                 return JsonResponse(
                     {
                         "success": False,
                         "error": _(
-                            "File size exceeds 50 MB limit. Contact admin for larger uploads."
+                            "The ZIP upload expired or is invalid. Upload it again."
                         ),
                     }
                 )
-            fileuid = form.cleaned_data["qquuid"]
-            filename = form.cleaned_data["qqfilename"]
-            dest = os.path.join(gettempdir(), fileuid)
-
-            def post_upload():
-                zip_dest = os.path.join(dest, filename)
-                try:
-                    # Check actual file size (can't be faked like qqtotalfilesize)
-                    actual_size = os.path.getsize(zip_dest)
-                    if (
-                        not request.user.is_superuser
-                        and actual_size > MAX_TESTDATA_FILE_SIZE
-                    ):
-                        raise Exception(
-                            _(
-                                "File size exceeds 50 MB limit. Contact admin for larger uploads."
-                            )
-                        )
-
-                    ZipFile(zip_dest).namelist()  # check if this file is valid
-                    with open(zip_dest, "rb") as f:
-                        problem_data.zipfile.delete()
-                        problem_data.zipfile.save(filename, File(f))
-                        request._problem_zip_saved = True
-                        f.close()
-                except Exception as e:
-                    raise Exception(e)
-                finally:
-                    shutil.rmtree(dest)
-
+            path = Path(dest) / name
+            if not path.is_file():  # More chunks are coming.
+                return JsonResponse({"success": True})
+            if (
+                not request.user.is_superuser
+                and path.stat().st_size > MAX_TESTDATA_FILE_SIZE
+            ):
+                return JsonResponse({"success": False, "error": ZIP_SIZE_ERROR})
             try:
-                handle_upload(
-                    request.FILES["qqfile"],
-                    form.cleaned_data,
-                    dest,
-                    post_upload=post_upload,
-                )
-            except Exception as e:
-                return JsonResponse({"success": False, "error": str(e)})
-            return JsonResponse({"success": True})
-        else:
-            return HttpResponse(status_code=400)
+                if path.stat().st_size != size:
+                    raise BadZipfile
+                files = _archive_files(path)
+            except (BadZipfile, UnicodeDecodeError):
+                return invalid
+            key = uuid.uuid4().hex + ".zip"
+            path.rename(folder / key)
+        token = signing.dumps((request.user.pk, problem.pk, key, name), salt=ZIP_SALT)
+        return JsonResponse({"success": True, "token": token, "files": files})
 
 
 class ProblemValidatorView(TitleMixin, ProblemManagerMixin):

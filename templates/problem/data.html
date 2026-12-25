@@ -24,6 +24,41 @@
         $('.problem-data-form a.action-btn, #add-generator-script, #edit-generator-script').hide();
         return;
       {% endif %}
+      var uploading = false;
+      var saving = false;
+      var $pending = $('#pending-zip');
+      var $clear = $('[name="problem-data-zipfile-clear"]');
+      var savedFiles = window.valid_files;
+
+      function updateFiles(files) {
+        window.valid_files = files;
+        window.big_input = files.length > 100;
+        $table.find('tbody:first tr').each(function () {
+          var $row = $(this);
+          $row.find('select[id$=input_file], select[id$=output_file]').each(function () {
+            var $select = $(this);
+            var val = $select.val() || '';
+            if ($select.hasClass('select2-hidden-accessible')) $select.select2('destroy');
+            $select.off('change.problemFile').empty().append(new Option(val, val, true, true));
+          });
+          initFileSelects($row);
+          if ($row.attr('data-type') !== 'C') {
+            $row.find('select[id$=input_file], select[id$=output_file]').siblings('.select2').hide();
+          }
+        });
+      }
+
+      function setUploading(value) {
+        uploading = value;
+        $('.problem-data-form :submit').prop('disabled', uploading || saving);
+      }
+
+      $clear.on('change', function () {
+        $pending.val('');
+        $('#zip-ready').hide();
+        updateFiles(this.checked ? [] : savedFiles);
+      });
+
       $("#problem-data-zipfile_fine_uploader").fineUploader({
         request: {
           endpoint: "{{url('problem_zip_upload', problem.code)}}",
@@ -31,33 +66,13 @@
             'csrfmiddlewaretoken': '{{ csrf_token }}'
           }
         },
+        multiple: false,
         callbacks: {
-          onSubmit: function (id) {
-            var uploader = this;
-            var csrf = '{{ csrf_token }}';
-            return fetch("{{ url('problem_zip_upload', problem.code) }}", {
-              method: 'POST',
-              headers: {
-                'X-CSRFToken': csrf,
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-Review-Save-Probe': '1',
-                'X-Review-Save-Changed': '1'
-              }
-            }).then(function (response) {
-              if (!response.ok && response.status !== 409) throw new Error();
-              return response.json();
-            }).then(function (result) {
-              if (!result.requires_publication_confirmation) return;
-              return window.confirmReviewSave(result).then(function (confirmed) {
-                if (!confirmed) throw new Error();
-                uploader.setParams({
-                  csrfmiddlewaretoken: csrf,
-                  confirm_withdraw_publication: '1',
-                  publication_confirmation_token: result.publication_confirmation_token
-                }, id);
-              });
-            });
-          }
+          onSubmit: function () {
+            if (saving || uploading) return false;
+            setUploading(true);
+          },
+          onCancel: function () { setUploading(false); }
         },
         chunking: {
           enabled: true,
@@ -74,12 +89,15 @@
           sizeError: "{file}: {{ _('File size exceeds 50 MB limit. Contact admin for larger uploads.') }}",
         },
       }).on('complete', function (event, id, name, responseJSON) {
-        if (!responseJSON.success) {
-          alert('Fail to upload: ' + responseJSON.error);
+        setUploading(false);
+        if (!responseJSON.success || !responseJSON.token) {
+          alert(responseJSON.error || {{ _("Your zip file is invalid!")|tojson }});
+          return;
         }
-        else {
-          $('#submit-button').click();
-        }
+        $pending.val(responseJSON.token);
+        $clear.prop('checked', false);
+        $('#zip-ready').show().find('strong').text(name);
+        updateFiles(responseJSON.files);
       });
       toggle_custom();
 
@@ -102,7 +120,7 @@
       }
 
       var $table = $('#case-table');
-      $table.on('add-row', function (e, $tr) {
+      function initFileSelects($tr) {
         // The server already renders input_file/output_file as <select>
         // elements (CaseFileSelectWidget), each with a single option for the
         // current value. We only need to wire up Select2 + autofill — no DOM
@@ -117,7 +135,7 @@
             data: window.valid_files,
             allowClear: true,
             placeholder: '',
-          }).val(val).trigger('change').on('change', function () {
+          }).val(val).trigger('change').on('change.problemFile', function () {
             var v = $select.val();
             if (!v) return;
             if ($select.attr('id').endsWith('input_file'))
@@ -126,7 +144,9 @@
               autofill_if_exists($tr.find('select[id$=input_file]'), v.replace(/out(?!.*?out)/, 'in'));
           });
         });
-      });
+      }
+
+      $table.on('add-row', function (e, $tr) { initFileSelects($tr); });
 
       var order = 0;
 
@@ -327,36 +347,15 @@
           );
         {% endif %}
 
-        // Generator toggle logic  
+        // A new generator and its arguments must be editable before the first Apply.
+        $generator.closest('tr').after($tr_generator_script);
+        $tr_generator_script.find('#add-generator-script, #edit-generator-script').on('click', openGeneratorScriptModal);
         function checkGeneratorToggle() {
-          // Check FileEditWidget content for dynamic updates
-          var $contentTextarea = $('#id_problem-data-generator-content');
-          var currentHasGenerator = hasGenerator || ($contentTextarea.length && $contentTextarea.val().trim());
-
-          if (currentHasGenerator) {
-            if (!$tr_generator_script.parent().length) {
-              // Insert generator script row right after generator row
-              $generator.closest("tr").after($tr_generator_script);
-
-              // Attach event handlers to the new buttons
-              $tr_generator_script.find('#add-generator-script, #edit-generator-script').off('click').on('click', function() {
-                openGeneratorScriptModal();
-              });
-            }
-            $tr_generator_script.show();
-          } else {
-            $tr_generator_script.hide();
-          }
-
+          $tr_generator_script.toggle(hasGenerator || $generator[0].files.length > 0 || !!$generator_script.val());
           updateGeneratorScriptButton();
         }
-
-        // Check when content in FileEditWidget changes
-        $(document).off('change.dataPage keyup.dataPage input.dataPage', '#id_problem-data-generator-content');
-        $(document).on('change.dataPage keyup.dataPage input.dataPage', '#id_problem-data-generator-content', checkGeneratorToggle);
-
-        // Initial check
-        setTimeout(checkGeneratorToggle, 100);
+        $generator.on('change', checkGeneratorToggle);
+        checkGeneratorToggle();
       };
 
       // Generator script functions - define early so they're available for toggle
@@ -419,31 +418,26 @@
         return false;
       });
 
-      // Per-row state computed once; the per-row add-row handler reads from
-      // this map instead of walking siblings (was O(n²) via prevAll/nextUntil).
-      var rowDisabled = {};
+      // Keep form indexes stable. Decrementing TOTAL_FORMS for a middle row
+      // would silently drop the last case from the next Apply.
+      function deleteCaseRows($rows) {
+        $rows.find('input[id$=DELETE]').prop('checked', true);
+        $rows.hide();
+        var count = Number($total.val());
+        var initial = Number($('#id_cases-INITIAL_FORMS').val());
+        while (count > initial) {
+          var $last = $('#id_cases-' + (count - 1) + '-DELETE');
+          if (!$last.prop('checked')) break;
+          $last.closest('tr').remove();
+          count--;
+        }
+        $total.val(count);
+        reset_case_row_order();
+      }
 
-      // Inline delete UX: hide the raw DELETE checkbox and replace it with an
-      // × button (matches the contest-edit page pattern in sortable_formset.js).
-      // Saved rows are hidden (Django still needs the DELETE field to persist
-      // the deletion on Apply). New unsaved rows are removed from the DOM and
-      // the formset's TOTAL_FORMS count is decremented so Django doesn't try
-      // to validate the gap.
-      // Single delegated handler for all delete buttons — avoids binding one
-      // handler per row (588 bindings for large problems).
       $table.on('click', '.remove-row-btn', function (e) {
         e.preventDefault();
-        var $tr = $(this).closest('tr');
-        if ($(this).attr('data-has-pk') === 'true') {
-          $tr.find('input[id$=DELETE]').prop('checked', true);
-          $tr.hide();
-        } else {
-          $tr.remove();
-          var $total = $('#id_cases-TOTAL_FORMS');
-          var n = parseInt($total.val(), 10);
-          if (n > 0) $total.val(n - 1);
-        }
-        reset_case_row_order();
+        deleteCaseRows($(this).closest('tr'));
       });
 
       function attachInlineDelete($tr) {
@@ -607,6 +601,38 @@
           if (!filled)
             $(this).find('input[id$=order]').val('');
         });
+      });
+
+      // Keep inline file edits and uploaded files in the browser on validation errors.
+      $('.problem-data-form').on('submit', async function (event) {
+        if (event.isDefaultPrevented()) return;
+        event.preventDefault();
+        if (uploading || saving) return;
+        saving = true;
+        var $errors = $('#test-data-errors').empty();
+        var failure = {{ _("Could not save test data. Please try again.")|tojson }};
+        $(this).find(':submit').prop('disabled', true);
+        try {
+          var response = await fetch(this.action, {
+            method: 'POST',
+            headers: {'X-Requested-With': 'XMLHttpRequest'},
+            body: new FormData(this)
+          });
+          var result = await response.json();
+          if (response.ok && result.success) {
+            window.location.reload();
+            return;
+          }
+          (result.errors || [result.error || failure]).forEach(function (message) {
+            $('<li>').text(message).appendTo($errors);
+          });
+        } catch (error) {
+          $('<li>').text(failure).appendTo($errors);
+        }
+        $(this).find('[name=confirm_withdraw_publication], [name=publication_confirmation_token]').remove();
+        saving = false;
+        $(this).find(':submit').prop('disabled', false);
+        $errors[0].scrollIntoView({block: 'center'});
       });
 
       var $total = $('#id_cases-TOTAL_FORMS');
@@ -1069,23 +1095,7 @@
       }
 
       function removeCaseRowsFrom(visibleRowIndex) {
-        $("#case-table tbody:first tr:visible").each(function(index) {
-          if (index < visibleRowIndex) return;
-
-          var $tr = $(this);
-          var $delete = $tr.find('input[id$=DELETE]');
-          if (!$delete.length) return;
-
-          if ($tr.find('.remove-row-btn').attr('data-has-pk') === 'true') {
-            $delete.prop('checked', true);
-            $tr.hide();
-          } else {
-            $tr.remove();
-            var n = parseInt($total.val(), 10);
-            if (n > 0) $total.val(n - 1);
-          }
-        });
-        reset_case_row_order();
+        deleteCaseRows($table.find('tbody:first tr:visible').slice(visibleRowIndex));
       }
 
       function restoreCaseRowsForRebuild() {
@@ -1278,21 +1288,7 @@
 
       $('#delete-all-btn').click(function(e) {
         e.preventDefault();
-        $("#case-table tbody:first tr").filter(':visible').each(function() {
-          var $tr = $(this);
-          var $delete = $tr.find('input[id$=DELETE]');
-          if ($delete.length) {
-            if ($tr.find('.remove-row-btn').attr('data-has-pk') === 'true') {
-              $delete.prop('checked', true);
-              $tr.hide();
-            } else {
-              $tr.remove();
-              var n = parseInt($total.val(), 10);
-              if (n > 0) $total.val(n - 1);
-            }
-          }
-        });
-        reset_case_row_order();
+        removeCaseRowsFrom(0);
       });
 
       // Auto-detect batch mode from existing rows:
@@ -1546,6 +1542,7 @@
         data-publication-save-warning="{{ _('Saving changes will withdraw the pending publication request. Continue and save the changed draft?') }}">
     <fieldset {% if problem.is_locked and not request.user.is_superuser %}disabled{% endif %}>
       {% csrf_token %}
+      <ul id="test-data-errors" class="errorlist" role="alert"></ul>
       {{ cases_formset.management_form }}
       {% if cases_formset.non_form_errors() %}
         <ul class="errorlist">
@@ -1564,6 +1561,12 @@
             <th>{{ field_label(field) }}</th>
             <td>
               {{ field }}
+              {% if field.name == 'zipfile' %}
+                <input type="hidden" name="pending_zip" id="pending-zip" value="{{ request.POST.get('pending_zip', '') }}">
+                <span id="zip-ready" role="status" {% if not request.POST.get('pending_zip') %}style="display:none"{% endif %}>
+                  <strong></strong> {{ _("ZIP uploaded. Click Apply to save it.") }}
+                </span>
+              {% endif %}
               {{ field.errors }}
               {% if loop.last %}
                 {% for hidden in data_form.hidden_fields() %}{{ hidden }}{% endfor %}
@@ -1796,7 +1799,6 @@
   <td>
     <span style="display:none">{{ form.DELETE }}</span>
     <button type="button" class="remove-row-btn"
-            data-has-pk="{{ 'true' if form['id'].value() else 'false' }}"
             title="{{ _('Remove') }}">
       <i class="fa fa-times red"></i>
     </button>

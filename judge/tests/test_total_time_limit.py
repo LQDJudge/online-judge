@@ -140,17 +140,16 @@ class TotalTimeLimitValidationTest(TestCase):
 
     # ---- Problem data formset (test case save) ----
 
-    def test_data_formset_allows_zero_cases_without_zip(self):
+    def test_data_formset_rejects_zero_cases_without_zip(self):
         formset = ProblemCaseFormSet(
             data=self._formset_data(0),
             prefix="cases",
             valid_files=[],
             problem_time_limit=1.0,
             enforce_total_time_limit=False,
-            require_test_cases=False,
             queryset=ProblemTestCase.objects.none(),
         )
-        self.assertTrue(formset.is_valid(), formset.non_form_errors())
+        self.assertFalse(formset.is_valid())
 
     def test_data_formset_rejects_zero_cases_with_zip(self):
         formset = ProblemCaseFormSet(
@@ -159,7 +158,6 @@ class TotalTimeLimitValidationTest(TestCase):
             valid_files=["1.in", "1.out"],
             problem_time_limit=1.0,
             enforce_total_time_limit=False,
-            require_test_cases=True,
             queryset=ProblemTestCase.objects.none(),
         )
         with override("en"):
@@ -190,7 +188,6 @@ class TotalTimeLimitValidationTest(TestCase):
             valid_files=[],
             problem_time_limit=1.0,
             enforce_total_time_limit=False,
-            require_test_cases=True,
             queryset=ProblemTestCase.objects.filter(id=case.id),
         )
         with override("en"):

@@ -2,14 +2,19 @@ import json
 import tempfile
 from unittest.mock import patch
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.forms import HiddenInput
 from django.test import SimpleTestCase
 from django.utils.translation import override
 
-from judge.models import ProblemData, ProblemTestCase
+from judge.models import Problem, ProblemData, ProblemTestCase
 from judge.utils.problem_data import ProblemDataCompiler, ProblemDataError
 from judge.views.package_import import PackageImportApplyView
-from judge.views.problem_data import ProblemCaseForm, ProblemDataForm
+from judge.views.problem_data import (
+    ProblemCaseForm,
+    ProblemDataForm,
+    _prepare_test_data,
+)
 
 
 class ProblemDataCheckerChoiceTests(SimpleTestCase):
@@ -119,3 +124,46 @@ class ProblemDataCheckerChoiceTests(SimpleTestCase):
                         "type": adapter,
                     },
                 )
+
+
+class TestDataValidationTests(SimpleTestCase):
+    def test_generator_and_mixed_rows_validate_without_writes(self):
+        problem = Problem(code="mixed")
+        data = ProblemData(
+            problem=problem,
+            checker="",
+            generator=SimpleUploadedFile("gen.cpp", b"source"),
+        )
+        generated = ProblemTestCase(
+            order=0, points=1, generator_args="42", is_pretest=False
+        )
+        _, config = _prepare_test_data(problem, data, [generated], [], [])
+        self.assertIn("generator: gen.cpp", config)
+        self.assertFalse(data.generator._committed)
+        static = ProblemTestCase(
+            order=1, points=2, input_file="a.in", output_file="a.out", is_pretest=False
+        )
+        data.zipfile = SimpleUploadedFile("cases.zip", b"zip")
+        _, config = _prepare_test_data(
+            problem, data, [generated, static], [], ["a.in", "a.out"]
+        )
+        self.assertIn("archive: cases.zip", config)
+        self.assertIn("out: a.out", config)
+        with self.assertRaisesMessage(ProblemDataError, "a.out"):
+            _prepare_test_data(problem, data, [generated, static], [], ["a.in"])
+
+    def test_invalid_later_row_does_not_save_normalized_rows(self):
+        data = ProblemData(checker="")
+        first = ProblemTestCase(
+            order=0,
+            points=1,
+            input_file="a.in",
+            output_file="a.out",
+            checker_args="{}",
+            is_pretest=False,
+        )
+        invalid = ProblemTestCase(order=1, points=None)
+        with self.assertRaises(ProblemDataError):
+            ProblemDataCompiler(
+                None, data, [first, invalid], ["a.in", "a.out"]
+            ).make_init()

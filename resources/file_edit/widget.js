@@ -90,6 +90,7 @@ $(document).ready(function () {
     const dataTransfer = new DataTransfer();
     dataTransfer.items.add(newFile);
     fileInput[0].files = dataTransfer.files;
+    fileInput.trigger('change');
 
     $.featherlight.current().close();
   });

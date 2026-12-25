@@ -254,7 +254,6 @@ def _bump_editor_revisions(obj, name, request):
     groups = {
         "problem_data": {"test", "validator", "judging"},
         "problem_data_init": {"test", "validator", "judging"},
-        "problem_zip_upload": {"test"},
         "problem_validator_save": {"validator"},
         "problem_package_import_apply": {"test", "validator", "judging"},
     }.get(name, set())
@@ -348,6 +347,9 @@ class ContentMutationMiddleware:
                 and request.POST.get("preview_contest_problem_submission_delete") == "1"
             ):
                 return self.get_response(request)
+            # ZIP chunks only stage private files. Apply is the mutation.
+            if match.url_name == "problem_zip_upload":
+                return self.get_response(request)
             pending = _request_row(obj)
             impact = _review_impact(obj)
             if request.headers.get("X-Review-Save-Probe") == "1" and match.url_name in {
@@ -357,7 +359,6 @@ class ContentMutationMiddleware:
                 "problem_edit_language_templates",
                 "problem_edit_translations",
                 "problem_data",
-                "problem_zip_upload",
                 "contest_edit",
                 "organization_contest_edit",
             }:
@@ -425,10 +426,6 @@ class ContentMutationMiddleware:
                     return self._confirmation(pending, request, impact)
             before = _read_content_hash(obj) if binding_enabled else None
             response = self.get_response(request)
-            if match.url_name == "problem_zip_upload" and not getattr(
-                request, "_problem_zip_saved", False
-            ):
-                return response
             if _save_succeeded(response):
                 if not model.objects.filter(pk=obj.pk).exists():
                     return response
