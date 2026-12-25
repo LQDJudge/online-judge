@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -135,6 +136,97 @@ class JudgeRolloutTests(TestCase):
         self.hooks.run.assert_not_called()
 
 
+class DockerCleanupTests(TestCase):
+    @patch("deploy.run")
+    @patch("deploy.read", return_value="new")
+    def test_promote_keeps_latest_only_image_and_retires_old_rollback(self, read, run):
+        repo = deploy.JUDGE_IMAGE
+        tags = {
+            f"{repo}:latest": "current",
+            f"{repo}:previous": "sha256:123456789abcdef",
+        }
+        deploy.promote(repo, "candidate", tags)
+        self.assertEqual(
+            run.call_args_list,
+            [
+                call(
+                    "docker tag",
+                    tags[f"{repo}:previous"],
+                    f"{repo}:previous-123456789abc",
+                ),
+                call("docker tag", "current", f"{repo}:previous"),
+                call("docker tag", "candidate", f"{repo}:latest"),
+            ],
+        )
+
+    @patch("deploy.run")
+    @patch("deploy.read", return_value="current")
+    def test_no_rotation_on_identical_rebuild_or_first_install(self, read, run):
+        for tags in ({}, {"bridge:latest": "current", "bridge:previous": "older"}):
+            with self.subTest(tags=tags):
+                run.reset_mock()
+                deploy.promote("bridge", "candidate", tags)
+                run.assert_called_once_with("docker tag", "candidate", "bridge:latest")
+
+    @patch("deploy.run")
+    @patch("deploy.read")
+    def test_removes_only_stale_deployment_tags_and_week_old_cache(self, read, run):
+        tags = {
+            "bridge:latest": "live",
+            "bridge:previous": "rollback",
+            "bridge:release-aaaaaaaaaaaa": "live",
+            "bridge:release-bbbbbbbbbbbb": "rollback",
+            "bridge:release-cccccccccccc": "used",
+            "bridge:previous-deadbeef": "stopped",
+            "bridge:release-01234567": "old",
+            "bridge:previous-0123456789ab": "old",
+            "bridge:manual": "old",
+            "bridge:release-test": "custom",
+            "other/bridge:release-12345678": "unrelated",
+            "python:3.12": "base",
+            f"{deploy.JUDGE_IMAGE}:latest": "worker",
+            f"{deploy.JUDGE_IMAGE}:previous": "spare",
+            f"{deploy.JUDGE_IMAGE}:release-0123456789ab": "obsolete",
+        }
+        read.side_effect = [
+            "running-id\nexited-id",
+            "used\nstopped",
+            "\n".join(f"{ref} {image}" for ref, image in tags.items()),
+        ]
+        deploy.cleanup_docker()
+        read.assert_any_call("docker ps -aq --no-trunc")
+        read.assert_any_call(
+            "docker container inspect -f", "{{.Image}}", "running-id", "exited-id"
+        )
+        self.assertEqual(
+            run.call_args_list,
+            [
+                call("docker image rm --no-prune", "bridge:release-01234567"),
+                call("docker image rm --no-prune", "bridge:previous-0123456789ab"),
+                call(
+                    "docker image rm --no-prune",
+                    f"{deploy.JUDGE_IMAGE}:release-0123456789ab",
+                ),
+                call("docker builder prune --all --force --filter", "until=168h"),
+            ],
+        )
+
+    def test_no_image_removal_without_distinct_known_rollback(self):
+        tags = {"bridge:release-0123456789ab": "legacy"}
+        for ref in ("latest", "previous"):
+            tags[f"bridge:{ref}"] = "same"
+            self.assertEqual(list(deploy.old_releases(tags, set())), [])
+
+    @patch("deploy.run")
+    @patch(
+        "deploy.read", side_effect=["id", subprocess.CalledProcessError(1, "inspect")]
+    )
+    def test_failed_inventory_never_deletes_images(self, read, run):
+        with self.assertRaises(subprocess.CalledProcessError):
+            deploy.cleanup_docker()
+        run.assert_not_called()
+
+
 class DeploymentPlanTests(TestCase):
     def test_changes_select_only_affected_services(self):
         for path, expected in {
@@ -188,6 +280,7 @@ class DeploymentPlanTests(TestCase):
                     "build_bridge",
                     "switch_bridge",
                     "replace",
+                    "cleanup_docker",
                 )
             ),
         ]:
@@ -196,7 +289,10 @@ class DeploymentPlanTests(TestCase):
         self.containers = dict.fromkeys(
             ["judge3", "judge1", "judge2", "bridge"], "running"
         )
-        self.images = {"bridge:latest", deploy.JUDGE_IMAGE + ":latest"}
+        self.images = {
+            "bridge:latest": "old-bridge",
+            deploy.JUDGE_IMAGE + ":latest": "old-judge",
+        }
         self.commands.inventory.return_value = self.containers, self.images
         self.commands.status.return_value = fleet("judge1", "judge2", "judge3")
         self.paths = ""
@@ -211,11 +307,13 @@ class DeploymentPlanTests(TestCase):
         self.invoke(("a", "a"), ("j", "j"))
         self.commands.run.assert_not_called()
         self.commands.status.assert_not_called()
+        self.commands.cleanup_docker.assert_not_called()
         self.assertEqual(json.loads(self.marker.read_text())["web"], "a")
 
     def test_preview_does_not_change_deployed_state(self):
         self.paths = "judge/models/submission.py"
         self.invoke(("a", "b"), ("j", "k"), "--dry-run")
+        self.commands.cleanup_docker.assert_not_called()
         self.commands.run.assert_not_called()
         self.commands.build_bridge.assert_not_called()
         self.commands.replace.assert_not_called()
@@ -226,6 +324,7 @@ class DeploymentPlanTests(TestCase):
         self.commands.switch_bridge.side_effect = [RuntimeError(), None]
         with self.assertRaises(RuntimeError):
             self.invoke(("a", "b"), ("j", "j"))
+        self.commands.cleanup_docker.assert_not_called()
         self.assertEqual(
             json.loads(self.marker.read_text()),
             dict(
@@ -238,12 +337,32 @@ class DeploymentPlanTests(TestCase):
         )
         self.commands.run.reset_mock()
         self.invoke(("b", "b"), ("j", "j"))
-        self.assertEqual(self.commands.run.call_count, 1)
+        self.commands.run.assert_any_call("docker tag", "old-bridge", "bridge:previous")
         self.commands.run.assert_called_with(
             "docker tag", self.commands.build_bridge.return_value, "bridge:latest"
         )
         self.assertEqual(self.commands.switch_bridge.call_count, 2)
         self.assertEqual(json.loads(self.marker.read_text())["bridge"], "b")
+
+    def test_cleanup_only_after_both_rollouts_succeed(self):
+        self.commands.replace.side_effect = [None, RuntimeError(), None, None]
+        with self.assertRaises(RuntimeError):
+            self.invoke(("a", "a"), ("j", "k"), "--bridge")
+        self.commands.cleanup_docker.assert_not_called()
+        self.invoke(("a", "a"), ("k", "k"))
+        self.commands.cleanup_docker.assert_called_once_with()
+        self.assertEqual(self.commands.mock_calls[-1], call.cleanup_docker())
+
+    @patch("sys.stderr")
+    def test_cleanup_failure_warns_without_repeating_successful_rollout(self, stderr):
+        self.commands.cleanup_docker.side_effect = subprocess.CalledProcessError(
+            1, "prune"
+        )
+        self.invoke(("a", "a"), ("j", "k"))
+        self.assertIn("Docker cleanup incomplete", str(stderr.write.call_args_list))
+        self.invoke(("a", "a"), ("k", "k"))
+        self.assertEqual(self.commands.replace.call_count, 3)
+        self.commands.cleanup_docker.assert_called_once_with()
 
     def test_partial_rollout_resumes_at_failed_judge(self):
         self.commands.replace.side_effect = [None, RuntimeError(), None, None]
