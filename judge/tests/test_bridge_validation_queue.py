@@ -16,8 +16,9 @@ from judge.tests.test_bridge_reliability import FakeJudge
 class ValidationQueueTests(TestCase):
     @classmethod
     def setUpTestData(cls):
-        language = Language.objects.create(
-            key="PY3", name="Python", short_name="PY3", common_name="Python"
+        language, _ = Language.objects.update_or_create(
+            key="PY3",
+            defaults={"name": "Python", "short_name": "PY3", "common_name": "Python"},
         )
         cls.profile, _ = Profile.objects.get_or_create(
             user=User.objects.create_user("editor"), defaults={"language": language}

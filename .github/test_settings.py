@@ -20,7 +20,12 @@ DATABASES = {
         "TEST": {"CHARSET": "utf8mb4", "COLLATION": "utf8mb4_general_ci"},
     }
 }
-CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+CACHES = {
+    "default": {"BACKEND": "judge.cache_handler.CacheHandler"},
+    "primary": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+}
+LANGUAGE_CODE = "en"
+POE_API_KEY = "offline-test-placeholder"
 CELERY_BROKER_URL_SECRET = "memory://"
 CELERY_RESULT_BACKEND_SECRET = "cache+memory://"
 COMPRESS_ENABLED = COMPRESS_OFFLINE = False

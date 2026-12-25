@@ -152,13 +152,15 @@ class ContestDetectionTests(TestCase):
     def setUp(self):
         cache.clear()
         self.addCleanup(cache.clear)
-        self.lang = Language.objects.create(
+        self.lang, _ = Language.objects.update_or_create(
             key="PY3",
-            name="Python 3",
-            short_name="PY3",
-            common_name="Python",
-            ace="python",
-            pygments="python3",
+            defaults=dict(
+                name="Python 3",
+                short_name="PY3",
+                common_name="Python",
+                ace="python",
+                pygments="python3",
+            ),
         )
         self.manager = self.profile("manager")
         self.participant = self.profile("competitor")
