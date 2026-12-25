@@ -22370,3 +22370,11 @@ msgstr "Chưa có bài nộp đã chấm bằng các ngôn ngữ được hỗ t
 #: templates/contest/ai-detection.html
 msgid "No completed report yet. Check the task status or run again."
 msgstr "Chưa có báo cáo hoàn chỉnh. Hãy kiểm tra trạng thái tác vụ hoặc chạy lại."
+
+#: templates/contest/ai-detection.html
+msgid "The percentage shows the share of historical reference programs in the same language that scored lower. It is not the probability of AI use. Equal scores are excluded."
+msgstr "Tỷ lệ phần trăm cho biết có bao nhiêu bài trong bộ tham chiếu cùng ngôn ngữ có điểm thấp hơn. Đây không phải xác suất sử dụng AI. Các bài bằng điểm không được tính vào số bài thấp hơn."
+
+#: templates/contest/ai-detection.html
+msgid "Higher than"
+msgstr "Cao hơn"

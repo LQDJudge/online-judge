@@ -49,6 +49,7 @@ def dummy_model():
         low=0,
         high=1,
         threshold=1,
+        reference=[-1, 0, 1, 2],
     )
     screened = dict(base, screen=head, minimum=1)
     return {
@@ -73,40 +74,56 @@ class PredictorTests(SimpleTestCase):
             self.assertIs(load_model(path)[1], states)
             loop = "int i=0;while(i<3){if(i>0){if(i==1){i++;}}i++;}" + "i++;" * 70
             self.assertEqual(
-                predict(states, "int main(){" + loop + "}", "C++"), "ai_like"
+                predict(states, "int main(){" + loop + "}", "C++"), ("ai_like", 75.0)
             )
             self.assertEqual(
-                predict(states, "class Main{void f(){" + loop + "}}", "Java"), "ai_like"
+                predict(states, "class Main{void f(){" + loop + "}}", "Java"),
+                ("ai_like", 100.0),
             )
-            self.assertEqual(predict(states, PROGRAM, "Python"), "ai_like")
+            self.assertEqual(predict(states, PROGRAM, "Python"), ("ai_like", 75.0))
             states["Python"]["threshold"] = 2
-            self.assertEqual(predict(states, PROGRAM, "Python"), "uncertain")
+            self.assertEqual(predict(states, PROGRAM, "Python"), ("uncertain", 75.0))
             states["Python"]["offset"] = -2
-            self.assertEqual(predict(states, PROGRAM, "Python"), "historical_like")
+            self.assertEqual(
+                predict(states, PROGRAM, "Python"), ("historical_like", 25.0)
+            )
             del model["languages"]["Java"]
             path.write_text(json.dumps(model))
             load_model.cache_clear()
             with self.assertRaises(RuntimeError):
                 load_model(path)
 
+    def test_percentile_counts_strictly_lower_scores_in_the_same_language(self):
+        states = dummy_model()["languages"]
+        states["Python"]["reference"] = [1, 2, 2, 3, 4]
+        self.assertEqual(predict(states, PROGRAM, "Python"), ("ai_like", 20.0))
+        states["Python"]["reference"] = [2, 2, 2]
+        self.assertEqual(predict(states, PROGRAM, "Python"), ("ai_like", 0.0))
+
     def test_evidence_before_scoring(self):
         for lang in LANGUAGES:
             for source in [None, "", "x" * 33000, "a=1"]:
-                self.assertEqual(predict({}, source, lang), "insufficient_evidence")
+                self.assertEqual(
+                    predict({}, source, lang), ("insufficient_evidence", None)
+                )
         for source in [
             "# comment " * 500 + "\nprint(1)",
             "x = 1\n" * 200,
             PROGRAM + "if :",
         ]:
-            self.assertEqual(predict({}, source, "Python"), "insufficient_evidence")
+            self.assertEqual(
+                predict({}, source, "Python"), ("insufficient_evidence", None)
+            )
         self.assertEqual(
             predict({}, PROGRAM + "print(i)", "Python", PROGRAM),
-            "insufficient_evidence",
+            ("insufficient_evidence", None),
         )
         self.assertEqual(
-            predict({}, PROGRAM, "Python", "x=42"), "insufficient_evidence"
+            predict({}, PROGRAM, "Python", "x=42"), ("insufficient_evidence", None)
         )
-        self.assertEqual(predict({}, PROGRAM, "Pascal"), "insufficient_evidence")
+        self.assertEqual(
+            predict({}, PROGRAM, "Pascal"), ("insufficient_evidence", None)
+        )
 
 
 @override_settings(
@@ -239,6 +256,8 @@ class ContestDetectionTests(TestCase):
         )
         self.assertContains(response, "Insufficient evidence")
         self.assertContains(response, "AI-like")
+        self.assertContains(response, "Higher than 75.00%", count=1)
+        self.assertIsNone(report.results.get(submission=short).percentile)
         self.assertContains(response, "competitor")
         self.assertNotContains(response, "print(42)")
         self.assertIn("no-store", response["Cache-Control"])
@@ -308,7 +327,7 @@ class ContestDetectionTests(TestCase):
 
         def delete_report(*args):
             ContestAIReport.objects.filter(pk=report.pk).delete()
-            return "ai_like"
+            return ("ai_like", 75.0)
 
         with patch("judge.ai_detector.predict", side_effect=delete_report):
             self.assertEqual(self.run_job(report), 0)

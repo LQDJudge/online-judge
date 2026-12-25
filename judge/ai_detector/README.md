@@ -47,13 +47,25 @@ syntax, IOI signature, communication and output-only tasks yield insufficient
 evidence. Quiz entries and other languages are excluded.
 
 The worker reads existing submission sources in bounded batches. The queue
-receives the contest ID and request UUID. Reports store category and submission
+receives the contest ID and request UUID. Reports store category, percentile and submission
 reference, completion time, request UUID and model digest. They do not store
 source copies. AI-like and historical-like describe styles. Uncertain means
 neither cutoff was met. None of these categories is a probability.
 
+Each eligible result shows the percentage of same-language reference scores
+strictly below its margin, rounded to two decimal places. Equal scores remain
+in the denominator. A secondary classifier veto caps the margin at the AI-like
+cutoff. This rank compares code style, not the proportion of code copied or
+the probability of misconduct. Even a rank of 100% only means that the score
+exceeded the available historical sample. Insufficient evidence has no rank.
+
+The initial reference uses one earliest eligible CodeNet program per historical
+account in each language (10,448 C++, 2,000 Python, 4,534 Java). This is an
+external sample and can differ from local students. Changing the reference
+distribution changes the ranks without moving the decision thresholds.
+
 The schema-1 JSON artifact has a `languages` object keyed by `C++`, `Python`
 and `Java`. Each entry includes three sparse linear scoring heads, normalization
-and mixing parameters, and a cutoff. C++ and Java also use a classroom
+and mixing parameters, a cutoff and a sorted numeric `reference` array. C++ and Java also use a classroom
 classifier. Java adds a tree ensemble. The synthetic fixture in
 `judge/tests/test_contest_ai_detection.py` demonstrates the schema.

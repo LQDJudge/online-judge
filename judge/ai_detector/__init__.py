@@ -1,6 +1,8 @@
 """Optional, local contest screening. No source execution, network or grading."""
 
+from bisect import bisect_left
 from functools import lru_cache
+from typing import NamedTuple
 import hashlib
 import json
 import math
@@ -15,6 +17,13 @@ LANGUAGES = ("C++", "Python", "Java")
 
 
 def _check_language(name, state):
+    reference = state["reference"]
+    if (
+        not reference
+        or not all(map(math.isfinite, reference))
+        or reference != sorted(reference)
+    ):
+        raise ValueError
     heads = state["heads"]
     scalars = [
         state["offset"],
@@ -104,14 +113,19 @@ def _score(row, state):
     return (value - state["low"]) / (state["high"] - state["low"])
 
 
-def predict(states, source, language, starter=None):
-    """Return a category, never an authorship probability or a verdict."""
+class Prediction(NamedTuple):
+    decision: str
+    percentile: float | None
+
+
+def evidence_score(states, source, language, starter=None):
+    """Use the same margin for reference programs and contest submissions."""
     if language not in LANGUAGES:
-        return "insufficient_evidence"
+        return None
     try:
         code = authored_program(source, language, starter)
         if not code:
-            return "insufficient_evidence"
+            return None
         row = features(code, language)
     except (
         SyntaxError,
@@ -120,16 +134,34 @@ def predict(states, source, language, starter=None):
         RecursionError,
         OverflowError,
     ):
-        return "insufficient_evidence"
+        return None
 
     state = states[language]
     margin = _score(row, state)
     if margin <= 0:
-        return "historical_like"
+        return margin
+    # A failed secondary screen can never exceed the AI-like boundary.
     if "screen" in state and _linear(row, state["screen"]) <= state["minimum"]:
-        return "uncertain"
+        return min(margin, state["threshold"])
     if language == "Java":
         if margin <= state["floor"]:
-            return "uncertain"
+            return margin
         margin += state["weight"] * tree_margin(conventions(code), state["trees"])
-    return "ai_like" if margin > state["threshold"] else "uncertain"
+    return margin
+
+
+def predict(states, source, language, starter=None):
+    """Rank against historical programs of this language. Ties count as equal."""
+    score = evidence_score(states, source, language, starter)
+    if score is None:
+        return Prediction("insufficient_evidence", None)
+    state = states[language]
+    reference = state["reference"]
+    percentile = 100 * bisect_left(reference, score) / len(reference)
+    if score <= 0:
+        decision = "historical_like"
+    elif score > state["threshold"]:
+        decision = "ai_like"
+    else:
+        decision = "uncertain"
+    return Prediction(decision, percentile)

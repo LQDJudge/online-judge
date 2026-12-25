@@ -1329,6 +1329,7 @@ class ContestAIResult(models.Model):
     )
     submission = models.ForeignKey(Submission, on_delete=CASCADE, related_name="+")
     decision = models.CharField(max_length=24, choices=Decision.choices)
+    percentile = models.FloatField(null=True)
 
     class Meta:
         unique_together = ("report", "submission")

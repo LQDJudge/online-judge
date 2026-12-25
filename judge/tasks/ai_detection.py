@@ -60,10 +60,12 @@ def _screen(contest_id, problem_id, language, states, templates, unsupported):
                 ).values_list("submission_id", "source")
             )
         for pk, runtime in batch:
-            decision = predict(
+            decision, percentile = predict(
                 states, sources.get(pk), language, templates.get((problem_id, runtime))
             )
-            yield ContestAIResult(submission_id=pk, decision=decision)
+            yield ContestAIResult(
+                submission_id=pk, decision=decision, percentile=percentile
+            )
 
 
 @shared_task(bind=True)
