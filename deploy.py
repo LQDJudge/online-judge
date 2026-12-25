@@ -83,8 +83,65 @@ def inspect(container, field):
     return read("docker container inspect -f", "{{." + field + "}}", container)
 
 
-def replace(name, expected, policy, *spec):
-    """Keep the old container intact until its replacement is serving traffic."""
+def inventory():
+    # A failed Docker command must never look like an empty host.
+    rows = read("docker ps -a --format", "{{.Names}} {{.State}}")
+    containers = dict(row.split() for row in rows.splitlines())
+    tags = read("docker image ls --format", "{{.Repository}}:{{.Tag}}")
+    return containers, set(tags.splitlines())
+
+
+def grading_plan(state, steps, containers, tags, judge_range):
+    observed = {n for n in containers if re.fullmatch(r"judge[0-9]+", n)}
+    desired = set(state.get("judge_names", [])) | observed
+    if judge_range:
+        first, last = judge_range
+        desired.update(f"judge{i}" for i in range(first, last + 1))
+    names = sorted(desired, key=lambda n: int(n[5:]))
+    for name in ["bridge", *names]:
+        prior = containers.get(name)
+        require(
+            prior in (None, "created", "exited", "running"),
+            f"{name} is {prior}. Resolve its state before deploying.",
+        )
+        if prior != "running":
+            print(f"{'Start' if prior else 'Create'}: {name}")
+            steps.add("start-bridge" if name == "bridge" else "start-judges")
+    if "bridge" in steps or "bridge:latest" not in tags:
+        steps.add("bridge-image")
+    if "judges" in steps or (names and f"{JUDGE_IMAGE}:latest" not in tags):
+        steps.add("judge-image")
+    return names
+
+
+def register_judges(first, last):
+    """Only called for an explicit range, inside the site's Django shell."""
+    import yaml
+    from django.db import transaction
+    from judge.models import Judge
+
+    try:
+        config = yaml.safe_load((HOME / "problems/__conf__/general.yml").read_text())
+    except yaml.YAMLError:
+        raise RuntimeError("Invalid general.yml") from None
+    key = config.get("key") if isinstance(config, dict) else None
+    require(
+        isinstance(key, str) and 0 < len(key) <= 100, "Invalid judge key in general.yml"
+    )
+    with transaction.atomic():
+        for i in range(first, last + 1):
+            name = f"judge{i}"
+            judge, _ = Judge.objects.get_or_create(
+                name=name, defaults={"auth_key": key}
+            )
+            require(
+                not judge.is_blocked and judge.auth_key == key,
+                f"{name} is blocked or uses a different key. Registration unchanged.",
+            )
+
+
+def replace(name, expected, policy, *spec, prior="running", update=True):
+    """Start missing services. Keep any old container until its successor is healthy."""
 
     def ready():
         try:
@@ -92,44 +149,74 @@ def replace(name, expected, policy, *spec):
         except subprocess.CalledProcessError:
             if name != "bridge":
                 raise
-            # The bridge socket is unavailable while Django starts.
             return False
 
-    print(f"Replacing {name}", flush=True)
-    old = inspect(name, "Id")
+    active = prior == "running"
+    old = inspect(name, "Id") if prior else None
+    if not active and name == "bridge":
+        listeners = read("ss -H -lnt")
+        require(
+            not any(
+                row.split()[3].endswith((":9998", ":9999"))
+                for row in listeners.splitlines()
+            ),
+            "Bridge ports already in use",
+        )
+    if not active and name != "bridge":
+        require(
+            all(j["name"] != name for j in status()["judges-detail"]),
+            f"{name} is already connected from another container or host",
+        )
+    if old and not active and not update:
+        run("docker start", old)
+        try:
+            wait_for(f"{name} to report ready", ready)
+            require(inspect(old, "State.Status") == "running", f"{name} exited")
+        except BaseException:
+            run("docker stop -t 25", old)
+            raise
+        return
+
+    print(f"Launching {name}", flush=True)
     new = read("docker create --network=host", *spec)
     try:
-        wait_for(f"{name} to be safe to stop", lambda: can_stop(name, expected))
-        run("docker stop -t 25", old)
-        if name != "bridge":
-            # A stale heartbeat from the previous connection cannot pass readiness.
-            def offline():
-                return all(j["name"] != name for j in status()["judges-detail"])
+        if active:
+            wait_for(f"{name} to be safe to stop", lambda: can_stop(name, expected))
+            run("docker stop -t 25", old)
+            if name != "bridge":
+                # Don't count an old heartbeat as proof that the new worker is ready.
+                def offline():
+                    return all(j["name"] != name for j in status()["judges-detail"])
 
-            wait_for(f"{name} disconnect", offline, 30)
+                wait_for(f"{name} disconnect", offline, 30)
+        if old:
+            run("docker rename", old, f"{name}-previous-{old[:12]}")
+        run("docker rename", new, name)
         run("docker start", new)
         wait_for(f"{name} and its peers to report ready", ready)
         require(inspect(new, "State.Status") == "running", f"{name} exited")
-        run("docker rename", old, f"{name}-previous-{old[:12]}")
-        run("docker rename", new, name)
         run("docker update", f"--restart={policy}", new)
     except BaseException:
-        print(f"Restoring {name} and stopping this deployment", file=sys.stderr)
+        print(f"Launch failed for {name}, stopping deployment", file=sys.stderr)
         run("docker rm -f", new)
-        if inspect(old, "Name") != "/" + name:
+        if old and inspect(old, "Name") != "/" + name:
             run("docker rename", old, name)
-        if inspect(old, "State.Status") != "running":
+        if active and inspect(old, "State.Status") != "running":
             run("docker start", old)
             wait_for(f"{name} recovery", ready)
         raise
-    # Retired judges with restart=always would rejoin on host reboot.
-    run("docker rm", old)
+    if old:
+        run("docker rm", old)
 
 
-def roll_judges(revision, names, completed, save):
+def build_judges(revision):
     image = f"{JUDGE_IMAGE}:release-{revision[:12]}"
     context = JUDGES / ".docker/tierlqdoj"
     run("docker build --build-arg", f"TAG={revision}", "-t", image, context)
+    return image
+
+
+def roll_judges(image, names, containers, rolling, save):
     mount = f"{HOME}/problems:/problems:rshared"
     command = [
         "run",
@@ -138,12 +225,17 @@ def roll_judges(revision, names, completed, save):
         "--no-watchdog",
         "0.0.0.0",
     ]
-    for name in names:
-        if name in completed:
+    running = {n for n in names if containers.get(n) == "running"}
+    # Restore capacity before replacing any currently serving judge.
+    for name in sorted(names, key=lambda n: n in running):
+        update = rolling is not None and name not in rolling["completed"]
+        if name in running and not update:
             continue
+        if name in running:
+            require(len(running) >= 2, "Cannot roll the only running judge")
         replace(
             name,
-            set(names),
+            running | {name},
             "always",
             "--cap-add=SYS_PTRACE",
             "-v",
@@ -151,10 +243,13 @@ def roll_judges(revision, names, completed, save):
             image,
             *command,
             name,
+            prior=containers.get(name),
+            update=update,
         )
-        completed.append(name)
-        save()
-    run("docker tag", image, f"{JUDGE_IMAGE}:latest")
+        running.add(name)
+        if update:
+            rolling["completed"].append(name)
+            save()
 
 
 def build_bridge(revision):
@@ -176,7 +271,8 @@ def build_bridge(revision):
     return image
 
 
-def switch_bridge(image, names):
+def switch_bridge(image, expected, prior, update):
+    (HOME / "tmp_docker").mkdir(exist_ok=True)
     mounts = []
     for src, dst in [
         (HOME / "tmp_docker", "/tmp"),
@@ -185,8 +281,16 @@ def switch_bridge(image, names):
         (SITE / "dmoj/local_settings.py", "/app/dmoj/local_settings.py,readonly"),
     ]:
         mounts.extend(["--mount", f"type=bind,src={src},dst={dst}"])
-    replace("bridge", set(names), "unless-stopped", "--memory=700m", *mounts, image)
-    run("docker tag", image, "bridge:latest")
+    replace(
+        "bridge",
+        expected,
+        "unless-stopped",
+        "--memory=700m",
+        *mounts,
+        image,
+        prior=prior,
+        update=update,
+    )
 
 
 def check_site():
@@ -345,7 +449,16 @@ def main():
         action="store_true",
         help="fetch and show the plan without deploying",
     )
+    parser.add_argument(
+        "--judge-range",
+        nargs=2,
+        type=int,
+        metavar=("FIRST", "LAST"),
+        help="register and remember an inclusive range, e.g. 1 10",
+    )
     args = parser.parse_args()
+    if args.judge_range and not 1 <= args.judge_range[0] <= args.judge_range[1]:
+        parser.error("judge range requires 1 <= FIRST <= LAST")
     force = {name for name in overrides if getattr(args, name)}
     require(PYTHON.is_file(), f"Missing site virtualenv at {PYTHON.parent}")
     os.environ["PATH"] = f"{PYTHON.parent}:{os.environ['PATH']}"
@@ -365,6 +478,14 @@ def main():
         tmp.replace(marker)
 
     steps = plan(state, site, judges, force)
+    web_steps = steps - {"celery", "bridge", "judges"}
+    containers, tags = inventory()
+    names = grading_plan(state, steps, containers, tags, args.judge_range)
+    changed_names = names != state.get("judge_names")
+    if args.judge_range:
+        steps.add("register")
+    else:
+        state["judge_names"] = names
     updates = [
         (repo, target)
         for repo, old, target in [(SITE, head, site), (JUDGES, judge_head, judges)]
@@ -372,7 +493,7 @@ def main():
     ]
     if not steps and not updates:
         print("Already up to date.")
-        if not args.dry_run and not marker.exists():
+        if not args.dry_run and changed_names:
             save()
         return
     order = (
@@ -384,53 +505,74 @@ def main():
         "static",
         "web",
         "celery",
+        "register",
+        "bridge-image",
         "bridge",
+        "start-bridge",
+        "judge-image",
+        "start-judges",
         "judges",
     )
     print("Plan:", ", ".join(s for s in order if s in steps) or "fast-forward only")
     if "web" in steps:
         check_site()
-    if steps & {"judges", "bridge"}:
-        containers = read("docker ps -a --format", "{{.Names}}").splitlines()
-        names = sorted(
-            filter(re.compile(r"judge[0-9]+").fullmatch, containers),
-            key=lambda n: int(n[5:]),
-        )
+    running = {n for n in names if containers.get(n) == "running"}
+    if "judges" in steps:
+        require(names, "Specify --judge-range FIRST LAST for initial provisioning")
+        if args.judges or state.get("rolling", {}).get("target") != judges:
+            state["rolling"] = {"target": judges, "completed": []}
+        completed = state["rolling"]["completed"]
+        print("Rolling:", ", ".join(n for n in names if n not in completed))
+    if steps & {"judges", "bridge", "start-judges"} and "start-bridge" not in steps:
+        require(running <= connected(status()), "A running judge is not ready")
+    if steps & {"start-judges", "judges", "register"}:
         require(
-            len(names) >= 2 and set(names) <= connected(status()),
-            "Need at least two judges and all local judges healthy",
+            (HOME / "problems/__conf__/general.yml").is_file(),
+            "Missing judge configuration",
         )
-        if "judges" in steps:
-            if args.judges or state.get("rolling", {}).get("target") != judges:
-                state["rolling"] = {"target": judges, "completed": []}
-            completed = state["rolling"]["completed"]
-            print("Rolling:", ", ".join(n for n in names if n not in completed))
     if args.dry_run:
         return
 
     if "celery" in steps:
         run("sudo supervisorctl status celery celery-beat")
-    if "bridge" in steps:
-        image = build_bridge(site)
+    bridge_image = build_bridge(site) if "bridge-image" in steps else "bridge:latest"
     save()
     for repo, target in updates:
         run("git merge --ff-only", target, cwd=repo)
-    if steps - {"celery", "bridge", "judges"}:
-        deploy_web(steps)
+    if web_steps:
+        deploy_web(web_steps)
         state["web"] = site
         save()
     if "celery" in steps:
         run("sudo supervisorctl restart celery celery-beat")
         state["celery"] = site
         save()
-    if "bridge" in steps:
-        switch_bridge(image, names)
+    if args.judge_range:
+        first, last = args.judge_range
+        run(
+            "python manage.py shell -c",
+            f"from deploy import register_judges; register_judges({first}, {last})",
+        )
+        # Remember new names only after the database transaction succeeds.
+        state["judge_names"] = names
+        save()
+    if steps & {"bridge", "start-bridge"}:
+        switch_bridge(
+            bridge_image, running, containers.get("bridge"), "bridge" in steps
+        )
+    if "bridge-image" in steps:
+        run("docker tag", bridge_image, "bridge:latest")
         state["bridge"] = site
         save()
-    if "judges" in steps:
-        roll_judges(judges, names, completed, save)
+    judge_image = (
+        build_judges(judges) if "judge-image" in steps else f"{JUDGE_IMAGE}:latest"
+    )
+    if steps & {"judges", "start-judges"}:
+        roll_judges(judge_image, names, containers, state.get("rolling"), save)
+    if "judge-image" in steps:
+        run("docker tag", judge_image, f"{JUDGE_IMAGE}:latest")
         state["judges"] = judges
-        del state["rolling"]
+        state.pop("rolling", None)
         save()
     print("Deployment complete.")
 
