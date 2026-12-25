@@ -1,12 +1,11 @@
 """Settings for an isolated Actions runner and its disposable database."""
 
 import os
-import tempfile
 from pathlib import Path
 
 from dmoj.settings import *  # noqa: F403
 
-root = Path(tempfile.mkdtemp(prefix="lqdoj-tests-"))
+root = Path(os.environ["RUNNER_TEMP"]) / "lqdoj-tests"
 STATIC_ROOT = str(root / "static")
 MEDIA_ROOT = str(root / "media")
 DMOJ_PROBLEM_DATA_ROOT = str(root / "problems")

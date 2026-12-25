@@ -50,4 +50,6 @@ jobs:
           TEST_DB_PASSWORD: ci-only
         run: |
           python manage.py compilemessages -l vi -l en
+          python manage.py compilejsi18n -l vi
+          python manage.py compilejsi18n -l en
           python manage.py test judge.tests --noinput
