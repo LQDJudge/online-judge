@@ -27,9 +27,16 @@ controls before enabling the feature, especially for frequent submitters.
 4. Restart the site and Celery workers. Contest authors, curators and users
    with site-wide contest management access can run, view and delete reports
    for contests they manage. No extra permission or MOSS API key is required.
-5. On a test contest, run the screen, check task progress, follow submission
-   links and exercise rerun and delete. Failed reruns retain the last completed
-   report. A newer request or delete supersedes any pending results.
+5. On a test contest, run the screen, check task progress and follow submission
+   links. The table sorts by each participant's highest benchmark score. Use
+   the filter to see participants with at least one AI-like result.
+
+Each contest allows one request every 30 minutes, shared across all managers.
+During that time the page shows the next available run time. Reload the page
+after that time to refresh the report. The server checks the same limit on
+every POST. Failed refreshes keep the last completed report. Deleting a
+report clears its results and invalidates pending work but keeps the request
+timestamp, so it cannot bypass the limit.
 
 Each Celery process loads one file lazily. Replace the file atomically and
 restart workers after updates. Rerun a contest to refresh its report. To
@@ -48,7 +55,7 @@ evidence. Quiz entries and other languages are excluded.
 
 The worker reads existing submission sources in bounded batches. The queue
 receives the contest ID and request UUID. Reports store category, benchmark probability and submission
-reference, completion time, request UUID and model digest. They do not store
+reference, completion time, request time, pending job UUID and model digest. They do not store
 source copies. AI-like and historical-like describe styles. Uncertain means
 neither cutoff was met. None of these categories is a probability.
 

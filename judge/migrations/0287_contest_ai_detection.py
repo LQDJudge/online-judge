@@ -23,7 +23,8 @@ class Migration(migrations.Migration):
                         verbose_name="ID",
                     ),
                 ),
-                ("request_id", models.UUIDField()),
+                ("request_id", models.UUIDField(null=True)),
+                ("requested_at", models.DateTimeField()),
                 ("completed_at", models.DateTimeField(null=True)),
                 ("model_digest", models.CharField(blank=True, max_length=64)),
                 (

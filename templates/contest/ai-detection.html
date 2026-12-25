@@ -5,73 +5,202 @@
   {% include "contest/contest-tabs.html" %}
 {% endblock %}
 
+{% block two_col_media %}
+  <style>
+    .ai-report {
+      --ink: #202936; --muted: #586575; --line: #dfe4e9; --soft: #f5f7f9; --paper: white;
+      --accent: #963908; --accent-bg: #fff1e6;
+      --high: #954008; --high-bg: #ffebd7; --low: #146457; --low-bg: #e5f5ef;
+      --mid: #415775; --mid-bg: #edf2f9;
+      color: var(--ink);
+      padding: 4px 0 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    {% if use_darkmode %}
+      .ai-report {
+        --ink: #eef2f6; --muted: #b7c2cf; --line: #414852; --soft: #262d35; --paper: #1e2228;
+        --accent: #ffbf8e; --accent-bg: #4e352b;
+        --high: #ffbc88; --high-bg: #513420; --low: #92dfcd; --low-bg: #153f39;
+        --mid: #c2d4ee; --mid-bg: #29394f;
+      }
+    {% endif %}
+    .ai-report .ai-flex { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+    .ai-report .ai-between { justify-content: space-between; }
+    .ai-report .ai-title { font-size: 1.55em; font-weight: 700; line-height: 1.35; margin: 0; color: var(--ink); }
+    .ai-report .ai-meta { color: var(--muted); font-size: .90em; margin-top: 5px; }
+    .ai-report .ai-meta i { margin-right: 5px; }
+    .ai-report .ai-note { margin: 18px 0; padding: 11px 15px; border-radius: 8px; background: var(--soft); font-size: .93em; }
+    .ai-report .ai-note i { color: var(--mid); margin-right: 6px; }
+    .ai-report .ai-menu { display: flex; gap: 4px; flex-wrap: wrap; }
+    .ai-report .ai-menu a, .ai-report .ai-sort {
+      padding: 7px 12px; border-radius: 7px; color: var(--muted);
+      font-weight: 600; font-size: .93em; text-decoration: none;
+    }
+    .ai-report .ai-menu a[aria-current], .ai-report .ai-menu a:hover { background: var(--accent-bg); color: var(--accent); }
+    .ai-report .ai-menu b { margin-left: 6px; }
+    .ai-report .ai-sort { border: 1px solid var(--line); color: var(--ink); }
+    .ai-report .ai-sort i { margin-right: 6px; }
+    .ai-report .ai-sort:hover { border-color: var(--muted); }
+    .ai-report .ai-scroll { overflow: auto; margin: 14px 0; border: 1px solid var(--line); border-radius: 10px; }
+    .ai-report table { border-collapse: separate; border-spacing: 0; width: 100%; text-align: left; }
+    .ai-report th, .ai-report td { padding: 11px 14px; border: 0; border-bottom: 1px solid var(--line); text-align: center; }
+    .ai-report th:first-child { position: sticky; left: 0; z-index: 1; text-align: left; background: var(--paper); box-shadow: 1px 0 var(--line); }
+    .ai-report th[scope=row] { max-width: 12em; overflow-wrap: anywhere; font-weight: 600; }
+    .ai-report thead th, .ai-report thead th:first-child { background: var(--soft); font-size: .93em; font-weight: 600; }
+    .ai-report th a { color: var(--ink); }
+    .ai-report tbody tr:last-child > * { border-bottom: none; }
+    .ai-report tbody tr:hover > * { background: var(--soft); }
+    .ai-report .ai-score {
+      position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      min-width: 135px; border-radius: 7px; padding: 7px 9px; text-decoration: none;
+      background: var(--soft); color: var(--muted); white-space: nowrap;
+    }
+    .ai-report .ai-score:hover, .ai-report .ai-score:focus-visible { outline: 2px solid currentColor; }
+    .ai-report .ai-score strong { font-size: 1.09em; min-width: 3.5em; }
+    .ai-report .ai-score small { font-size: .82em; font-weight: 500; text-align: left; min-width: 3.3em; }
+    .ai-report .ai-score i { font-size: .86em; }
+    .ai-report .ai-entry + .ai-entry { margin-top: 5px; }
+    .ai-report .ai_like { color: var(--high); background: var(--high-bg); }
+    .ai-report .historical_like { color: var(--low); background: var(--low-bg); }
+    .ai-report .uncertain { color: var(--mid); background: var(--mid-bg); }
+    .ai-report .ai-total { color: var(--high); font-weight: bold; }
+    .ai-report .ai-muted { color: var(--muted); }
+    .ai-report .ai-key { font-size: .87em; color: var(--muted); }
+    .ai-report .ai-key i { border-radius: 5px; padding: 5px; margin-right: 4px; }
+    .ai-report details { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; font-size: .92em; }
+    .ai-report summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+    .ai-report .ai-delete { background: transparent; color: var(--high); padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+    .ai-report nav { justify-content: center; margin-top: 16px; }
+    @media(max-width: 799px) {
+      .ai-report th, .ai-report td { padding: 9px 7px; }
+      .ai-report th:first-child { min-width: 5.6em; max-width: 7em; z-index: 1; }
+      .ai-report th, .ai-report td { font-size: .92em; }
+      .ai-report .ai-menu a { padding: 6px 8px; }
+      .ai-report .ai-score { min-width: 78px; padding: 6px 5px; display: inline-grid; grid-template-columns: auto auto; gap: 2px 3px; }
+      .ai-report .ai-score small { grid-column: span 2; text-align: center; }
+      .ai-report .ai-score strong { min-width: 0; }
+    }
+  </style>
+{% endblock %}
+
 {% block middle_content %}
-  <p>{{ _('Experimental results for manual review only. AI-like patterns do not establish authorship or misconduct. No grades or standings are changed.') }}</p>
-  <p>{{ _('Checks the highest-scoring completed submission for each participant, problem and language (C++, Python and Java). Ties use the newest submission.') }}</p>
-  <p>{{ _('Short programs, unsupported templates and tasks without enough evidence receive no classification. An uncertain result means the detector could not distinguish the two styles.') }}</p>
-  <div style="display:flex; flex-wrap:wrap; gap:1em">
-    <form method="post" action="{{ url('contest_ai_detection', contest.key) }}">
-      {% csrf_token %}
-      <button type="submit" class="button">{{ _('Run again') if report else _('Run AI detection') }}</button>
-    </form>
-    {% if report %}
-      <form method="post" action="{{ url('contest_ai_detection_delete', contest.key) }}">
-        {% csrf_token %}
-        <button type="submit" class="button" data-confirm="{{ _('Delete the report and discard pending results?') }}"
-                onclick="return confirm(this.dataset.confirm)">{{ _('Delete results') }}</button>
-      </form>
-    {% endif %}
-  </div>
-  {% if report and report.completed_at %}
-    <p>{{ _('Last completed') }} {{ report.completed_at }} · {{ _('Model') }} <code>{{ report.model_digest[:12] }}</code></p>
-    {% if rows %}
-      <p>{{ _('The AI score assumes equal numbers of generated and historical solutions. It does not estimate cheating in this contest. The AI-like label uses a stricter threshold.') }}</p>
-      <div style="overflow-x:auto">
-        <table class="table">
-          <thead>
-            <tr>
-              <th scope="col">{{ _('Participant') }}</th>
-              {% for item in problems %}
-                <th scope="col"><a href="{{ url('problem_detail', item.problem.code) }}">{{ item.problem.name }}</a></th>
-              {% endfor %}
-              <th scope="col">{{ _('AI-like submissions') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for username, cells, total in rows %}
-              <tr>
-                <th scope="row">{{ username }}</th>
-                {% for cell in cells %}
-                  <td>
-                    {% for language, submission_id, decision, probability in cell %}
-                      <div><a href="{{ url('submission_status', submission_id) }}">{{ language }} · {{ decision.label }}</a>
-                        {% if probability is not none %}
-                          <span>{{ _('Benchmark AI score') }}
-                            {% if probability < 0.01 %}&lt;1%{% elif probability > 0.99 %}&gt;99%{% else %}{{ '%.1f'|format(100 * probability) }}%{% endif %}
-                          </span>
-                        {% endif %}</div>
-                    {% else %}
-                      —
-                    {% endfor %}
-                  </td>
-                {% endfor %}
-                <td>{{ total }}</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
+  {% set icons = {'ai_like': 'fa-flag', 'historical_like': 'fa-history', 'uncertain': 'fa-question-circle', 'insufficient_evidence': 'fa-minus-circle'} %}
+  {% set completed = report and report.completed_at %}
+  {% set pending = cooldown and report.request_id %}
+  {% set sort = 'name' if by_name else 'score' %}
+  {% set subset = 'review' if review_only else 'all' %}
+  <section class="ai-report">
+    <div class="ai-flex ai-between">
+      <div>
+        <h2 class="ai-title">{{ _('AI detection') }}</h2>
+        <div class="ai-meta">{{ contest.name }}{% if completed %} · {{ _('Last completed') }} {{ completed|date('H:i · d/m/Y') }}{% endif %}</div>
       </div>
-      {% if page.has_other_pages() %}
-        <nav>
-          {% if page.has_previous() %}<a href="?page={{ page.previous_page_number() }}">{{ _('Previous') }}</a>{% endif %}
-          {{ page.number }} / {{ page.paginator.num_pages }}
-          {% if page.has_next() %}<a href="?page={{ page.next_page_number() }}">{{ _('Next') }}</a>{% endif %}
-        </nav>
+      {% if not cooldown %}
+        <form method="post" action="{{ url('contest_ai_detection', contest.key) }}">
+          {% csrf_token %}
+          <button type="submit" class="button">{{ _('Refresh report') if completed else _('Run AI detection') }}</button>
+        </form>
+      {% else %}
+        <div class="ai-meta" role="status">
+          {% if pending %}<i class="fa fa-hourglass-half" aria-hidden="true"></i>{{ _('Running AI detection') }} · <a href="{{ url('contest_ai_detection', contest.key) }}">{{ _('Check status') }}</a><br>{% endif %}
+          <i class="far fa-clock" aria-hidden="true"></i>{{ _('Next run available') }} {{ report.next_run_at|date('H:i:s · d/m/Y') }}
+        </div>
       {% endif %}
-    {% else %}
+    </div>
+    <div class="ai-note">
+      <i class="fa fa-info-circle" aria-hidden="true"></i>
+      {{ _('For manual review only. A score measures similarity to AI-generated code and cannot prove misconduct.') }}
+    </div>
+    {% if completed and participant_count %}
+      <div class="ai-flex ai-between">
+        <div class="ai-menu">
+          <a href="?filter=all&amp;sort={{ sort }}" {% if not review_only %}aria-current="page"{% endif %}>{{ _('All participants') }} <b>{{ participant_count }}</b></a>
+          <a href="?filter=review&amp;sort={{ sort }}" {% if review_only %}aria-current="page"{% endif %}>{{ _('With AI-like results') }} <b>{{ review_count }}</b></a>
+        </div>
+        <a class="ai-sort" href="?filter={{ subset }}&amp;sort={{ 'score' if by_name else 'name' }}"
+           title="{{ _('Sort by highest score') if by_name else _('Sort by participant') }}">
+          <i class="fa {{ 'fa-sort-alpha-down' if by_name else 'fa-sort-amount-down' }}" aria-hidden="true"></i>
+          {{ _('Participant') if by_name else _('Highest score first') }}
+        </a>
+      </div>
+      {% if rows %}
+        <div class="ai-scroll" role="region" aria-label="{{ _('Benchmark AI score') }}" tabindex="0">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{{ _('Participant') }}</th>
+                {% for item in problems %}
+                  <th scope="col"><a href="{{ url('problem_detail', item.problem.code) }}">{{ item.problem.name }}</a></th>
+                {% endfor %}
+                <th scope="col" title="{{ _('AI-like submissions') }}">{{ _('AI-like') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for username, cells, total in rows %}
+                <tr>
+                  <th scope="row">{{ username }}</th>
+                  {% for cell in cells %}
+                    <td>
+                      {% for language, submission_id, decision, probability in cell %}
+                        <div class="ai-entry">
+                          <a class="ai-score {{ decision.value }}" href="{{ url('submission_status', submission_id) }}"
+                             title="{{ language }} · {{ decision.label }}{% if probability is not none %} · {{ _('Benchmark AI score') }}{% endif %}">
+                            <i class="fa {{ icons[decision.value] }}" aria-hidden="true"></i>
+                            <strong>{% if probability is none %}—{% elif probability < 0.01 %}&lt;1%{% elif probability > 0.99 %}&gt;99%{% else %}{{ '%.1f'|format(100 * probability) }}%{% endif %}</strong>
+                            <small>{{ language }}</small>
+                            <span class="sr-only">{{ decision.label }}</span>
+                          </a>
+                        </div>
+                      {% else %}
+                        <span class="ai-muted">—</span>
+                      {% endfor %}
+                    </td>
+                  {% endfor %}
+                  <td class="{{ 'ai-total' if total else 'ai-muted' }}">{{ total }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="ai-flex ai-key">
+          {% for decision in decisions %}
+            <span><i class="fa {{ icons[decision.value] }} {{ decision.value }}" aria-hidden="true"></i>{{ decision.label }}</span>
+          {% endfor %}
+          <span>{{ _('Select a score to open the submission.') }}</span>
+        </div>
+        {% if page.has_other_pages() %}
+          <nav class="ai-flex">
+            {% if page.has_previous() %}<a href="?page={{ page.previous_page_number() }}&amp;sort={{ sort }}&amp;filter={{ subset }}">{{ _('Previous') }}</a>{% endif %}
+            {{ page.number }} / {{ page.paginator.num_pages }}
+            {% if page.has_next() %}<a href="?page={{ page.next_page_number() }}&amp;sort={{ sort }}&amp;filter={{ subset }}">{{ _('Next') }}</a>{% endif %}
+          </nav>
+        {% endif %}
+      {% else %}
+        <p>{{ _('No participants have AI-like results.') }}</p>
+      {% endif %}
+    {% elif completed %}
       <p>{{ _('No completed submissions in the supported languages.') }}</p>
+    {% elif not pending %}
+      <p>{{ _('Checks the highest-scoring completed submission for each participant, problem and language (C++, Python and Java). Ties use the newest submission.') }}</p>
     {% endif %}
-  {% elif report %}
-    <p>{{ _('No completed report yet. Check the task status or run again.') }}</p>
-  {% endif %}
+    <details>
+      <summary>{{ _('How to read scores and manage this report') }}</summary>
+      <p>{{ _('The AI score assumes equal numbers of generated and historical solutions. It does not estimate cheating in this contest. The AI-like label uses a stricter threshold.') }}</p>
+      <p>{{ _('Short programs, unsupported templates and tasks without enough evidence receive no classification. An uncertain result means the detector could not distinguish the two styles.') }}</p>
+      {% if completed %}
+        <p>{{ _('Checks the highest-scoring completed submission for each participant, problem and language (C++, Python and Java). Ties use the newest submission.') }}</p>
+      {% endif %}
+      <p>{{ _('Each contest can run once every 30 minutes. Deleting results does not reset this limit.') }}</p>
+      {% if completed or pending %}
+        <div class="ai-flex ai-between">
+          <span>{% if completed %}{{ _('Model') }} <code>{{ report.model_digest[:12] }}</code>{% endif %}</span>
+          <form method="post" action="{{ url('contest_ai_detection_delete', contest.key) }}">
+            {% csrf_token %}
+            <button type="submit" class="ai-delete" data-confirm="{{ _('Delete the report and discard pending results?') }}"
+                    onclick="return confirm(this.dataset.confirm)">{{ _('Delete results') }}</button>
+          </form>
+        </div>
+      {% endif %}
+    </details>
+  </section>
 {% endblock %}

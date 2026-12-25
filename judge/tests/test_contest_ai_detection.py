@@ -224,6 +224,11 @@ class ContestDetectionTests(TestCase):
         enqueue.assert_called_once_with(self.contest.pk, str(report.request_id))
         return report
 
+    def expire_cooldown(self):
+        ContestAIReport.objects.filter(contest=self.contest).update(
+            requested_at=timezone.now() - timezone.timedelta(minutes=30)
+        )
+
     def run_job(self, report):
         with patch(
             "judge.ai_detector.load_model",
@@ -240,7 +245,8 @@ class ContestDetectionTests(TestCase):
         self.run_job(self.start())
         self.assertContains(self.client.get(self.url), "73.1%")
         self.assertRedirects(self.client.post(self.delete), self.url)
-        self.assertFalse(ContestAIReport.objects.exists())
+        self.assertFalse(ContestAIResult.objects.exists())
+        self.assertNotContains(self.client.get(self.url), "73.1%")
 
     def assert_screen_inaccessible(self):
         self.assertNotContains(self.client.get(self.contest_url), self.url)
@@ -258,6 +264,63 @@ class ContestDetectionTests(TestCase):
         self.client.force_login(self.participant.user)
         self.assert_screen_inaccessible()
         self.assertEqual(ContestAIReport.objects.get().request_id, report.request_id)
+
+    def test_cooldown_is_shared_and_survives_deletion(self):
+        curator = self.profile("curator")
+        self.contest.curators.add(curator)
+        self.assertContains(self.client.get(self.url), "Run AI detection")
+        self.submit(100, PROGRAM)
+        report = self.start()
+        self.client.force_login(curator.user)
+        with patch.object(run_contest_ai_detection, "delay") as enqueue:
+            self.assertContains(self.client.get(self.url), "Running AI detection")
+            self.assertRedirects(self.client.post(self.url), self.url)
+            self.assertEqual(self.run_job(report), 1)
+            self.assertEqual(self.run_job(report), 0)
+            response = self.client.get(self.url)
+            self.assertContains(response, "Next run available")
+            self.assertNotContains(response, "Refresh report")
+            self.assertNotContains(response, "Running AI detection")
+            self.assertRedirects(self.client.post(self.url), self.url)
+            self.assertRedirects(self.client.post(self.delete), self.url)
+            self.assertRedirects(self.client.post(self.url), self.url)
+            enqueue.assert_not_called()
+        report.refresh_from_db()
+        self.assertIsNone(report.request_id)
+        self.assertIsNone(report.completed_at)
+        self.assertEqual(report.model_digest, "")
+        self.assertFalse(report.results.exists())
+        self.expire_cooldown()
+        self.start()
+
+    def test_delete_pending_report_cancels_job(self):
+        self.submit(100, PROGRAM)
+        report = self.start()
+        self.assertRedirects(self.client.post(self.delete), self.url)
+        self.assertEqual(self.run_job(report), 0)
+        self.assertNotContains(self.client.get(self.url), "Running AI detection")
+        self.assertFalse(report.results.exists())
+
+    def test_report_filters_sort_and_counts(self):
+        self.submit(100, PROGRAM)
+        other = ContestParticipation.objects.create(
+            contest=self.contest, user=self.profile("another")
+        )
+        self.submit(100, "print(1)", part=other)
+        report = self.start()
+        self.assertEqual(self.run_job(report), 2)
+        self.expire_cooldown()
+        response = self.client.get(self.url)
+        self.assertContains(response, "Refresh report")
+        self.assertEqual(response.context["participant_count"], 2)
+        self.assertEqual(response.context["review_count"], 1)
+        self.assertEqual(response.context["rows"][0][0], "competitor")
+        by_name = self.client.get(self.url, {"sort": "name"})
+        self.assertEqual(by_name.context["rows"][0][0], "another")
+        filtered = self.client.get(self.url, {"filter": "review"})
+        self.assertEqual(len(filtered.context["rows"]), 1)
+        self.assertEqual(filtered.context["rows"][0][0], "competitor")
+        self.assertEqual(filtered.context["rows"][0][2], 1)
 
     def test_run_view_rerun_delete(self):
         old = self.submit(90, "print(42)")
@@ -287,7 +350,7 @@ class ContestDetectionTests(TestCase):
         )
         self.assertContains(response, "Insufficient evidence")
         self.assertContains(response, "AI-like")
-        self.assertContains(response, "Benchmark AI score", count=1)
+        self.assertContains(response, "Python · AI-like · Benchmark AI score", count=1)
         self.assertContains(response, "73.1%", count=1)
         self.assertIsNone(report.results.get(submission=short).benchmark_probability)
         self.assertContains(response, "competitor")
@@ -297,6 +360,7 @@ class ContestDetectionTests(TestCase):
         self.assertNotContains(
             response, reverse("contest_moss", args=[self.contest.key])
         )
+        self.expire_cooldown()
         rerun = self.start()
         self.assertEqual(self.run_job(report), 0)
         self.assertEqual(self.run_job(rerun), 2)
@@ -316,13 +380,15 @@ class ContestDetectionTests(TestCase):
         self.assertEqual(report.results.get().decision, "insufficient_evidence")
         LanguageTemplate.objects.all().delete()
         ProblemData.objects.create(problem=self.problem, use_ioi_signature=True)
-        self.run_job(report)
+        self.expire_cooldown()
+        self.run_job(self.start())
         self.assertEqual(report.results.get().decision, "insufficient_evidence")
 
     def test_failure_preserves_previous_report(self):
         sub = self.submit(100, PROGRAM)
         report = self.start()
         self.run_job(report)
+        self.expire_cooldown()
         rerun = self.start()
         with patch(
             "judge.ai_detector.predict", side_effect=RuntimeError("failed")

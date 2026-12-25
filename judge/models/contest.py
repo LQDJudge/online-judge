@@ -1304,12 +1304,19 @@ class ContestMoss(models.Model):
 
 
 class ContestAIReport(models.Model):
-    """Latest successfully completed screen and the token of the latest request."""
+    """Latest completed screen and a contest-wide reservation for each run."""
 
     contest = models.OneToOneField(Contest, on_delete=CASCADE, related_name="ai_report")
-    request_id = models.UUIDField()
+    request_id = models.UUIDField(null=True)
+    requested_at = models.DateTimeField()
     completed_at = models.DateTimeField(null=True)
     model_digest = models.CharField(max_length=64, blank=True)
+
+    @property
+    def next_run_at(self):
+        # Longer than the worker's 15-minute hard timeout. A lost job cannot
+        # permanently lock a contest out of refreshing its report.
+        return self.requested_at + timedelta(minutes=30)
 
 
 class ContestAIResult(models.Model):

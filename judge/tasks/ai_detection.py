@@ -72,11 +72,19 @@ def _screen(contest_id, problem_id, language, states, templates, unsupported):
 
 @shared_task(bind=True)
 def run_contest_ai_detection(self, contest_id, request_id):
-    from judge.ai_detector import LANGUAGES, load_model
-
     current = ContestAIReport.objects.filter(
         contest_id=contest_id, request_id=request_id
     )
+    try:
+        return _run_report(self, contest_id, current)
+    finally:
+        # Failed jobs must not appear to be in progress. Never clear a newer job.
+        current.update(request_id=None)
+
+
+def _run_report(task, contest_id, current):
+    from judge.ai_detector import LANGUAGES, load_model
+
     report = current.select_related("contest").first()
     if not report or not settings.AI_DETECTOR_MODEL_PATH:
         return 0
@@ -96,7 +104,7 @@ def run_contest_ai_detection(self, contest_id, request_id):
     )
     results = []
     with Progress(
-        self, len(problems) * len(LANGUAGES), stage=_("Running AI detection")
+        task, len(problems) * len(LANGUAGES), stage=_("Running AI detection")
     ) as progress:
         for problem in problems:
             if not current.exists():

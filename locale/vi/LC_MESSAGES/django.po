@@ -22316,20 +22316,12 @@ msgid "AI detection"
 msgstr "Kiểm tra AI"
 
 #: templates/contest/ai-detection.html
-msgid "Experimental results for manual review only. AI-like patterns do not establish authorship or misconduct. No grades or standings are changed."
-msgstr "Kết quả thử nghiệm chỉ dùng để xem xét thủ công. Dấu hiệu giống mã do AI tạo không chứng minh ai là tác giả hay có hành vi gian lận. Điểm và thứ hạng không thay đổi."
-
-#: templates/contest/ai-detection.html
 msgid "Checks the highest-scoring completed submission for each participant, problem and language (C++, Python and Java). Ties use the newest submission."
 msgstr "Kiểm tra bài nộp đã chấm có điểm cao nhất của từng thí sinh theo từng bài và ngôn ngữ (C++, Python và Java). Nếu bằng điểm, chọn bài nộp mới nhất."
 
 #: templates/contest/ai-detection.html
 msgid "Short programs, unsupported templates and tasks without enough evidence receive no classification. An uncertain result means the detector could not distinguish the two styles."
 msgstr "Hệ thống không phân loại chương trình ngắn, bài dùng mã mẫu không được hỗ trợ hoặc bài thiếu dữ liệu. Kết quả chưa xác định nghĩa là hệ thống không phân biệt được hai phong cách viết mã."
-
-#: templates/contest/ai-detection.html
-msgid "Run again"
-msgstr "Chạy lại"
 
 #: templates/contest/ai-detection.html
 msgid "Run AI detection"
@@ -22364,13 +22356,57 @@ msgid "No completed submissions in the supported languages."
 msgstr "Chưa có bài nộp đã chấm bằng các ngôn ngữ được hỗ trợ."
 
 #: templates/contest/ai-detection.html
-msgid "No completed report yet. Check the task status or run again."
-msgstr "Chưa có báo cáo hoàn chỉnh. Hãy kiểm tra trạng thái tác vụ hoặc chạy lại."
-
-#: templates/contest/ai-detection.html
 msgid "The AI score assumes equal numbers of generated and historical solutions. It does not estimate cheating in this contest. The AI-like label uses a stricter threshold."
 msgstr "Điểm AI giả định số lời giải do AI tạo bằng số bài nộp trong dữ liệu lịch sử. Điểm này không ước tính khả năng gian lận trong kỳ thi. Nhãn giống mã do AI tạo dùng ngưỡng nghiêm ngặt hơn."
 
 #: templates/contest/ai-detection.html
 msgid "Benchmark AI score"
 msgstr "Điểm AI tham chiếu"
+
+#: templates/contest/ai-detection.html
+msgid "Next run available"
+msgstr "Có thể chạy lại lúc"
+
+#: templates/contest/ai-detection.html
+msgid "Check status"
+msgstr "Xem trạng thái"
+
+#: templates/contest/ai-detection.html
+msgid "For manual review only. A score measures similarity to AI-generated code and cannot prove misconduct."
+msgstr "Điểm số chỉ cho biết mức độ giống mã do AI tạo. Giáo viên cần xem lại bài nộp trước khi đưa ra nhận định."
+
+#: templates/contest/ai-detection.html
+msgid "All participants"
+msgstr "Tất cả thí sinh"
+
+#: templates/contest/ai-detection.html
+msgid "With AI-like results"
+msgstr "Có bài giống mã do AI tạo"
+
+#: templates/contest/ai-detection.html
+msgid "Highest score first"
+msgstr "Điểm cao nhất trước"
+
+#: templates/contest/ai-detection.html
+msgid "Sort by highest score"
+msgstr "Sắp xếp theo điểm cao nhất"
+
+#: templates/contest/ai-detection.html
+msgid "Sort by participant"
+msgstr "Sắp xếp theo tên thí sinh"
+
+#: templates/contest/ai-detection.html
+msgid "Select a score to open the submission."
+msgstr "Chọn điểm để xem bài nộp."
+
+#: templates/contest/ai-detection.html
+msgid "No participants have AI-like results."
+msgstr "Không có thí sinh nào có bài giống mã do AI tạo."
+
+#: templates/contest/ai-detection.html
+msgid "How to read scores and manage this report"
+msgstr "Cách đọc điểm và quản lý báo cáo"
+
+#: templates/contest/ai-detection.html
+msgid "Each contest can run once every 30 minutes. Deleting results does not reset this limit."
+msgstr "Mỗi kỳ thi chỉ được kiểm tra một lần trong 30 phút. Xóa kết quả không làm thay đổi thời gian chờ."

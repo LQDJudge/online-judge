@@ -2321,6 +2321,7 @@ class ContestAIDetectionView(ContestAIDetectionMixin, TitleMixin, DetailView):
         context = super().get_context_data(**kwargs)
         report = ContestAIReport.objects.filter(contest=self.object).first()
         context["report"] = report
+        context["cooldown"] = report and report.next_run_at > context["now"]
         if not report or not report.completed_at:
             return context
 
@@ -2333,15 +2334,43 @@ class ContestAIDetectionView(ContestAIDetectionMixin, TitleMixin, DetailView):
             submission__contest_object=self.object,
             submission__problem_id__in=[p.problem_id for p in problems],
         )
-        users = (
-            results.order_by("submission__user__user__username")
-            .values_list("submission__user_id", "submission__user__user__username")
-            .distinct()
+        ai_like = Q(decision=ContestAIResult.Decision.AI)
+        context.update(
+            results.aggregate(
+                participant_count=Count("submission__user_id", distinct=True),
+                review_count=Count(
+                    "submission__user_id", distinct=True, filter=ai_like
+                ),
+            )
         )
-        page = Paginator(users, 50).get_page(self.request.GET.get("page"))
-        participants = dict(page.object_list)
+        review_only = self.request.GET.get("filter") == "review"
+        by_name = self.request.GET.get("sort") == "name"
+        users = results.values(
+            "submission__user_id", "submission__user__user__username"
+        ).annotate(
+            highest=Max("benchmark_probability"), flagged=Count("pk", filter=ai_like)
+        )
+        if review_only:
+            users = users.filter(flagged__gt=0)
+        ordering = ["submission__user__user__username"]
+        if not by_name:
+            ordering.insert(0, F("highest").desc(nulls_last=True))
+        page = Paginator(users.order_by(*ordering), 50).get_page(
+            self.request.GET.get("page")
+        )
+        participants = {
+            row["submission__user_id"]: (
+                row["submission__user__user__username"],
+                row["flagged"],
+            )
+            for row in page.object_list
+        }
+        context.update(
+            review_only=review_only,
+            by_name=by_name,
+            decisions=list(ContestAIResult.Decision),
+        )
         cells = defaultdict(list)
-        totals = defaultdict(int)
         for user, problem, language, submission, decision, benchmark_probability in (
             results.filter(submission__user_id__in=participants.keys())
             .order_by("submission__language__common_name")
@@ -2362,13 +2391,12 @@ class ContestAIDetectionView(ContestAIDetectionMixin, TitleMixin, DetailView):
                     benchmark_probability,
                 )
             )
-            totals[user] += decision == ContestAIResult.Decision.AI
         context.update(
             problems=problems,
             page=page,
             rows=[
-                (username, [cells[uid, p.problem_id] for p in problems], totals[uid])
-                for uid, username in participants.items()
+                (username, [cells[uid, p.problem_id] for p in problems], total)
+                for uid, (username, total) in participants.items()
             ],
         )
         return context
@@ -2376,10 +2404,27 @@ class ContestAIDetectionView(ContestAIDetectionMixin, TitleMixin, DetailView):
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()
         request_id = uuid4()
-        ContestAIReport.objects.update_or_create(
-            contest=self.object, defaults={"request_id": request_id}
-        )
-        status = run_contest_ai_detection.delay(self.object.pk, str(request_id))
+        # Lock the one-to-one row across all managers and web workers. Its
+        # uniqueness also serializes concurrent attempts to create the first run.
+        with transaction.atomic():
+            now = timezone.now()
+            report, created = ContestAIReport.objects.select_for_update().get_or_create(
+                contest=self.object,
+                defaults={"request_id": request_id, "requested_at": now},
+            )
+            if not created:
+                if report.next_run_at > now:
+                    return HttpResponseRedirect(request.path)
+                report.request_id = request_id
+                report.requested_at = now
+                report.save(update_fields=["request_id", "requested_at"])
+        try:
+            status = run_contest_ai_detection.delay(self.object.pk, str(request_id))
+        except Exception:
+            ContestAIReport.objects.filter(pk=report.pk, request_id=request_id).update(
+                request_id=None
+            )
+            raise
         return redirect_to_task_status(
             status,
             message=_("Running AI detection for %s...") % self.object.name,
@@ -2390,7 +2435,20 @@ class ContestAIDetectionView(ContestAIDetectionMixin, TitleMixin, DetailView):
 class ContestAIDetectionDelete(ContestAIDetectionMixin, SingleObjectMixin, View):
     def post(self, request, *args, **kwargs):
         contest = self.get_object()
-        ContestAIReport.objects.filter(contest=contest).delete()
+        with transaction.atomic():
+            report = (
+                ContestAIReport.objects.select_for_update()
+                .filter(contest=contest)
+                .first()
+            )
+            if report:
+                # Keep only the reservation so deleting can't bypass the cooldown.
+                report.results.all().delete()
+                report.request_id = report.completed_at = None
+                report.model_digest = ""
+                report.save(
+                    update_fields=["request_id", "completed_at", "model_digest"]
+                )
         return HttpResponseRedirect(
             reverse("contest_ai_detection", args=(contest.key,))
         )
