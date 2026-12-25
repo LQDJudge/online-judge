@@ -3,7 +3,11 @@ from collections import namedtuple
 from operator import attrgetter
 from threading import RLock
 
+from django import db
+from django.utils import timezone
+
 from judge.bridge.utils import VanishedSubmission
+from judge.bridge.validation import pending_validations
 
 try:
     from llist import dllist
@@ -300,6 +304,29 @@ class JudgeList(object):
                 if self._dispatch_reserved_submission(judge, item, priority):
                     return
             else:
+                # A compatible judge may reconnect between sweeps. Recheck
+                # queued work outside the lock before sending it to that judge.
+                if not item.review:
+                    try:
+                        db.close_old_connections()
+                        valid = pending_validations(
+                            {item.validate_id: item.problem_id}, timezone.now()
+                        )
+                    except db.DatabaseError:
+                        logger.exception("Could not verify queued validation")
+                        with self.lock:
+                            if self.validate_map.get(item.validate_id) is judge:
+                                self._release_validation(judge, item.validate_id)
+                                self.node_map[item.validate_id] = self.queue.insert(
+                                    item, self.priority[-1]
+                                )
+                        return
+                    with self.lock:
+                        if self.validate_map.get(item.validate_id) is not judge:
+                            return
+                        if not valid:
+                            self._release_validation(judge, item.validate_id)
+                            continue
                 if self._dispatch_reserved_validation(judge, item, priority):
                     return
 
@@ -446,6 +473,29 @@ class JudgeList(object):
                 )
             self._clear_judge_work(judge)
         self._handle_free_judge(judge)
+
+    def prune_validations(self):
+        # Never hold the scheduler lock across database I/O. Statistics jobs
+        # share this queue but use separate leases, not ProblemValidation rows.
+        with self.lock:
+            now = timezone.now()
+            queued = {
+                key: node.value
+                for key, node in self.node_map.items()
+                if isinstance(node.value, ValidateItem) and not node.value.review
+            }
+        if not queued:
+            return
+        eligible = pending_validations(
+            {key: item.problem_id for key, item in queued.items()}, now
+        )
+        with self.lock:
+            for key in queued.keys() - eligible:
+                node = self.node_map.get(key)
+                # A dispatch or requeue may have replaced the snapshot.
+                if node is not None and node.value is queued[key]:
+                    self.queue.remove(node)
+                    del self.node_map[key]
 
     def cancel_statistics(self, identities):
         """Drop queued work and ask reserved judges to stop without freeing early."""
