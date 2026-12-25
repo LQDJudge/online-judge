@@ -375,6 +375,21 @@ This section covers deploying LQDOJ to a production server. The setup uses **Ngi
 
 It is assumed you have completed the [Installation](#installation) steps (database, virtualenv, code, migrations, static files) on your production server, and that services like Memcached, Redis, Celery, and WebSocket are configured as described in [Optional Components](#optional-components).
 
+## Manual updates on the existing LQDOJ host
+
+SSH in as the site owner. Run one of these commands from `~/online-judge`. Each rollout targets the corresponding repository's `origin/master`.
+
+```bash
+./deploy.py                   # Update the website and reload uWSGI
+./deploy.py --bridge          # Also rebuild and replace the single bridge
+./deploy.py --judges          # Roll judge-server only, one container at a time
+./deploy.py --judges --dry-run
+```
+
+Add `--dry-run` to inspect the target and current services without deploying. For website releases, add `--migrate` to apply reviewed migrations or `--celery` to restart the worker and beat via sudo. Without `--migrate`, pending migrations stop the rollout before reload.
+
+Use `--judges` separately. The script builds once from `~/judge-server`, then checks each replacement's bridge connection, heartbeat, problems and runtimes before proceeding. A failed replacement restores that container and stops the rollout. Earlier replacements stay deployed. A disconnected submission may run again. Schedule bridge updates during quiet periods because the single bridge briefly disconnects all judges.
+
 ## Pre-deployment Configuration
 
 Edit `local_settings.py` for production:
@@ -1038,6 +1053,21 @@ Hầu hết các bước tương tự Django tutorials chuẩn. Dưới đây l�
 Phần này hướng dẫn triển khai LQDOJ lên server production. Hệ thống sử dụng **Nginx** làm reverse proxy, **uWSGI** làm application server, **Supervisor** để quản lý tiến trình, và **Docker** cho bridge và judge.
 
 Giả sử bạn đã hoàn thành các bước [Cài đặt](#cài-đặt) (database, virtualenv, code, migration, static files) trên server production, và các dịch vụ như Memcached, Redis, Celery, WebSocket đã được cấu hình như mô tả trong [Các thành phần tùy chọn](#các-thành-phần-tùy-chọn).
+
+### Cập nhật thủ công trên máy chủ LQDOJ
+
+Đăng nhập SSH bằng tài khoản chạy website. Trong `~/online-judge`, chọn một lệnh bên dưới. Mỗi lần triển khai dùng nhánh `origin/master` của kho mã tương ứng.
+
+```bash
+./deploy.py                   # Cập nhật website và nạp lại uWSGI
+./deploy.py --bridge          # Cập nhật cả website và bridge
+./deploy.py --judges          # Chỉ cập nhật judge-server, lần lượt từng máy chấm
+./deploy.py --judges --dry-run
+```
+
+Thêm `--dry-run` để kiểm tra phiên bản và dịch vụ mà không triển khai. Khi cập nhật website, thêm `--migrate` để áp dụng các migration đã xem xét hoặc `--celery` để khởi động lại worker và beat bằng sudo. Nếu còn migration chưa áp dụng và thiếu `--migrate`, lệnh sẽ dừng trước khi nạp lại uWSGI.
+
+Chạy riêng `--judges`. Script tạo một image từ `~/judge-server`, sau đó kiểm tra kết nối, phản hồi, danh sách bài và ngôn ngữ của từng máy chấm mới trước khi chuyển sang máy tiếp theo. Nếu lỗi, script khôi phục máy chấm đang thay rồi dừng. Các máy đã cập nhật thành công vẫn giữ phiên bản mới. Bài đang chấm có thể được chấm lại. Nên cập nhật bridge khi ít bài nộp vì hệ thống chỉ có một bridge và tất cả máy chấm sẽ tạm mất kết nối.
 
 ### Cấu hình trước triển khai
 
