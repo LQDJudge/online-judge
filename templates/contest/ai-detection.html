@@ -1,0 +1,71 @@
+{% extends "two-column-content.html" %}
+{% set page_type = 'ai-detection' %}
+
+{% block left_sidebar %}
+  {% include "contest/contest-tabs.html" %}
+{% endblock %}
+
+{% block middle_content %}
+  <p>{{ _('Experimental results for manual review only. AI-like patterns do not establish authorship or misconduct. No grades or standings are changed.') }}</p>
+  <p>{{ _('Checks the highest-scoring completed submission for each participant, problem and language (C++, Python and Java). Ties use the newest submission.') }}</p>
+  <p>{{ _('Short programs, unsupported templates and tasks without enough evidence receive no classification. An uncertain result means the detector could not distinguish the two styles.') }}</p>
+  <div style="display:flex; flex-wrap:wrap; gap:1em">
+    <form method="post" action="{{ url('contest_ai_detection', contest.key) }}">
+      {% csrf_token %}
+      <button type="submit" class="button">{{ _('Run again') if report else _('Run AI detection') }}</button>
+    </form>
+    {% if report %}
+      <form method="post" action="{{ url('contest_ai_detection_delete', contest.key) }}">
+        {% csrf_token %}
+        <button type="submit" class="button" data-confirm="{{ _('Delete the report and discard pending results?') }}"
+                onclick="return confirm(this.dataset.confirm)">{{ _('Delete results') }}</button>
+      </form>
+    {% endif %}
+  </div>
+  {% if report and report.completed_at %}
+    <p>{{ _('Last completed') }} {{ report.completed_at }} · {{ _('Model') }} <code>{{ report.model_digest[:12] }}</code></p>
+    {% if rows %}
+      <div style="overflow-x:auto">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">{{ _('Participant') }}</th>
+              {% for item in problems %}
+                <th scope="col"><a href="{{ url('problem_detail', item.problem.code) }}">{{ item.problem.name }}</a></th>
+              {% endfor %}
+              <th scope="col">{{ _('AI-like submissions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for username, cells, total in rows %}
+              <tr>
+                <th scope="row">{{ username }}</th>
+                {% for cell in cells %}
+                  <td>
+                    {% for language, submission_id, decision in cell %}
+                      <div><a href="{{ url('submission_status', submission_id) }}">{{ language }} · {{ decision.label }}</a></div>
+                    {% else %}
+                      —
+                    {% endfor %}
+                  </td>
+                {% endfor %}
+                <td>{{ total }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if page.has_other_pages() %}
+        <nav>
+          {% if page.has_previous() %}<a href="?page={{ page.previous_page_number() }}">{{ _('Previous') }}</a>{% endif %}
+          {{ page.number }} / {{ page.paginator.num_pages }}
+          {% if page.has_next() %}<a href="?page={{ page.next_page_number() }}">{{ _('Next') }}</a>{% endif %}
+        </nav>
+      {% endif %}
+    {% else %}
+      <p>{{ _('No completed submissions in the supported languages.') }}</p>
+    {% endif %}
+  {% elif report %}
+    <p>{{ _('No completed report yet. Check the task status or run again.') }}</p>
+  {% endif %}
+{% endblock %}

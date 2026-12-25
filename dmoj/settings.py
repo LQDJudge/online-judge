@@ -549,6 +549,8 @@ SOCIAL_AUTH_SLUGIFY_FUNCTION = "judge.social_auth.slugify_username"
 JUDGE_AMQP_PATH = None
 
 MOSS_API_KEY = None
+# Opt in via local_settings.py. Keep the private file outside the website.
+AI_DETECTOR_MODEL_PATH = None
 
 CELERY_WORKER_HIJACK_ROOT_LOGGER = False
 CELERY_TASK_SOFT_TIME_LIMIT = 10 * 60

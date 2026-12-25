@@ -1303,6 +1303,37 @@ class ContestMoss(models.Model):
         verbose_name_plural = _("contest moss results")
 
 
+class ContestAIReport(models.Model):
+    """Latest successfully completed screen and the token of the latest request."""
+
+    contest = models.OneToOneField(Contest, on_delete=CASCADE, related_name="ai_report")
+    request_id = models.UUIDField()
+    completed_at = models.DateTimeField(null=True)
+    model_digest = models.CharField(max_length=64, blank=True)
+
+    class Meta:
+        permissions = [
+            ("run_contest_ai_detection", _("Run and view contest AI detection")),
+        ]
+
+
+class ContestAIResult(models.Model):
+    class Decision(models.TextChoices):
+        AI = "ai_like", _("AI-like")
+        HISTORICAL = "historical_like", _("Historical-like")
+        UNCERTAIN = "uncertain", _("Uncertain")
+        INSUFFICIENT = "insufficient_evidence", _("Insufficient evidence")
+
+    report = models.ForeignKey(
+        ContestAIReport, related_name="results", on_delete=CASCADE
+    )
+    submission = models.ForeignKey(Submission, on_delete=CASCADE, related_name="+")
+    decision = models.CharField(max_length=24, choices=Decision.choices)
+
+    class Meta:
+        unique_together = ("report", "submission")
+
+
 class ContestProblemClarification(models.Model):
     contest = models.ForeignKey(
         Contest,
