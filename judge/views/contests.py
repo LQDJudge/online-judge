@@ -8,6 +8,7 @@ from collections import defaultdict, namedtuple
 from datetime import date, datetime, time, timedelta
 from functools import partial
 from operator import attrgetter, itemgetter
+from uuid import uuid4
 
 from django import forms
 from django.conf import settings
@@ -17,9 +18,11 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
 from django.core.exceptions import (
     ImproperlyConfigured,
+    PermissionDenied,
     ObjectDoesNotExist,
     ValidationError,
 )
+from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import (
     Case,
@@ -44,11 +47,13 @@ from django.template.defaultfilters import date as date_filter
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.functional import cached_property
+from django.utils.decorators import method_decorator
 from django.utils.html import format_html, escape, json_script
 from django.utils.http import urlencode
 from django.utils.safestring import mark_safe
 from django.utils.timezone import make_aware
 from django.utils.translation import gettext as _, gettext_lazy, ngettext
+from django.views.decorators.cache import never_cache
 from django.views.generic import ListView, TemplateView
 from django.views.generic.detail import (
     BaseDetailView,
@@ -77,6 +82,8 @@ from judge.models import (
     BestSubmission,
     Contest,
     ContestMoss,
+    ContestAIReport,
+    ContestAIResult,
     ContestParticipation,
     ContestProblem,
     ContestTag,
@@ -108,7 +115,7 @@ from judge.auto_review.publication import (
     publish_without_review,
 )
 from judge.content_mutation import publication_confirmation_token
-from judge.tasks import run_moss
+from judge.tasks import run_contest_ai_detection, run_moss
 from judge.utils.identity import build_semantic_formset_plan
 from judge.utils.celery import redirect_to_task_status
 from judge.utils.hidden_results import (
@@ -769,6 +776,7 @@ class ContestMixin(object):
         context["meta_description"] = self.object.summary or metadata[0]
         context["og_image"] = self.object.og_image or metadata[1]
         context["has_moss_api_key"] = settings.MOSS_API_KEY is not None
+        context["has_ai_detector"] = bool(settings.AI_DETECTOR_MODEL_PATH)
         context["contest_has_hidden_subtasks"] = self.object.format.has_hidden_subtasks
         context["can_view_clarifications"] = can_view_contest_clarifications(
             self.object, self.request
@@ -2290,6 +2298,160 @@ class ContestBulkDisqualify(ContestMixin, SingleObjectMixin, View):
                 revisions.set_comment(_("Edited from site"))
 
         return HttpResponseRedirect(reverse("contest_ranking", args=(self.object.key,)))
+
+
+class ContestAIDetectionMixin(ContestMixin, LoginRequiredMixin):
+    def get_object(self, queryset=None):
+        contest = super().get_object(queryset)
+        if not settings.AI_DETECTOR_MODEL_PATH or not contest.can_manage_activity_by(
+            self.request.user
+        ):
+            raise PermissionDenied
+        return contest
+
+
+@method_decorator(never_cache, name="dispatch")
+class ContestAIDetectionView(ContestAIDetectionMixin, TitleMixin, DetailView):
+    template_name = "contest/ai-detection.html"
+
+    def get_title(self):
+        return _("%s AI detection") % self.object.name
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        report = ContestAIReport.objects.filter(contest=self.object).first()
+        context["report"] = report
+        context["cooldown"] = report and report.next_run_at > context["now"]
+        if not report or not report.completed_at:
+            return context
+
+        problems = list(
+            self.object.contest_problems.filter(problem__isnull=False)
+            .select_related("problem")
+            .order_by("order")
+        )
+        results = report.results.filter(
+            submission__contest_object=self.object,
+            submission__problem_id__in=[p.problem_id for p in problems],
+        )
+        ai_like = Q(decision=ContestAIResult.Decision.AI)
+        context.update(
+            results.aggregate(
+                participant_count=Count("submission__user_id", distinct=True),
+                review_count=Count(
+                    "submission__user_id", distinct=True, filter=ai_like
+                ),
+            )
+        )
+        review_only = self.request.GET.get("filter") == "review"
+        by_name = self.request.GET.get("sort") == "name"
+        users = results.values(
+            "submission__user_id", "submission__user__user__username"
+        ).annotate(
+            highest=Max("benchmark_probability"), flagged=Count("pk", filter=ai_like)
+        )
+        if review_only:
+            users = users.filter(flagged__gt=0)
+        ordering = ["submission__user__user__username"]
+        if not by_name:
+            ordering.insert(0, F("highest").desc(nulls_last=True))
+        page = Paginator(users.order_by(*ordering), 50).get_page(
+            self.request.GET.get("page")
+        )
+        participants = {
+            row["submission__user_id"]: (
+                row["submission__user__user__username"],
+                row["flagged"],
+            )
+            for row in page.object_list
+        }
+        context.update(
+            review_only=review_only,
+            by_name=by_name,
+            decisions=list(ContestAIResult.Decision),
+        )
+        cells = defaultdict(list)
+        for user, problem, language, submission, decision, benchmark_probability in (
+            results.filter(submission__user_id__in=participants.keys())
+            .order_by("submission__language__common_name")
+            .values_list(
+                "submission__user_id",
+                "submission__problem_id",
+                "submission__language__common_name",
+                "submission_id",
+                "decision",
+                "benchmark_probability",
+            )
+        ):
+            cells[user, problem].append(
+                (
+                    language,
+                    submission,
+                    ContestAIResult.Decision(decision),
+                    benchmark_probability,
+                )
+            )
+        context.update(
+            problems=problems,
+            page=page,
+            rows=[
+                (username, [cells[uid, p.problem_id] for p in problems], total)
+                for uid, (username, total) in participants.items()
+            ],
+        )
+        return context
+
+    def post(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        request_id = uuid4()
+        # Lock the one-to-one row across all managers and web workers. Its
+        # uniqueness also serializes concurrent attempts to create the first run.
+        with transaction.atomic():
+            now = timezone.now()
+            report, created = ContestAIReport.objects.select_for_update().get_or_create(
+                contest=self.object,
+                defaults={"request_id": request_id, "requested_at": now},
+            )
+            if not created:
+                if report.next_run_at > now:
+                    return HttpResponseRedirect(request.path)
+                report.request_id = request_id
+                report.requested_at = now
+                report.save(update_fields=["request_id", "requested_at"])
+        try:
+            status = run_contest_ai_detection.delay(self.object.pk, str(request_id))
+        except Exception:
+            ContestAIReport.objects.filter(pk=report.pk, request_id=request_id).update(
+                request_id=None
+            )
+            raise
+        return redirect_to_task_status(
+            status,
+            message=_("Running AI detection for %s...") % self.object.name,
+            redirect=reverse("contest_ai_detection", args=(self.object.key,)),
+        )
+
+
+class ContestAIDetectionDelete(ContestAIDetectionMixin, SingleObjectMixin, View):
+    def post(self, request, *args, **kwargs):
+        contest = self.get_object()
+        with transaction.atomic():
+            report = (
+                ContestAIReport.objects.select_for_update()
+                .filter(contest=contest)
+                .first()
+            )
+            if report:
+                # Keep only the reservation so deleting can't bypass the cooldown.
+                report.results.all().delete()
+                report.request_id = report.completed_at = None
+                report.model_digest = ""
+                report.save(
+                    update_fields=["request_id", "completed_at", "model_digest"]
+                )
+        return HttpResponseRedirect(
+            reverse("contest_ai_detection", args=(contest.key,))
+        )
 
 
 class ContestMossMixin(ContestMixin, PermissionRequiredMixin):

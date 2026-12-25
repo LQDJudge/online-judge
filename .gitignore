@@ -43,3 +43,6 @@ plan/
 .playwright-mcp/
 playwright.config.ts
 tmp/
+
+# Never check in the private contest detector artifact.
+ai-model.json

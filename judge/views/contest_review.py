@@ -70,6 +70,7 @@ def _contest_sidebar_context(request, contest_obj):
         "can_view_editor": contest_obj.can_manage_activity_by(request.user),
         "can_manage_contest_activity": contest_obj.can_manage_activity_by(request.user),
         "has_moss_api_key": settings.MOSS_API_KEY is not None,
+        "has_ai_detector": bool(settings.AI_DETECTOR_MODEL_PATH),
         "contest_has_hidden_subtasks": contest_obj.format.has_hidden_subtasks,
         "show_final_ranking": (
             (

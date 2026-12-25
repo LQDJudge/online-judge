@@ -20,3 +20,4 @@ from judge.tasks.magazine import *
 from judge.tasks.email import *
 from judge.tasks.quiz import *
 from judge.tasks.coordinator import *
+from judge.tasks.ai_detection import *

@@ -1303,6 +1303,40 @@ class ContestMoss(models.Model):
         verbose_name_plural = _("contest moss results")
 
 
+class ContestAIReport(models.Model):
+    """Latest completed screen and a contest-wide reservation for each run."""
+
+    contest = models.OneToOneField(Contest, on_delete=CASCADE, related_name="ai_report")
+    request_id = models.UUIDField(null=True)
+    requested_at = models.DateTimeField()
+    completed_at = models.DateTimeField(null=True)
+    model_digest = models.CharField(max_length=64, blank=True)
+
+    @property
+    def next_run_at(self):
+        # Longer than the worker's 15-minute hard timeout. A lost job cannot
+        # permanently lock a contest out of refreshing its report.
+        return self.requested_at + timedelta(minutes=30)
+
+
+class ContestAIResult(models.Model):
+    class Decision(models.TextChoices):
+        AI = "ai_like", _("AI-like")
+        HISTORICAL = "historical_like", _("Historical-like")
+        UNCERTAIN = "uncertain", _("Uncertain")
+        INSUFFICIENT = "insufficient_evidence", _("Insufficient evidence")
+
+    report = models.ForeignKey(
+        ContestAIReport, related_name="results", on_delete=CASCADE
+    )
+    submission = models.ForeignKey(Submission, on_delete=CASCADE, related_name="+")
+    decision = models.CharField(max_length=24, choices=Decision.choices)
+    benchmark_probability = models.FloatField(null=True)
+
+    class Meta:
+        unique_together = ("report", "submission")
+
+
 class ContestProblemClarification(models.Model):
     contest = models.ForeignKey(
         Contest,

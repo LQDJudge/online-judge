@@ -42,6 +42,9 @@
     {{ make_tab_item('clone', 'fas fa-clone', url('contest_clone', contest.key), _('Clone')) }}
   {% endif %}
   {% if can_manage_contest_activity %}
+    {% if has_ai_detector %}
+      {{ make_tab_item('ai-detection', 'fa fa-search', url('contest_ai_detection', contest.key), _('AI detection')) }}
+    {% endif %}
     {% if perms.judge.moss_contest and has_moss_api_key %}
       {{ make_tab_item('moss', 'fa fa-gavel', url('contest_moss', contest.key), _('MOSS')) }}
     {% endif %}

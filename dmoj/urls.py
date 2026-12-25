@@ -1189,6 +1189,16 @@ urlpatterns = [
                     name="contest_problems",
                 ),
                 re_path(
+                    r"^/ai-detection$",
+                    contests.ContestAIDetectionView.as_view(),
+                    name="contest_ai_detection",
+                ),
+                re_path(
+                    r"^/ai-detection/delete$",
+                    contests.ContestAIDetectionDelete.as_view(),
+                    name="contest_ai_detection_delete",
+                ),
+                re_path(
                     r"^/moss$", contests.ContestMossView.as_view(), name="contest_moss"
                 ),
                 re_path(

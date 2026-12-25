@@ -17,6 +17,8 @@ from judge.models.comment import (
 )
 from judge.models.contest import (
     Contest,
+    ContestAIReport,
+    ContestAIResult,
     ContestMoss,
     ContestParticipation,
     ContestProblem,
