@@ -3,12 +3,14 @@ import signal
 import threading
 from functools import partial
 
+from django import db
 from django.conf import settings
 
 from judge.bridge.django_handler import DjangoHandler
 from judge.bridge.judge_handler import JudgeHandler, _synchronize_terminal_failure
 from judge.bridge.judge_list import JudgeList
 from judge.bridge.server import Server
+from judge.bridge.validation import fail_interrupted_validations
 from judge.models import Judge, Submission
 
 logger = logging.getLogger("judge.bridge")
@@ -20,6 +22,9 @@ def reset_judges():
 
 def judge_daemon():
     reset_judges()
+    interrupted = fail_interrupted_validations()
+    if interrupted:
+        logger.warning("Interrupted %d validations on bridge restart", interrupted)
     interrupted_submission_ids = list(
         Submission.objects.filter(
             status__in=Submission.IN_PROGRESS_GRADING_STATUS
@@ -59,7 +64,13 @@ def judge_daemon():
     signal.signal(signal.SIGTERM, signal_handler)
 
     try:
-        stop.wait()
+        while not stop.wait(30):
+            try:
+                db.close_old_connections()
+                judges.prune_validations()
+            except Exception:
+                # The next sweep retries failed database operations.
+                logger.exception("Failed to reconcile queued validations")
     finally:
         django_server.shutdown()
         judge_server.shutdown()
