@@ -22282,10 +22282,6 @@ msgstr ""
 "Chế độ Giáng sinh đang bật. Chọn hình nền hoặc hiệu ứng để tắt chế độ này."
 
 #: judge/models/contest.py
-msgid "Run and view contest AI detection"
-msgstr "Chạy và xem kết quả kiểm tra AI trong kỳ thi"
-
-#: judge/models/contest.py
 msgid "AI-like"
 msgstr "Giống mã do AI tạo"
 

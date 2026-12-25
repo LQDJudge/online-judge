@@ -2300,9 +2300,7 @@ class ContestBulkDisqualify(ContestMixin, SingleObjectMixin, View):
         return HttpResponseRedirect(reverse("contest_ranking", args=(self.object.key,)))
 
 
-class ContestAIDetectionMixin(ContestMixin, PermissionRequiredMixin):
-    permission_required = "judge.run_contest_ai_detection"
-
+class ContestAIDetectionMixin(ContestMixin, LoginRequiredMixin):
     def get_object(self, queryset=None):
         contest = super().get_object(queryset)
         if not settings.AI_DETECTOR_MODEL_PATH or not contest.can_manage_activity_by(

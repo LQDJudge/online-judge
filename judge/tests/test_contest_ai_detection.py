@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
-from django.contrib.auth.models import Permission, User
+from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
@@ -186,7 +186,7 @@ class ContestDetectionTests(TestCase):
         self.part = ContestParticipation.objects.create(
             user=self.participant, contest=self.contest
         )
-        self.permission = Permission.objects.get(codename="run_contest_ai_detection")
+        self.contest_url = reverse("contest_view", args=[self.contest.key])
         self.url = reverse("contest_ai_detection", args=[self.contest.key])
         self.delete = reverse("contest_ai_detection_delete", args=[self.contest.key])
         self.client.force_login(self.manager.user)
@@ -215,7 +215,6 @@ class ContestDetectionTests(TestCase):
         return sub
 
     def start(self):
-        self.manager.user.user_permissions.add(self.permission)
         with patch.object(
             run_contest_ai_detection, "delay", return_value=SimpleNamespace(id="sample")
         ) as enqueue:
@@ -232,19 +231,33 @@ class ContestDetectionTests(TestCase):
         ), patch.object(run_contest_ai_detection, "update_state"):
             return run_contest_ai_detection.run(self.contest.pk, str(report.request_id))
 
-    def test_contest_permissions_and_disabled_feature(self):
+    def test_curator_can_manage_reports(self):
+        curator = self.profile("curator")
+        self.contest.curators.add(curator)
+        self.client.force_login(curator.user)
+        self.assertContains(self.client.get(self.contest_url), self.url)
+        self.submit(100, PROGRAM)
+        self.run_job(self.start())
+        self.assertContains(self.client.get(self.url), "73.1%")
+        self.assertRedirects(self.client.post(self.delete), self.url)
+        self.assertFalse(ContestAIReport.objects.exists())
+
+    def assert_screen_inaccessible(self):
+        self.assertNotContains(self.client.get(self.contest_url), self.url)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
         for url in (self.url, self.delete):
             self.assertEqual(self.client.post(url).status_code, 403)
-        self.manager.user.user_permissions.add(self.permission)
-        with self.settings(AI_DETECTOR_MODEL_PATH=None):
-            self.assertEqual(self.client.get(self.url).status_code, 403)
-            self.assertEqual(self.client.post(self.url).status_code, 403)
-            self.assertEqual(self.client.post(self.delete).status_code, 403)
-        self.participant.user.user_permissions.add(self.permission)
-        self.client.force_login(self.participant.user)
-        self.assertEqual(self.client.get(self.url).status_code, 403)
-        self.assertEqual(self.client.post(self.delete).status_code, 403)
+
+    @override_settings(AI_DETECTOR_MODEL_PATH=None)
+    def test_disabled_feature_blocks_author(self):
+        self.assert_screen_inaccessible()
         self.assertFalse(ContestAIReport.objects.exists())
+
+    def test_participant_cannot_manage_reports(self):
+        report = self.start()
+        self.client.force_login(self.participant.user)
+        self.assert_screen_inaccessible()
+        self.assertEqual(ContestAIReport.objects.get().request_id, report.request_id)
 
     def test_run_view_rerun_delete(self):
         old = self.submit(90, "print(42)")

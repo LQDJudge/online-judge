@@ -35,11 +35,6 @@ class Migration(migrations.Migration):
                     ),
                 ),
             ],
-            options={
-                "permissions": [
-                    ("run_contest_ai_detection", "Run and view contest AI detection")
-                ],
-            },
         ),
         migrations.CreateModel(
             name="ContestAIResult",

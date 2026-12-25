@@ -1311,11 +1311,6 @@ class ContestAIReport(models.Model):
     completed_at = models.DateTimeField(null=True)
     model_digest = models.CharField(max_length=64, blank=True)
 
-    class Meta:
-        permissions = [
-            ("run_contest_ai_detection", _("Run and view contest AI detection")),
-        ]
-
 
 class ContestAIResult(models.Model):
     class Decision(models.TextChoices):

@@ -4,7 +4,7 @@ This experimental screen runs locally in an existing Celery worker. A contest
 manager starts it from the **AI detection** tab. There is no submission hook,
 external inference service, automatic alert, score change or account action.
 Stylistic similarity cannot establish authorship. Validate with local historical
-controls before granting wider access, especially for frequent submitters.
+controls before enabling the feature, especially for frequent submitters.
 
 ## Installation
 
@@ -24,9 +24,9 @@ controls before granting wider access, especially for frequent submitters.
    python manage.py shell -c 'from django.conf import settings; from judge.ai_detector import load_model; print(load_model(settings.AI_DETECTOR_MODEL_PATH)[0])'
    ```
 
-4. Restart the site and Celery workers. Start with superusers. Other users
-   require both contest activity management access and the separate
-   `judge.run_contest_ai_detection` permission. The MOSS API key is independent.
+4. Restart the site and Celery workers. Contest authors, curators and users
+   with site-wide contest management access can run, view and delete reports
+   for contests they manage. No extra permission or MOSS API key is required.
 5. On a test contest, run the screen, check task progress, follow submission
    links and exercise rerun and delete. Failed reruns retain the last completed
    report. A newer request or delete supersedes any pending results.
