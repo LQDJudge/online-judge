@@ -47,7 +47,18 @@ def wait_for(description, check, timeout=180):
 
 def status():
     data = json.loads(
-        read("python", "manage.py", "bridge_status", "--json", "--detail", timeout=25)
+        read(
+            "python",
+            # Each poll starts Django in a fresh process. Keep other warnings visible.
+            "-W",
+            "ignore:Accessing the database during app initialization is discouraged"
+            ":RuntimeWarning:django.db.backends.utils",
+            "manage.py",
+            "bridge_status",
+            "--json",
+            "--detail",
+            timeout=25,
+        )
     )
     require(data["name"] == "bridge-status", "Unexpected bridge response")
     return data
@@ -65,15 +76,18 @@ def can_stop(name, expected):
     data = status()
     require(expected <= connected(data), "Judge capacity dropped, stopping rollout")
     if name == "bridge":
-        return not any(
-            data[key]
-            for key in (
-                "active-submissions",
-                "queued-submissions",
-                "active-validations",
-                "queued-validations",
-            )
+        active = data["active-submissions"]
+        queued = data["queued-submissions"]
+        validating = data["active-validations"]
+        pending = data["queued-validations"]
+        if not (active or queued or validating or pending):
+            return True
+        print(
+            f"Bridge busy. Submissions {active} active, {queued} queued. "
+            f"Validations {validating} active, {pending} queued.",
+            flush=True,
         )
+        return False
     # Submissions requeue on disconnect. Avoid interrupting validations.
     worker = next(j for j in data["judges-detail"] if j["name"] == name)
     return worker["current-validation"] is None
@@ -227,7 +241,11 @@ def replace(name, expected, policy, *spec, prior="running", update=True):
     new = read("docker create --network=host", *spec)
     try:
         if active:
-            wait_for(f"{name} to be safe to stop", lambda: can_stop(name, expected))
+            wait_for(
+                f"{name} to be safe to stop",
+                lambda: can_stop(name, expected),
+                timeout=600 if name == "bridge" else 180,
+            )
             run("docker stop -t 25", old)
             if name != "bridge":
                 # Don't count an old heartbeat as proof that the new worker is ready.

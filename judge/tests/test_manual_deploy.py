@@ -104,6 +104,48 @@ class JudgeRolloutTests(TestCase):
         with self.assertRaises(RuntimeError):
             deploy.can_stop("judge1", set(self.names))
 
+    @patch("builtins.print")
+    def test_bridge_reports_work_and_requires_all_queues_idle(self, output):
+        counts = {
+            "active-submissions": 0,
+            "queued-submissions": 0,
+            "active-validations": 0,
+            "queued-validations": 0,
+        }
+        self.hooks.status.return_value = {**self.online, **counts}
+        self.assertTrue(deploy.can_stop("bridge", set(self.names)))
+        output.assert_not_called()
+        for key in counts:
+            with self.subTest(key=key):
+                self.hooks.status.return_value = {**self.online, **counts, key: 1}
+                self.assertFalse(deploy.can_stop("bridge", set(self.names)))
+        self.hooks.status.return_value = {
+            **self.online,
+            **dict(zip(counts, [1, 2, 3, 4])),
+        }
+        self.assertFalse(deploy.can_stop("bridge", set(self.names)))
+        output.assert_called_with(
+            "Bridge busy. Submissions 1 active, 2 queued. Validations 3 active, 4 queued.",
+            flush=True,
+        )
+
+    @patch("deploy.time.sleep")
+    @patch("deploy.time.monotonic", side_effect=[0, 599, 600])
+    def test_busy_bridge_waits_ten_minutes_and_keeps_old_container(self, clock, sleep):
+        self.hooks.status.return_value = {
+            **self.online,
+            "active-submissions": 1,
+            "queued-submissions": 0,
+            "active-validations": 0,
+            "queued-validations": 0,
+        }
+        self.hooks.read.side_effect = ["candidate"]
+        self.hooks.inspect.side_effect = ["old-bridge", "/bridge", "running"]
+        with self.assertRaisesRegex(RuntimeError, "Timed out waiting for bridge"):
+            deploy.replace("bridge", set(self.names), "unless-stopped", "image")
+        sleep.assert_called_once_with(2)
+        self.hooks.run.assert_called_once_with("docker rm -f", "candidate")
+
     def test_first_launch_failure_removes_only_candidate(self):
         self.hooks.status.side_effect = [fleet(), TimeoutError()]
         self.hooks.read.side_effect = ["new-id"]
@@ -244,6 +286,7 @@ class DeploymentPlanTests(TestCase):
             "judge/migrations/0288_next.py": {"migrate", "web"},
             "judge/tasks/contest.py": {"celery"},
             "judge/bridge/daemon.py": {"bridge"},
+            ".docker/bridge/Dockerfile": {"bridge"},
             "judge/models/submission.py": {"bridge", "web", "celery"},
             "requirements.txt": {"dependencies", "migrate", "web", "celery", "bridge"},
             "README.md": set(),
