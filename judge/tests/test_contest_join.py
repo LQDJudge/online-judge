@@ -48,6 +48,80 @@ class ContestJoinTest(TestCase):
         self.profile.refresh_from_db()
         return self.profile.current_contest
 
+    def test_bulk_disqualification_and_ranking_toggle(self):
+        self.live.format_name = "ioi"
+        self.live.is_locked = True
+        self.live.save(update_fields=["format_name", "is_locked"])
+        organizer = User.objects.create_user("organizer")
+        profile, _ = Profile.objects.get_or_create(
+            user=organizer, defaults={"language": self.profile.language}
+        )
+        self.live.authors.add(profile)
+        ranking = self._route("ranking", self.live)
+        participant_view = self.client.get(ranking)
+        self.assertNotContains(participant_view, 'id="show-admin-checkbox"')
+        self.assertNotContains(participant_view, 'class="disqualify-participation"')
+
+        self.client.force_login(organizer)
+        response = self.client.post(
+            self._route("bulk_disqualify", self.live),
+            {"usernames": self.profile.user.username},
+        )
+        self.assertRedirects(response, ranking, fetch_redirect_response=False)
+        self.participation.refresh_from_db()
+        self.assertTrue(self.participation.is_disqualified)
+        self.assertIsNone(self._current_contest())
+        self.assertTrue(self.live.banned_users.filter(pk=self.profile.pk).exists())
+        page = self.client.get(ranking)
+        self.assertContains(page, 'id="show-admin-checkbox"')
+        for row in (page, self.client.get(ranking, {"ajax": "1"})):
+            self.assertContains(row, 'class="disqualified ')
+            self.assertContains(row, 'class="un-disqualify-participation"')
+
+        response = self.client.post(
+            self._route("participation_disqualify", self.live),
+            {"participation": self.participation.pk},
+        )
+        self.assertRedirects(response, ranking, fetch_redirect_response=False)
+        self.participation.refresh_from_db()
+        self.assertFalse(self.participation.is_disqualified)
+        self.assertFalse(self.live.banned_users.filter(pk=self.profile.pk).exists())
+        row = self.client.get(ranking, {"ajax": "1"})
+        self.assertNotContains(row, 'class="disqualified ')
+        self.assertContains(row, 'class="disqualify-participation"')
+
+    def test_failed_disqualification_rolls_back_flag_and_scores(self):
+        with patch.object(
+            Profile, "remove_contest", side_effect=RuntimeError("failed")
+        ):
+            with self.assertRaises(RuntimeError):
+                self.participation.set_disqualified(True)
+
+        self.participation.refresh_from_db()
+        self.assertFalse(self.participation.is_disqualified)
+        self.assertEqual(self.participation.score, 0)
+        self.assertEqual(self.participation.score_final, 0)
+        self.assertEqual(self._current_contest(), self.participation)
+        self.assertFalse(self.live.banned_users.filter(pk=self.profile.pk).exists())
+
+    def test_stale_rescore_respects_disqualification_and_reinstatement(self):
+        stale = self.participation
+        current = ContestParticipation.objects.get(pk=stale.pk)
+        current.ended_early_at = self.now
+        current.save(update_fields=["ended_early_at"])
+        current.set_disqualified(True)
+        stale.recompute_results()
+        stale.refresh_from_db()
+        self.assertTrue(stale.is_disqualified)
+        self.assertEqual((stale.score, stale.score_final), (-9999, -9999))
+
+        current.set_disqualified(False)
+        stale.recompute_results()
+        stale.refresh_from_db()
+        self.assertFalse(stale.is_disqualified)
+        self.assertEqual((stale.score, stale.score_final), (0, 0))
+        self.assertEqual(stale.ended_early_at, self.now)
+
     def test_join_checks_keep_the_current_participation_until_success(self):
         protected = self._contest("joinprotected", access_code="test-code")
         banned = self._contest("joinbanned")

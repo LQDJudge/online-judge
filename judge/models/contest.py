@@ -928,6 +928,12 @@ class ContestParticipation(models.Model):
 
     def recompute_results(self):
         with transaction.atomic():
+            # A judge may have loaded this attempt before a disqualification
+            # or reinstatement. Serialize rescoring with that decision.
+            self.refresh_from_db(
+                fields=["is_disqualified"],
+                from_queryset=ContestParticipation.objects.select_for_update(),
+            )
             self.contest.format.update_participation(self)
             if self.is_disqualified:
                 self.score = -9999
@@ -936,8 +942,10 @@ class ContestParticipation(models.Model):
 
     recompute_results.alters_data = True
 
+    @transaction.atomic
     def set_disqualified(self, disqualified):
         self.is_disqualified = disqualified
+        self.save(update_fields=["is_disqualified"])
         self.recompute_results()
         if self.contest.is_rated and self.contest.ratings.exists():
             self.contest.rate()

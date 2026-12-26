@@ -141,9 +141,13 @@ class CodeforcesContestFormatTest(TestCase):
         contest_problem = self.make_problem("cfdisqualified", points=500, order=0)
         self.make_submission(contest_problem, minute=20, points=500, result="AC")
 
+        self.participation.recompute_results()
+        original_score = self.participation.score
+        self.assertGreater(original_score, 0)
         self.participation.set_disqualified(True)
         self.participation.refresh_from_db()
 
+        self.assertTrue(self.participation.is_disqualified)
         self.assertEqual(self.participation.score, -9999)
         self.assertEqual(self.participation.score_final, -9999)
         self.assertIn(
@@ -154,6 +158,12 @@ class CodeforcesContestFormatTest(TestCase):
                 )
             ),
         )
+
+        self.participation.set_disqualified(False)
+        self.participation.refresh_from_db()
+        self.assertFalse(self.participation.is_disqualified)
+        self.assertEqual(self.participation.score, original_score)
+        self.assertEqual(self.participation.score_final, original_score)
 
     def test_accepted_score_uses_points_floor(self):
         contest_problem = self.make_problem("cfbase", points=500, order=0)
