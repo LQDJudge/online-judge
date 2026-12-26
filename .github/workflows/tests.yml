@@ -1,0 +1,55 @@
+name: Tests
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  django:
+    name: Django / MariaDB
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_DATABASE: dmoj
+          MARIADB_ROOT_PASSWORD: ci-only
+        ports:
+          - 127.0.0.1:3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y default-libmysqlclient-dev pkg-config gettext
+          python -m pip install -r requirements.txt -c .github/constraints.txt mysqlclient
+      - name: Run judge.tests with migrations
+        env:
+          PYTHONPATH: .github
+          DJANGO_SETTINGS_MODULE: test_settings
+          TEST_DB_PASSWORD: ci-only
+        run: |
+          python manage.py compilemessages -l vi -l en
+          python manage.py compilejsi18n -l vi
+          python manage.py compilejsi18n -l en
+          python manage.py test judge.tests --noinput

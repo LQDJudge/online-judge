@@ -58,7 +58,11 @@ class BlogComposerApprovalTests(TestCase):
 
         response = self.client.post(
             reverse("blog_composer_approve"),
-            {"proposal_id": proposal["id"], "organization_id": self.organization.id},
+            {
+                "proposal_id": proposal["id"],
+                "organization_id": self.organization.id,
+                "author_username": self.user.username,
+            },
         )
 
         self.assertEqual(response.status_code, 200)

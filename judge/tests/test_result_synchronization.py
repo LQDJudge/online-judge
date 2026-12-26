@@ -51,12 +51,15 @@ class TerminalFailureQueueIsolationTest(SimpleTestCase):
             ) as problem_task, patch(
                 "judge.bridge.judge_handler.finished_submission"
             ) as finished, patch(
+                "judge.bridge.judge_handler.refresh_review_freshness.delay"
+            ) as freshness, patch(
                 "judge.bridge.judge_handler.event.post"
             ) as event_post, patch(
                 "judge.bridge.judge_handler.logger.exception"
             ) as log:
                 submission = Mock(id=123, user_id=4, problem_id=5)
                 submission.contest_object_id = None
+                submission.review_evidence = {"output_portfolio": True}
                 manager.select_related.return_value.get.return_value = submission
                 task = (
                     user_task if failing_task == "update_user_points" else problem_task
@@ -74,6 +77,7 @@ class TerminalFailureQueueIsolationTest(SimpleTestCase):
                 finished.assert_called_once_with(submission)
                 user_task.assert_called_once_with(4)
                 problem_task.assert_called_once_with(5)
+                freshness.assert_called_once_with(5)
                 log.assert_called_once()
                 event_post.assert_not_called()
 
