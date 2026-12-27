@@ -178,9 +178,10 @@ class IsRateLimitedTestCase(TestCase):
         """Test that cache failures allow requests (fail-open)"""
         mock_cache.get.side_effect = Exception("Cache error")
 
-        is_limited, count, reset_time = is_rate_limited_sliding_counter(
-            "test_key", 5, 3600
-        )
+        with self.assertLogs("judge.utils.ratelimit", level="WARNING"):
+            is_limited, count, reset_time = is_rate_limited_sliding_counter(
+                "test_key", 5, 3600
+            )
 
         self.assertFalse(is_limited)
         self.assertEqual(count, 0)

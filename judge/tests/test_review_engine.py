@@ -743,7 +743,7 @@ class ReviewEngineTests(TestCase):
         with patch(
             "judge.auto_review.scheduling.current_app.send_task",
             side_effect=OSError("broker down"),
-        ) as send:
+        ) as send, self.assertLogs("judge.auto_review.scheduling", level="ERROR"):
             with self.captureOnCommitCallbacks(execute=True):
                 _dispatch("problem", run.pk, stage.stage_id, stage.lease_token, 0)
         stage.refresh_from_db()
@@ -760,7 +760,7 @@ class ReviewEngineTests(TestCase):
         with patch(
             "judge.auto_review.scheduling.current_app.send_task",
             side_effect=[OSError("broker down"), OSError("broker down"), None],
-        ) as send:
+        ) as send, self.assertLogs("judge.auto_review.scheduling", level="ERROR"):
             _dispatch("problem", run.pk, stage.stage_id, stage.lease_token, 0)
         stage.refresh_from_db()
         self.assertEqual(send.call_count, 3)

@@ -173,7 +173,11 @@ class ProblemErrorNotificationTest(TestCase):
         with patch(
             "judge.bridge.judge_handler._notify_problem_owners_in_app",
             side_effect=RuntimeError("notification write failed"),
-        ), patch("judge.utils.problem_data.log_exception") as log_exception:
+        ), patch(
+            "judge.utils.problem_data.log_exception"
+        ) as log_exception, self.assertLogs(
+            "judge.bridge", level="ERROR"
+        ):
             JudgeHandler._notify_problem_authors_on_error(
                 SimpleNamespace(name="judge2"),
                 submission.id,

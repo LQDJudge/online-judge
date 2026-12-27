@@ -448,6 +448,9 @@ LANGUAGES = [
     ("en", _("English")),
 ]
 
+# Keep Django tests offline, including the loopback bridge integration suite.
+TEST_RUNNER = "judge.tests.runner.OfflineTestRunner"
+
 # Database
 # https://docs.djangoproject.com/en/1.11/ref/settings/#databases
 

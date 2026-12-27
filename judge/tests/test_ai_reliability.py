@@ -77,7 +77,9 @@ class ProviderClassificationTests(SimpleTestCase):
         with patch(
             "llm_service.llm_api.fp.get_bot_response_sync",
             side_effect=http_failure(429, "45"),
-        ), patch.object(service, "_record_usage"), self.assertRaises(
+        ), patch.object(service, "_record_usage"), self.assertLogs(
+            "llm_service.llm_api", level="ERROR"
+        ), self.assertRaises(
             Exception
         ) as caught:
             service.call_llm("fixture")

@@ -197,7 +197,8 @@ class UsernameModerationTaskTest(TestCase):
         Profile.objects.create(user=user, language=self.language)
         case = UsernameModerationCase.objects.create(user=user, username=user.username)
 
-        result = moderate_username_task(case.id)
+        with self.assertLogs("judge.tasks.username_moderation", level="ERROR"):
+            result = moderate_username_task(case.id)
 
         case.refresh_from_db()
         self.assertIn("error", result)

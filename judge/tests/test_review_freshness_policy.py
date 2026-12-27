@@ -243,8 +243,12 @@ class PdfStatementExtractionTests(SimpleTestCase):
         self.assertFalse(result["requires_manual_review"])
 
     def test_blank_encrypted_and_malformed_pdfs_are_manual_not_false_passes(self):
-        for data in (self.pdf(text=False), self.pdf(encrypted=True), b"not a PDF"):
-            with self.subTest(data=data[:10]):
+        blank = extract_pdf_statement(self.field(self.pdf(text=False)))
+        self.assertTrue(blank["requires_manual_review"])
+        for data in (self.pdf(encrypted=True), b"not a PDF"):
+            with self.subTest(data=data[:10]), self.assertLogs(
+                "judge.auto_review.pdf_statement", level="WARNING"
+            ):
                 self.assertTrue(
                     extract_pdf_statement(self.field(data))["requires_manual_review"]
                 )
@@ -253,6 +257,6 @@ class PdfStatementExtractionTests(SimpleTestCase):
         with patch(
             "judge.auto_review.pdf_statement.subprocess.run",
             side_effect=subprocess.TimeoutExpired("pdf", 10),
-        ):
+        ), self.assertLogs("judge.auto_review.pdf_statement", level="WARNING"):
             result = extract_pdf_statement(self.field(b"pdf"))
         self.assertTrue(result["requires_manual_review"])
