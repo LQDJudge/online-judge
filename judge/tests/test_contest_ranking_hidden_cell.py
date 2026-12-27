@@ -9,6 +9,7 @@ details while preserving links the viewer is allowed to open, so nothing leaks.
 import csv
 from unittest.mock import patch
 
+from bs4 import BeautifulSoup
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import TestCase
@@ -45,6 +46,8 @@ class ContestRankingHiddenCellTest(TestCase):
             end_time=now - timezone.timedelta(hours=1),
             is_visible=True,
         )
+        # SQLite reuses contest IDs across rolled-back TestCases.
+        self.addCleanup(self.contest._author_ids.dirty, self.contest)
         self.problem = Problem.objects.create(
             code="rkp1",
             name="RKP1",
@@ -167,6 +170,77 @@ class ContestRankingHiddenCellTest(TestCase):
 
         empty = self.client.get(url, {**params, "ajax": "1", "favorites": ""})
         self.assertContains(empty, "No participants match your filters.")
+
+    def _rank_cells(self, route="contest_ranking", **params):
+        response = self.client.get(reverse(route, args=[self.contest.key]), params)
+        self.assertEqual(response.status_code, 200)
+        table = BeautifulSoup(response.content, "html.parser")
+        return [
+            cell.get_text(" ", strip=True)
+            for cell in table.select("#users-table .rank-td")
+        ]
+
+    def test_search_keeps_overall_ranks_and_ties_across_filters(self):
+        self.client.force_login(self.user.user)
+        teammate = self._profile("teammate")
+        teammate.user.first_name = "RKUser Two"
+        teammate.user.save(update_fields=["first_name"])
+        for profile, score in (
+            (self._profile("leader"), 100),
+            (teammate, 80),
+            (self._profile("tied"), 80),
+        ):
+            ContestParticipation.objects.create(
+                contest=self.contest, user=profile, score=score
+            )
+
+        self.assertEqual(self._rank_cells(), ["1", "2", "2", "4"])
+        self.assertEqual(self._rank_cells(search="rkuser"), ["1 (2)", "2 (4)"])
+        self.assertEqual(self._rank_cells(search="missing", ajax=1), [])
+        self.assertEqual(
+            self._rank_cells(search="rkuser", favorites=self.user.id, ajax=1), ["1 (4)"]
+        )
+        with patch.object(
+            Profile, "get_following_ids", return_value=[teammate.id, self.user.id]
+        ):
+            self.assertEqual(self._rank_cells(friend=1), ["1 (2)", "2 (4)"])
+
+    @patch("judge.views.contests.RANKING_PAGE_SIZE", 1)
+    def test_virtual_and_pinned_live_attempts_keep_separate_overall_ranks(self):
+        self.client.force_login(self.user.user)
+        ContestParticipation.objects.create(
+            contest=self.contest, user=self._profile("leader"), score=100
+        )
+        ContestParticipation.objects.create(
+            contest=self.contest, user=self.user, virtual=1, score=70
+        )
+        self.assertEqual(self._rank_cells(search="rkuser", virtual=0), ["1 (2)"])
+        params = {"favorites": self.user.id, "virtual": 1, "ajax": 1}
+        # The live attempt is pinned above the virtual one on the first page.
+        self.assertEqual(self._rank_cells(**params), ["2 (3)", "1 (2)"])
+        self.assertEqual(self._rank_cells(page=2, **params), ["2 (3)"])
+
+    def test_search_cannot_reveal_rank_on_a_hidden_scoreboard(self):
+        self.contest.end_time = timezone.now() + timezone.timedelta(hours=1)
+        self.contest.scoreboard_visibility = Contest.SCOREBOARD_AFTER_CONTEST
+        self.contest.save(update_fields=["end_time", "scoreboard_visibility"])
+        self.user.current_contest = self.part
+        self.user.save(update_fields=["current_contest"])
+        self.client.force_login(self.user.user)
+        self.assertEqual(self._rank_cells(search="rkuser", ajax=1), ["???"])
+
+    def test_filtered_final_rank_uses_final_scores_only_for_managers(self):
+        self.contest.authors.add(self.user)
+        self.client.force_login(self.user.user)
+        self.part.score_final = 100
+        self.part.save(update_fields=["score_final"])
+        ContestParticipation.objects.create(
+            contest=self.contest, user=self._profile("leader"), score=90, score_final=90
+        )
+        self.assertEqual(self._rank_cells(search="rkuser"), ["1 (2)"])
+        self.assertEqual(
+            self._rank_cells(route="contest_final_ranking", search="rkuser"), ["1 (1)"]
+        )
 
     @staticmethod
     def _csv_rows(response):

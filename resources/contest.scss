@@ -1350,7 +1350,8 @@
     $username-col-width: 12rem;
     $points-col-width: 4.5rem;
 
-    &.contest-participation-page {
+    &.contest-participation-page,
+    .ranking-table-wrapper.with-global-ranks {
         --ranking-first-column-width: 5rem;
 
         #users-table tbody td.rank-td {
@@ -1739,7 +1740,8 @@
         --ranking-first-column-width: 1.8rem;
         $mobile-username-col-width: 8rem;
 
-        &.contest-participation-page {
+        &.contest-participation-page,
+        .ranking-table-wrapper.with-global-ranks {
             --ranking-first-column-width: 4rem;
         }
 

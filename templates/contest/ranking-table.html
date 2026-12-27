@@ -1,10 +1,14 @@
 {% extends "user/base-users-table.html" %}
 
+{% macro display_rank(rank, participation_id) -%}
+  {{ rank }}{% if global_ranks and participation_id in global_ranks %} <small class="gray">({{ global_ranks[participation_id] }})</small>{% endif %}
+{%- endmacro %}
+
 {% block before_rows %}
   {% if my_profile %}
     {% set user = my_profile %}
     <tr class="highlight pinned-row">
-      <td class="rank-td">{{ my_rank }}</td>
+      <td class="rank-td">{{ display_rank(my_rank, user.participation.id) }}</td>
       {% if has_rating %}
         <td class="rating-column">{% if user.participation_rating %}{{ rating_number(user.participation_rating) }}{% endif %}</td>
       {% endif %}
@@ -24,7 +28,7 @@
 {% endblock %}
 
 {% block rank_cell %}
-  {{ rank }}{% if global_ranks and user.id in global_ranks %} <span class="gray" style="font-size:0.8em">({{ global_ranks[user.id] }})</span>{% endif %}
+  {{ display_rank(rank, user.participation.id) }}
 {% endblock %}
 
 {% block after_rank_head %}
