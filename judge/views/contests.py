@@ -2375,7 +2375,9 @@ class ContestAIDetectionView(ContestAIDetectionMixin, TitleMixin, DetailView):
         cells = defaultdict(list)
         for user, problem, language, submission, decision, benchmark_probability in (
             results.filter(submission__user_id__in=participants.keys())
-            .order_by(F("benchmark_probability").desc(nulls_last=True), "-submission_id")
+            .order_by(
+                F("benchmark_probability").desc(nulls_last=True), "-submission_id"
+            )
             .values_list(
                 "submission__user_id",
                 "submission__problem_id",
