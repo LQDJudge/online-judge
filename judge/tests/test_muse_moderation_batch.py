@@ -1,4 +1,5 @@
 import json
+from io import StringIO
 from threading import Event, Thread
 from unittest.mock import Mock, patch
 
@@ -322,8 +323,12 @@ class MuseModerationBatchTests(TestCase):
             muse_status=MuseStatus.PENDING_VISIBLE,
         )
         self.command.batch_size = 1
+        self.command.stderr = StringIO()
         embed.side_effect = ModerationImageError("test failure")
         self.command.moderate_chat()
+        self.assertIn(
+            "Unable to prepare a moderation image", self.command.stderr.getvalue()
+        )
         first.refresh_from_db()
         self.assertGreater(first.muse_retry_after, timezone.now())
         embed.side_effect = None
@@ -337,8 +342,12 @@ class MuseModerationBatchTests(TestCase):
     @patch("judge.management.commands.auto_moderate.embed_moderation_images")
     def test_repeated_image_failure_escalates_hidden_case_to_dashboard(self, embed):
         log = self.queue("chat", high=True)
+        self.command.stderr = StringIO()
         embed.side_effect = ModerationImageError("unavailable")
         self.command.moderate_chat()
+        self.assertIn(
+            "Unable to prepare a moderation image", self.command.stderr.getvalue()
+        )
         ChatModerationLog.objects.filter(pk=log.pk).update(
             muse_retry_after=timezone.now()
         )
@@ -413,13 +422,15 @@ class MuseModerationBatchTests(TestCase):
     @override_settings(POE_API_KEY="")
     def test_missing_service_configuration_escalates_after_retry(self):
         log = self.queue("chat", high=True)
-        call_command("auto_moderate", "--chat-only")
+        stderr = StringIO()
+        call_command("auto_moderate", "--chat-only", stderr=stderr)
+        self.assertIn("POE_API_KEY", stderr.getvalue())
         log.refresh_from_db()
         self.assertGreater(log.muse_retry_after, timezone.now())
         ChatModerationLog.objects.filter(pk=log.pk).update(
             muse_retry_after=timezone.now()
         )
-        call_command("auto_moderate", "--chat-only")
+        call_command("auto_moderate", "--chat-only", stderr=stderr)
         log.refresh_from_db()
         self.assertEqual(log.action, "review")
         self.assertEqual(log.muse_status, MuseStatus.NONE)

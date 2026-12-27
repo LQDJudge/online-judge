@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+from contextlib import contextmanager, redirect_stdout
+from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -39,6 +41,16 @@ class StreamDeadlineTests(SimpleTestCase):
             },
         )
 
+    @contextmanager
+    def assert_stream_error(self, error_type):
+        # The Poe SDK prints handled transport errors directly to stdout.
+        with (
+            redirect_stdout(StringIO()),
+            self.assertLogs("llm_service.llm_api", level="ERROR"),
+            self.assertRaises(error_type) as caught,
+        ):
+            yield caught
+
     def run_stream(self, service, events, failure=None):
         self.closed = False
 
@@ -53,11 +65,11 @@ class StreamDeadlineTests(SimpleTestCase):
             finally:
                 self.closed = True
 
-        with patch(
-            "llm_service.llm_api.fp.stream_request", side_effect=stream
-        ), patch.object(service, "_record_usage") as usage, patch(
-            "llm_service.llm_api.signal.alarm"
-        ) as alarm:
+        with (
+            patch("llm_service.llm_api.fp.stream_request", side_effect=stream),
+            patch.object(service, "_record_usage") as usage,
+            patch("llm_service.llm_api.signal.alarm") as alarm,
+        ):
             self.usage = usage
             try:
                 return service.call_llm("offline fixture")
@@ -74,14 +86,14 @@ class StreamDeadlineTests(SimpleTestCase):
         self.assertIsNone(self.transport_kwargs["session"].timeout.read)
 
     def test_first_output_timeout(self):
-        with self.assertRaises(LLMRequestTimeout) as caught:
+        with self.assert_stream_error(LLMRequestTimeout) as caught:
             self.run_stream(self.service(first_output=0.02), [(0.1, "late")])
         self.assertEqual(caught.exception.kind, "first_output")
         self.assertEqual(caught.exception.raw_response, "")
         self.assertTrue(self.closed)
 
     def test_idle_timeout_keeps_partial_for_diagnostics_only(self):
-        with self.assertRaises(LLMRequestTimeout) as caught:
+        with self.assert_stream_error(LLMRequestTimeout) as caught:
             self.run_stream(self.service(idle=0.02), [(0, "partial"), (0.1, "late")])
         self.assertEqual(caught.exception.kind, "idle")
         self.assertEqual(caught.exception.raw_response, "partial")
@@ -90,28 +102,28 @@ class StreamDeadlineTests(SimpleTestCase):
         self.assertTrue(self.closed)
 
     def test_total_deadline_even_while_stream_is_active(self):
-        with self.assertRaises(LLMRequestTimeout) as caught:
+        with self.assert_stream_error(LLMRequestTimeout) as caught:
             self.run_stream(self.service(total=0.07), [(0.02, "x")] * 10)
         self.assertEqual(caught.exception.kind, "total")
         self.assertTrue(caught.exception.raw_response)
 
     def test_empty_keepalives_do_not_reset_first_output_deadline(self):
-        with self.assertRaises(LLMRequestTimeout) as caught:
+        with self.assert_stream_error(LLMRequestTimeout) as caught:
             self.run_stream(self.service(first_output=0.04), [(0.01, "")] * 10)
         self.assertEqual(caught.exception.kind, "first_output")
 
     def test_empty_keepalives_do_not_reset_idle_deadline(self):
-        with self.assertRaises(LLMRequestTimeout) as caught:
+        with self.assert_stream_error(LLMRequestTimeout) as caught:
             self.run_stream(self.service(idle=0.04), [(0, "x")] + [(0.01, "")] * 10)
         self.assertEqual(caught.exception.kind, "idle")
 
     def test_connection_timeout_is_not_invalid_output(self):
-        with self.assertRaises(LLMRequestTimeout) as caught:
+        with self.assert_stream_error(LLMRequestTimeout) as caught:
             self.run_stream(self.service(), [], httpx.ConnectTimeout("offline"))
         self.assertEqual(caught.exception.kind, "connect")
 
     def test_transport_failure_is_not_invalid_output(self):
-        with self.assertRaises(LLMRequestError) as caught:
+        with self.assert_stream_error(LLMRequestError) as caught:
             self.run_stream(self.service(), [(0, "partial")], OSError("offline"))
         self.assertEqual(caught.exception.error_category, "provider")
         self.assertEqual(caught.exception.raw_response, "partial")
@@ -120,7 +132,7 @@ class StreamDeadlineTests(SimpleTestCase):
         service = self.service()
         service.should_continue = iter([True, False]).__next__
         service.cancellation_poll_interval = 0.01
-        with self.assertRaises(LLMRequestCancelled):
+        with self.assert_stream_error(LLMRequestCancelled):
             self.run_stream(service, [(0.2, "late")])
         self.assertTrue(self.closed)
         self.assertTrue(self.transport_kwargs["session"].is_closed)
@@ -129,7 +141,7 @@ class StreamDeadlineTests(SimpleTestCase):
     def test_cancel_before_start_makes_no_provider_request(self):
         service = self.service()
         service.should_continue = lambda: False
-        with self.assertRaises(LLMRequestCancelled):
+        with self.assert_stream_error(LLMRequestCancelled):
             self.run_stream(service, [(0, "never")])
         self.assertFalse(hasattr(self, "transport_kwargs"))
 
@@ -144,7 +156,8 @@ class StreamDeadlineTests(SimpleTestCase):
     def test_opt_in_does_not_change_legacy_failure_contract(self):
         service = self.service(first_output=0.01)
         service.raise_errors = False
-        self.assertIsNone(self.run_stream(service, [(0.1, "late")]))
+        with self.assertLogs("llm_service.llm_api", level="ERROR"):
+            self.assertIsNone(self.run_stream(service, [(0.1, "late")]))
 
     def test_reject_unbounded_policy_or_hidden_transport_retries(self):
         for value in (0, -1, float("inf"), float("nan"), True):
@@ -179,9 +192,10 @@ class StreamDeadlineTests(SimpleTestCase):
             clients.append(instance)
             return instance
 
-        with patch(
-            "llm_service.llm_api.httpx.AsyncClient", side_effect=client
-        ), patch.object(LLMService, "_record_usage"):
+        with (
+            patch("llm_service.llm_api.httpx.AsyncClient", side_effect=client),
+            patch.object(LLMService, "_record_usage"),
+        ):
             self.assertEqual(self.service().call_llm("fixture"), "offline answer")
         self.assertEqual(len(requests), 1)
         self.assertTrue(all(instance.is_closed for instance in clients))
@@ -197,11 +211,11 @@ class StreamDeadlineTests(SimpleTestCase):
         def client(**kwargs):
             return original_client(transport=httpx.MockTransport(respond), **kwargs)
 
-        with patch(
-            "llm_service.llm_api.httpx.AsyncClient", side_effect=client
-        ), patch.object(LLMService, "_record_usage"), self.assertRaises(
-            LLMRequestTimeout
-        ) as caught:
+        with (
+            patch("llm_service.llm_api.httpx.AsyncClient", side_effect=client),
+            patch.object(LLMService, "_record_usage"),
+            self.assert_stream_error(LLMRequestTimeout) as caught,
+        ):
             self.service().call_llm("fixture")
         self.assertEqual(caught.exception.kind, "connect")
         self.assertEqual(len(requests), 1)
@@ -227,11 +241,12 @@ class StreamDeadlineTests(SimpleTestCase):
             def client(**kwargs):
                 return original_client(transport=httpx.MockTransport(respond), **kwargs)
 
-            with self.subTest(status=status), patch(
-                "llm_service.llm_api.httpx.AsyncClient", side_effect=client
-            ), patch.object(LLMService, "_record_usage"), self.assertRaises(
-                LLMRequestError
-            ) as caught:
+            with (
+                self.subTest(status=status),
+                patch("llm_service.llm_api.httpx.AsyncClient", side_effect=client),
+                patch.object(LLMService, "_record_usage"),
+                self.assert_stream_error(LLMRequestError) as caught,
+            ):
                 self.service().call_llm("fixture")
             self.assertEqual(caught.exception.error_category, category)
             self.assertEqual(caught.exception.retry_after, 75)
@@ -262,11 +277,11 @@ class StreamDeadlineTests(SimpleTestCase):
         service = self.service()
         service.should_continue = iter([True, False]).__next__
         service.cancellation_poll_interval = 0.01
-        with patch(
-            "llm_service.llm_api.httpx.AsyncClient", side_effect=client
-        ), patch.object(LLMService, "_record_usage"), self.assertRaises(
-            LLMRequestCancelled
-        ) as caught:
+        with (
+            patch("llm_service.llm_api.httpx.AsyncClient", side_effect=client),
+            patch.object(LLMService, "_record_usage"),
+            self.assert_stream_error(LLMRequestCancelled) as caught,
+        ):
             service.call_llm("fixture")
         self.assertEqual(caught.exception.raw_response, "partial")
         self.assertTrue(closed)

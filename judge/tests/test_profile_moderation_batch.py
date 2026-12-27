@@ -176,7 +176,8 @@ class ProfileModerationBatchTest(TestCase):
     )
     def test_provider_failure_is_retriable_and_releases_lock(self, call):
         case = self.make_case("provider_failure")
-        moderate_pending_profiles()
+        with self.assertLogs("judge.tasks.profile_moderation", level="ERROR"):
+            moderate_pending_profiles()
         case.refresh_from_db()
         self.assertEqual(case.decision, "pending")
         self.assertEqual(case.raw_response["batch"]["attempts"], 1)

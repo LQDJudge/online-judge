@@ -110,7 +110,9 @@ class LLMServiceUploadTest(SimpleTestCase):
     ):
         default_storage.exists.return_value = False
 
-        with self.settings(MEDIA_ROOT=""):
+        with self.settings(MEDIA_ROOT=""), self.assertLogs(
+            "llm_service.llm_api", level="WARNING"
+        ):
             attachment = self.service._upload_local_file("/media/missing.png")
 
         self.assertIsNone(attachment)
@@ -121,7 +123,9 @@ class LLMServiceUploadTest(SimpleTestCase):
     @patch("llm_service.llm_api.default_storage")
     @patch("llm_service.llm_api.fp.upload_file_sync")
     def test_unsafe_media_path_is_not_uploaded(self, upload_file_sync, default_storage):
-        with self.settings(MEDIA_ROOT=""):
+        with self.settings(MEDIA_ROOT=""), self.assertLogs(
+            "llm_service.llm_api", level="WARNING"
+        ):
             attachment = self.service._upload_local_file("/media/%2e%2e/secret.png")
 
         self.assertIsNone(attachment)
@@ -132,7 +136,9 @@ class LLMServiceUploadTest(SimpleTestCase):
     @patch("llm_service.llm_api.fp.upload_file_sync")
     def test_unsafe_problem_data_path_is_not_uploaded(self, upload_file_sync):
         with tempfile.TemporaryDirectory() as tmpdir:
-            with self.settings(DMOJ_PROBLEM_DATA_ROOT=tmpdir):
+            with self.settings(DMOJ_PROBLEM_DATA_ROOT=tmpdir), self.assertLogs(
+                "llm_service.llm_api", level="WARNING"
+            ):
                 attachment = self.service._upload_local_file(
                     "/problem/../data/secret.pdf"
                 )

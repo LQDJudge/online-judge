@@ -228,7 +228,9 @@ class SolutionCodeSubmissionTest(TestCase):
         with patch(
             "judge.judgeapi.delete_submission_result_async.delay",
             side_effect=ConnectionError("local broker unavailable"),
-        ), patch("judge.judgeapi.judge_request") as request:
+        ), patch("judge.judgeapi.judge_request") as request, self.assertLogs(
+            "judge.judgeapi", level="ERROR"
+        ):
             response = self.client.post(
                 reverse("problem_solution_codes_run", args=[self.problem.code])
             )

@@ -91,7 +91,7 @@ class AIUsageLogTests(TestCase):
             llm_api.fp,
             "get_bot_response_sync",
             side_effect=RuntimeError("poe unavailable"),
-        ):
+        ), self.assertLogs("llm_service.llm_api", level="ERROR"):
             response = service.call_llm("prompt")
 
         self.assertIsNone(response)

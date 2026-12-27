@@ -320,7 +320,8 @@ class OmniModerationTaskTests(TestCase):
         side_effect=OmniModerationError("unavailable"),
     )
     def test_api_failure_queues_muse_without_repeated_retries(self, call):
-        result = moderate_omni_item("chat", self.message.pk, content_hash("hello"))
+        with self.assertLogs("judge.tasks.omni_moderation", level="WARNING"):
+            result = moderate_omni_item("chat", self.message.pk, content_hash("hello"))
         self.assertTrue(result["flagged"])
         call.assert_called_once()
         log = ChatModerationLog.objects.get(message=self.message)
