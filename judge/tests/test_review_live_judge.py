@@ -11,10 +11,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
-from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -26,12 +24,12 @@ from django.test import TransactionTestCase, override_settings, tag
 from judge.bridge.django_handler import DjangoHandler
 from judge.bridge.judge_handler import JudgeHandler
 from judge.bridge.judge_list import JudgeList
-from judge.bridge.server import Server
-from judge.judgeapi import judge_request
+from judge.judgeapi import bridge_status
 from judge.models import Judge, ProblemData, ProblemTestCase
 from judge.auto_review.problem_context import build_problem_context
 from judge.auto_review.workflow import start_problem_review
 from judge.tests import test_review_queue_flow
+from judge.tests.bridge_server import bridge_listener
 
 
 @tag("live_judge")
@@ -81,19 +79,8 @@ class LiveReviewBridgeTest(TransactionTestCase):
             )
         Judge.objects.create(name="review-e2e-judge", auth_key="local-test-key")
         judges = JudgeList()
-        judge_server = Server([("127.0.0.1", 0)], partial(JudgeHandler, judges=judges))
-        django_server = Server(
-            [("127.0.0.1", 0)], partial(DjangoHandler, judges=judges)
-        )
-        judge_port = judge_server.servers[0].server_address[1]
-        django_port = django_server.servers[0].server_address[1]
-        for server in (judge_server, django_server):
-            listener = server.servers[0]
-            thread = threading.Thread(target=listener.serve_forever, daemon=True)
-            thread.start()
-            self.addCleanup(listener.server_close)
-            self.addCleanup(thread.join, timeout=5)
-            self.addCleanup(listener.shutdown)
+        _, judge_port = self.enterContext(bridge_listener(JudgeHandler, judges))
+        django_address = self.enterContext(bridge_listener(DjangoHandler, judges))
         configfile = root / "judge.yml"
         configfile.write_text(
             "id: review-e2e-judge\nkey: local-test-key\nproblem_storage_globs:\n  - "
@@ -165,13 +152,9 @@ class LiveReviewBridgeTest(TransactionTestCase):
                 result["evidence"]["helper_source"] = helper_source
             return json.dumps(result)
 
-        with override_settings(
-            BRIDGED_DJANGO_CONNECT=("127.0.0.1", django_port)
-        ), patch(
+        with override_settings(BRIDGED_DJANGO_CONNECT=django_address), patch(
             "judge.auto_review.workflow._prepared_problem_context", return_value=context
-        ), patch(
-            "judge.auto_review.phases.get_config", return_value=config
-        ), patch(
+        ), patch("judge.auto_review.phases.get_config", return_value=config), patch(
             "judge.auto_review.phases.LLMService"
         ) as llm, patch(
             "judge.auto_review.phases._retrieve",
@@ -197,9 +180,7 @@ class LiveReviewBridgeTest(TransactionTestCase):
                     self.problem, self.author, confirm_unchanged=True
                 )
                 self.wait_for(run)
-                status = judge_request(
-                    {"name": "bridge-status", "detail": True, "include-problems": True}
-                )
+                status = bridge_status(detail=True, include_problems=True)
                 self.assertEqual(status["name"], "bridge-status")
                 self.assertEqual(status["active-validations"], 0)
                 self.assertEqual(status["queued-validations"], 0)

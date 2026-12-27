@@ -13,6 +13,8 @@ on:
       - 'judge/models/**'
       - 'judge/migrations/**'
       - 'judge/tasks/**'
+      - 'judge/tests/bridge_server.py'
+      - 'judge/tests/test_bridge*.py'
       - 'judge/tests/test_review_live_judge.py'
       - 'judge/tests/test_review_queue_flow.py'
       - 'judge/tests/test_test_statistics_bridge.py'
