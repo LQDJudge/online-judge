@@ -2,18 +2,21 @@ from django.contrib.auth import SESSION_KEY
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 
+from judge.models import Language
+
 
 class InactiveUserLogoutIntegrationTest(TestCase):
     @classmethod
     def setUpTestData(cls):
-        cls.user = User.objects.create_user(username="bob", password="pw")
+        cls.language = Language.get_python3()
+        cls.user = User.objects.create_user(username="bob")
 
     def test_active_session_survives_until_account_is_disabled(self):
         self.client.force_login(
             self.user, backend="judge.authentication.CustomModelBackend"
         )
         response = self.client.get("/")
-        self.assertEqual(response.wsgi_request.profile.user_id, self.user.pk)
+        self.assertEqual(response.wsgi_request.profile.language_id, self.language.pk)
         self.assertEqual(self.client.session[SESSION_KEY], str(self.user.pk))
 
         self.user.is_active = False

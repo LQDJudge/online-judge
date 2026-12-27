@@ -1,84 +1,82 @@
-"""Project rule: auth-required HTML routes redirect anonymous users to login.
-
-Anonymous (not-logged-in) users hitting a login-required page must be redirected to
-`/accounts/login/?next=...` (302), never shown a 403/404. Authenticated users who
-lack permission keep their per-route status (e.g. 403). Covers the course access
-mixins, CourseAdd, and NotificationList. (Quiz mixins are covered separately in
-test_quiz_access_redirect.py.)
-"""
+"""Login redirects and access checks for protected HTML pages."""
 
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 
-from judge.models import Course, CourseLesson, Language, Profile
+from judge.models import (
+    Course,
+    CourseLesson,
+    CourseLessonQuiz,
+    Language,
+    Profile,
+    Quiz,
+    QuizQuestion,
+)
 
 
 class AuthRedirectTest(TestCase):
-    fixtures = ["language_small"]
-
-    def setUp(self):
-        lang = Language.objects.first()
-        user = User.objects.create_user("plainuser", "p@p.com", "pw")
-        self.profile, _ = Profile.objects.get_or_create(
-            user=user, defaults={"language": lang}
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user("plainuser")
+        Profile.objects.get_or_create(
+            user=cls.user, defaults={"language": Language.get_python3()}
         )
-        self.course = Course.objects.create(
-            name="Auth Course",
-            slug="authcourse",
-            about="about",
-            is_public=True,
-            is_open=True,
+        course = Course.objects.create(
+            name="Auth Course", slug="authcourse", is_public=True, is_open=True
         )
-        self.lesson = CourseLesson.objects.create(
-            course=self.course, title="L1", content="c", order=1, points=100
+        lesson = CourseLesson.objects.create(
+            course=course, title="L1", order=1, points=100
         )
-
-    def _assert_login_redirect(self, url):
-        resp = self.client.get(url)
-        self.assertEqual(resp.status_code, 302)
-        self.assertIn("/accounts/login/", resp.url)
-        self.assertIn("next=", resp.url)
-
-    # --- CourseAccessibleMixin (course grades) ---
-    def test_course_grades_anonymous_redirects_to_login(self):
-        self._assert_login_redirect(reverse("course_grades", args=[self.course.slug]))
-
-    def test_course_grades_authenticated_non_member_forbidden(self):
-        self.client.force_login(self.profile.user)
-        self.assertEqual(
-            self.client.get(
-                reverse("course_grades", args=[self.course.slug])
-            ).status_code,
-            403,
+        quiz = Quiz.objects.create(code="accquiz", title="Acc Quiz")
+        question = QuizQuestion.objects.create(
+            question_type="MC",
+            title="Q",
+            content="?",
+            choices=[{"id": "a", "text": "1"}],
+            correct_answers={"answers": "a"},
         )
-
-    # --- CourseEditableMixin (edit lessons) ---
-    def test_course_edit_lessons_anonymous_redirects_to_login(self):
-        self._assert_login_redirect(
-            reverse("edit_course_lessons", args=[self.course.slug])
+        lesson_quiz = CourseLessonQuiz.objects.create(
+            lesson=lesson, quiz=quiz, is_visible=True
         )
+        lesson_args = (course.slug, lesson.pk)
+        cls.routes = {
+            "course_grades": (course.slug,),
+            "edit_course_lessons": (course.slug,),
+            "edit_course_lessons_new": lesson_args,
+            "course_add": (),
+            "notification": (),
+            "internal_problem_queue": (),
+            "grading_dashboard": (),
+            "quiz_edit": (quiz.code,),
+            "question_bank_edit": (question.pk,),
+            "course_lesson_quiz_create": lesson_args,
+            "course_lesson_quiz_edit": (*lesson_args, lesson_quiz.pk),
+            "course_lesson_quiz_delete": (*lesson_args, lesson_quiz.pk),
+            "quiz_attempt_list": (quiz.code,),
+            "lesson_quiz_detail": (*lesson_args, quiz.code),
+        }
 
-    # --- CourseAdd ---
-    def test_course_add_anonymous_redirects_to_login(self):
-        self._assert_login_redirect(reverse("course_add"))
+    def test_anonymous_redirect_preserves_destination(self):
+        for name, args in self.routes.items():
+            with self.subTest(route=name):
+                url = reverse(name, args=args)
+                self.assertRedirects(
+                    self.client.get(url),
+                    f"/accounts/login/?next={url}",
+                    fetch_redirect_response=False,
+                )
 
-    # --- NotificationList (LoginRequiredMixin) ---
-    def test_notification_anonymous_redirects_to_login(self):
-        self._assert_login_redirect(reverse("notification"))
-
-    # --- EditCourseLessonsViewNewWindow (bypasses CourseEditableMixin) ---
-    def test_edit_course_lessons_new_anonymous_redirects_to_login(self):
-        self._assert_login_redirect(
-            reverse("edit_course_lessons_new", args=[self.course.slug, self.lesson.id])
-        )
-
-    # --- InternalView (superuser-only admin tooling) ---
-    def test_internal_anonymous_redirects_to_login(self):
-        self._assert_login_redirect(reverse("internal_problem_queue"))
-
-    def test_internal_authenticated_non_superuser_forbidden(self):
-        self.client.force_login(self.profile.user)
-        self.assertEqual(
-            self.client.get(reverse("internal_problem_queue")).status_code, 403
-        )
+    def test_authenticated_user_without_special_roles(self):
+        self.client.force_login(self.user)
+        for name, status in {
+            "course_grades": 403,
+            "internal_problem_queue": 403,
+            "grading_dashboard": 200,
+            "quiz_edit": 403,
+            "question_bank_edit": 403,
+            "course_lesson_quiz_create": 403,
+        }.items():
+            with self.subTest(route=name):
+                url = reverse(name, args=self.routes[name])
+                self.assertEqual(self.client.get(url).status_code, status)
