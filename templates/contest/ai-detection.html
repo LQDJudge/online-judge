@@ -1,6 +1,10 @@
 {% extends "two-column-content.html" %}
 {% set page_type = 'ai-detection' %}
 
+{% macro score(probability) -%}
+  {% if probability is none %}—{% elif probability < 0.01 %}&lt;1%{% elif probability > 0.99 %}&gt;99%{% else %}{{ '%.1f'|format(100 * probability) }}%{% endif %}
+{%- endmacro %}
+
 {% block left_sidebar %}
   {% include "contest/contest-tabs.html" %}
 {% endblock %}
@@ -13,7 +17,7 @@
 {% endblock %}
 
 {% block middle_content %}
-  {% set tones = {'ai_like': 'orange', 'historical_like': 'green', 'uncertain': 'blue', 'insufficient_evidence': 'gray'} %}
+  {% set tones = {'ai_like': 'orange', 'historical_like': 'gray', 'uncertain': 'gray', 'insufficient_evidence': 'gray'} %}
   {% set icons = {'ai_like': 'fa-flag', 'historical_like': 'fa-history', 'uncertain': 'fa-question-circle', 'insufficient_evidence': 'fa-minus-circle'} %}
   {% set completed = report and report.completed_at %}
   {% set pending = cooldown and report.request_id %}
@@ -58,8 +62,8 @@
           <table id="users-table" class="table striped no-border modern">
             <thead>
               <tr>
-                <th scope="col" class="header rank" title="{{ _('AI-like submissions') }}">
-                  <i class="fa fa-flag" aria-hidden="true"></i><span class="sr-only">{{ _('AI-like submissions') }}</span>
+                <th scope="col" class="header rank" title="{{ _('Problems with AI-like attempts') }}">
+                  <i class="fa fa-flag" aria-hidden="true"></i><span class="sr-only">{{ _('Problems with AI-like attempts') }}</span>
                 </th>
                 <th scope="col" class="header username">{{ _('Participant') }}</th>
                 {% for item in problems %}
@@ -77,18 +81,27 @@
                   <td class="user-name" role="rowheader"><div>{{ link_user(uid, show_image=True) }}</div></td>
                   {% for cell in cells %}
                     <td class="points problem-score-col">
-                      {% for language, submission_id, decision, probability in cell %}
-                        <a class="ai-score review-status-badge {{ tones[decision.value] }}" href="{{ url('submission_status', submission_id) }}"
+                      {% if cell %}
+                        {% set language, submission_id, decision, probability = cell[0] %}
+                        {% set flagged = cell|selectattr(2, 'equalto', 'ai_like')|first is defined %}
+                        <a class="ai-score review-status-badge {{ 'orange' if flagged else 'gray' }}" href="{{ url('submission_status', submission_id) }}"
                            data-source="{{ url('submission_source_preview', submission_id) }}" aria-haspopup="dialog" aria-describedby="legend-{{ decision.value }}"
-                           title="{{ language }} · {{ decision.label }}{% if probability is not none %} · {{ _('Benchmark AI score') }}{% endif %}">
+                           title="{{ language }} · {{ decision.label }} · {{ _('Attempts') }} ({{ cell|length }})">
                           <span>
-                            {% if decision.value == 'ai_like' %}<i class="fa fa-flag" aria-hidden="true"></i>{% endif %}
-                            <strong>{% if probability is none %}—{% elif probability < 0.01 %}&lt;1%{% elif probability > 0.99 %}&gt;99%{% else %}{{ '%.1f'|format(100 * probability) }}%{% endif %}</strong>
+                            {% if flagged %}<i class="fa fa-flag" aria-hidden="true"></i><span class="sr-only">{{ _('At least one AI-like attempt') }}</span>{% endif %}
+                            <strong>{{ score(probability) }}</strong>
                           </span>
                         </a>
+                        {% if cell|length > 1 %}
+                          <template>
+                            {% for lang, sid, label, value in cell %}
+                              <option value="{{ url('submission_status', sid) }}" data-source="{{ url('submission_source_preview', sid) }}">#{{ sid }} · {{ lang }} · {{ score(value) }} · {{ label.label }}</option>
+                            {% endfor %}
+                          </template>
+                        {% endif %}
                       {% else %}
                         <span class="gray">—</span>
-                      {% endfor %}
+                      {% endif %}
                     </td>
                   {% endfor %}
                 </tr>
@@ -100,7 +113,7 @@
           {% for decision in decisions %}
             <small id="legend-{{ decision.value }}" class="review-status-badge {{ tones[decision.value] }}"><i class="fa {{ icons[decision.value] }}" aria-hidden="true"></i> {{ decision.label }}</small>
           {% endfor %}
-          <small class="gray">{{ _('Select a score to preview the code.') }}</small>
+          <small class="gray">{{ _('Each cell shows the highest AI score. A flag means at least one attempt was AI-like. Select a cell to review all attempts.') }}</small>
         </p>
         {% include "contest/ai-source-dialog.html" %}
         {% if page.has_other_pages() %}
@@ -116,14 +129,14 @@
     {% elif completed %}
       <p>{{ _('No completed submissions in the supported languages.') }}</p>
     {% elif not pending %}
-      <p>{{ _('Checks the highest-scoring completed submission for each participant, problem and language (C++, Python and Java). Ties use the newest submission.') }}</p>
+      <p>{{ _('Checks all completed C++, Python and Java submissions from live participants and spectators. More attempts can increase the chance of a high score.') }}</p>
     {% endif %}
     <details>
       <summary>{{ _('How to read scores and manage this report') }}</summary>
       <p>{{ _('The AI score assumes equal numbers of generated and historical solutions. It does not estimate cheating in this contest. The AI-like label uses a stricter threshold.') }}</p>
       <p>{{ _('Short programs, unsupported templates and tasks without enough evidence receive no classification. An uncertain result means the detector could not distinguish the two styles.') }}</p>
       {% if completed %}
-        <p>{{ _('Checks the highest-scoring completed submission for each participant, problem and language (C++, Python and Java). Ties use the newest submission.') }}</p>
+        <p>{{ _('Checks all completed C++, Python and Java submissions from live participants and spectators. More attempts can increase the chance of a high score.') }}</p>
       {% endif %}
       <p>{{ _('Each contest can run once every 30 minutes. Deleting results does not reset this limit.') }}</p>
       {% if completed or pending %}

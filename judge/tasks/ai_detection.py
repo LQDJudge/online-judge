@@ -1,5 +1,7 @@
 """Manually requested, contest-scoped screening with no grading side effects."""
 
+import json
+from hashlib import sha256
 from itertools import islice
 
 from celery import shared_task
@@ -23,9 +25,8 @@ from judge.utils.celery import Progress
 __all__ = ("run_contest_ai_detection",)
 
 
-def _best_submissions(contest_id, problem_id, language):
-    # Mirror the MOSS tab. Resolve points ties by newest ID and exclude pending work.
-    rows = (
+def _submissions(contest_id, problem_id, language):
+    return (
         Submission.objects.filter(
             contest_object_id=contest_id,
             contest__participation__contest_id=contest_id,
@@ -37,20 +38,27 @@ def _best_submissions(contest_id, problem_id, language):
             language__common_name=language,
             status="D",
         )
-        .order_by("user_id", "-points", "-pk")
-        .values_list("user_id", "pk", "language_id")
+        .order_by("pk")
+        .values_list("pk", "language_id")
+        .iterator()
     )
-    previous = None
-    for user_id, pk, runtime in rows.iterator():
-        if user_id != previous:
-            yield pk, runtime
-            previous = user_id
 
 
-def _screen(contest_id, problem_id, language, states, templates, unsupported):
+def _input_digest(source, language, starter):
+    from judge.ai_detector.evidence import normalized_inputs
+
+    normalized = normalized_inputs(source, starter)
+    if normalized is None:
+        return ""
+    # Bump the version when preprocessing, features or decision rules change.
+    inputs = (1, language, *normalized)
+    return sha256(json.dumps(inputs, ensure_ascii=False).encode()).hexdigest()
+
+
+def _screen(contest_id, problem_id, language, states, templates, unsupported, scores):
     from judge.ai_detector import predict
 
-    selected = _best_submissions(contest_id, problem_id, language)
+    selected = _submissions(contest_id, problem_id, language)
     while batch := list(islice(selected, 100)):
         sources = {}
         if not unsupported:
@@ -60,14 +68,15 @@ def _screen(contest_id, problem_id, language, states, templates, unsupported):
                 ).values_list("submission_id", "source")
             )
         for pk, runtime in batch:
-            decision, benchmark_probability = predict(
-                states, sources.get(pk), language, templates.get((problem_id, runtime))
-            )
-            yield ContestAIResult(
-                submission_id=pk,
-                decision=decision,
-                benchmark_probability=benchmark_probability,
-            )
+            source = sources.get(pk)
+            starter = templates.get((problem_id, runtime))
+            key = _input_digest(source, language, starter)
+            if not key:
+                yield pk, key, ContestAIResult.Decision.INSUFFICIENT, None
+                continue
+            if key not in scores:
+                scores[key] = predict(states, source, language, starter)
+            yield pk, key, *scores[key]
 
 
 @shared_task(bind=True)
@@ -109,6 +118,17 @@ def _run_report(task, contest_id, current):
         for problem in problems:
             if not current.exists():
                 return 0
+            scores = {}
+            if report.model_digest == digest:
+                previous = report.results.filter(
+                    submission__problem_id=problem
+                ).exclude(input_digest="")
+                scores = {
+                    key: (decision, probability)
+                    for key, decision, probability in previous.values_list(
+                        "input_digest", "decision", "benchmark_probability"
+                    ).iterator()
+                }
             for language in LANGUAGES:
                 results.extend(
                     _screen(
@@ -118,6 +138,7 @@ def _run_report(task, contest_id, current):
                         states,
                         templates,
                         problem in unsupported,
+                        scores,
                     )
                 )
                 progress.did(1)
@@ -128,9 +149,20 @@ def _run_report(task, contest_id, current):
         if not report:
             return 0
         report.results.all().delete()
-        for result in results:
-            result.report_id = report.pk
-        ContestAIResult.objects.bulk_create(results, batch_size=500)
+        # Keep only compact tuples during the scan. Build ORM instances in batches.
+        for start in range(0, len(results), 500):
+            ContestAIResult.objects.bulk_create(
+                [
+                    ContestAIResult(
+                        report_id=report.pk,
+                        submission_id=pk,
+                        input_digest=key,
+                        decision=decision,
+                        benchmark_probability=probability,
+                    )
+                    for pk, key, decision, probability in results[start : start + 500]
+                ]
+            )
         report.completed_at = timezone.now()
         report.model_digest = digest
         report.save(update_fields=["completed_at", "model_digest"])

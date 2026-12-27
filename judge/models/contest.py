@@ -1340,6 +1340,7 @@ class ContestAIResult(models.Model):
     submission = models.ForeignKey(Submission, on_delete=CASCADE, related_name="+")
     decision = models.CharField(max_length=24, choices=Decision.choices)
     benchmark_probability = models.FloatField(null=True)
+    input_digest = models.CharField(max_length=64, blank=True)
 
     class Meta:
         unique_together = ("report", "submission")

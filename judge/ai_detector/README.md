@@ -28,8 +28,12 @@ controls before enabling the feature, especially for frequent submitters.
    with site-wide contest management access can run, view and delete reports
    for contests they manage. No extra permission or MOSS API key is required.
 5. On a test contest, run the screen, check task progress and follow submission
-   links. The table sorts by each participant's highest benchmark score. Use
-   the filter to see participants with at least one AI-like result.
+   links. Each cell opens the attempt with the highest benchmark score
+   for that participant and problem, across all languages. Ties favor the
+   newest submission ID. Switch attempts in the dialog to compare scores
+   and source. A flag means at least one attempt was AI-like, which may
+   differ from the highest-scoring attempt. The flag column counts distinct
+   problems. The filter selects participants with at least one flag.
 
 Each contest allows one request every 30 minutes, shared across all managers.
 During that time the page shows the next available run time. Reload the page
@@ -45,19 +49,26 @@ stored reports. Use the delete button before disabling to remove them.
 
 ## Scope and data
 
-The screen considers live and spectator entries, taking the best completed
-submission per participant, problem and common language. Highest points win,
-then newest ID. Eligible programs must have at least 192 authored code tokens
-and three control constructs. Exact supported starter prefixes are removed.
+The screen considers every completed C++, Python and Java submission from
+live participants and spectators, including low-scoring attempts. Refresh
+reports created before migration 0288 to include the additional attempts.
+Eligible programs must have at least 192 authored code tokens and three
+control constructs. Exact supported starter prefixes are removed.
 Unmatched templates, missing source, input over 32,000 bytes, unsupported
 syntax, IOI signature, communication and output-only tasks yield insufficient
 evidence. Quiz entries and other languages are excluded.
 
-The worker reads existing submission sources in bounded batches. The queue
-receives the contest ID and request UUID. Reports store category, benchmark probability and submission
-reference, completion time, request time, pending job UUID and model digest. They do not store
-source copies. AI-like and historical-like describe styles. Uncertain means
-neither cutoff was met. None of these categories is a probability.
+The worker reads source in batches and keeps a result for each attempt.
+Identical normalized inputs within a problem share one prediction. Refreshes
+reuse prior predictions only for the same model digest and versioned input
+digest (language, normalized code and starter template). Bump the input
+version when preprocessing or inference rules change. Missing sources and
+unsupported tasks never reuse a score. Reports store those digests, category,
+benchmark probability, submission reference, timestamps and pending job UUID.
+The queue receives only the contest ID and request UUID. No source is copied.
+
+AI-like and historical-like describe styles. Uncertain means neither cutoff
+was met. None of these categories is a probability.
 
 ### How to read the percentage
 
@@ -67,6 +78,9 @@ the probability of the generated class **on a benchmark with equal shares
 of AI and historical code**. It cannot estimate the probability that a
 student cheated or the fraction of code generated. Classroom prevalence,
 task difficulty, edits and generator changes can shift the score.
+Taking a maximum over many attempts can raise false positives. The displayed
+percentage describes that individual submission. Check user–problem false
+positive rates by attempt count before relying on flags in a new setting.
 Insufficient evidence yields no score. The UI uses <1% and >99% at the
 extremes to avoid implying certainty.
 
