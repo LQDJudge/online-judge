@@ -47,7 +47,18 @@ def wait_for(description, check, timeout=180):
 
 def status():
     data = json.loads(
-        read("python", "manage.py", "bridge_status", "--json", "--detail", timeout=25)
+        read(
+            "python",
+            # Each poll starts Django in a fresh process. Keep other warnings visible.
+            "-W",
+            "ignore:Accessing the database during app initialization is discouraged"
+            ":RuntimeWarning:django.db.backends.utils",
+            "manage.py",
+            "bridge_status",
+            "--json",
+            "--detail",
+            timeout=25,
+        )
     )
     require(data["name"] == "bridge-status", "Unexpected bridge response")
     return data
@@ -65,15 +76,18 @@ def can_stop(name, expected):
     data = status()
     require(expected <= connected(data), "Judge capacity dropped, stopping rollout")
     if name == "bridge":
-        return not any(
-            data[key]
-            for key in (
-                "active-submissions",
-                "queued-submissions",
-                "active-validations",
-                "queued-validations",
-            )
+        active = data["active-submissions"]
+        queued = data["queued-submissions"]
+        validating = data["active-validations"]
+        pending = data["queued-validations"]
+        if not (active or queued or validating or pending):
+            return True
+        print(
+            f"Bridge busy. Submissions {active} active, {queued} queued. "
+            f"Validations {validating} active, {pending} queued.",
+            flush=True,
         )
+        return False
     # Submissions requeue on disconnect. Avoid interrupting validations.
     worker = next(j for j in data["judges-detail"] if j["name"] == name)
     return worker["current-validation"] is None
@@ -83,12 +97,58 @@ def inspect(container, field):
     return read("docker container inspect -f", "{{." + field + "}}", container)
 
 
+def image_tags():
+    rows = read(
+        "docker image ls --no-trunc --format", "{{.Repository}}:{{.Tag}} {{.ID}}"
+    )
+    return dict(row.split() for row in rows.splitlines())
+
+
 def inventory():
     # A failed Docker command must never look like an empty host.
     rows = read("docker ps -a --format", "{{.Names}} {{.State}}")
     containers = dict(row.split() for row in rows.splitlines())
-    tags = read("docker image ls --format", "{{.Repository}}:{{.Tag}}")
-    return containers, set(tags.splitlines())
+    return containers, image_tags()
+
+
+def promote(repo, image, tags):
+    latest, previous = f"{repo}:latest", f"{repo}:previous"
+    current = tags.get(latest)
+    if current and current != read("docker image inspect -f", "{{.Id}}", image):
+        # Keep even a single-tag rollback addressable until the whole deploy succeeds.
+        retiring = tags.get(previous)
+        if retiring and retiring != current:
+            suffix = retiring.removeprefix("sha256:")[:12]
+            run("docker tag", retiring, f"{repo}:previous-{suffix}")
+        run("docker tag", current, previous)
+    run("docker tag", image, latest)
+
+
+def old_releases(tags, in_use):
+    for repo in ("bridge", JUDGE_IMAGE):
+        current = tags.get(f"{repo}:latest")
+        previous = tags.get(f"{repo}:previous")
+        # Never guess a rollback from image creation dates on an existing host.
+        if not current or not previous or current == previous:
+            continue
+        for ref, image in tags.items():
+            name, _, tag = ref.rpartition(":")
+            if name != repo or image in (current, previous) or image in in_use:
+                continue
+            if re.fullmatch(r"(release|previous)-([0-9a-f]{8}|[0-9a-f]{12})", tag):
+                yield ref
+
+
+def cleanup_docker():
+    # Include stopped containers. Never force removal or prune unrelated images.
+    ids = read("docker ps -aq --no-trunc").splitlines()
+    in_use = set()
+    if ids:
+        rows = read("docker container inspect -f", "{{.Image}}", *ids)
+        in_use.update(rows.splitlines())
+    for ref in old_releases(image_tags(), in_use):
+        run("docker image rm --no-prune", ref)
+    run("docker builder prune --all --force --filter", "until=168h")
 
 
 def grading_plan(state, steps, containers, tags, judge_range):
@@ -181,7 +241,11 @@ def replace(name, expected, policy, *spec, prior="running", update=True):
     new = read("docker create --network=host", *spec)
     try:
         if active:
-            wait_for(f"{name} to be safe to stop", lambda: can_stop(name, expected))
+            wait_for(
+                f"{name} to be safe to stop",
+                lambda: can_stop(name, expected),
+                timeout=600 if name == "bridge" else 180,
+            )
             run("docker stop -t 25", old)
             if name != "bridge":
                 # Don't count an old heartbeat as proof that the new worker is ready.
@@ -514,6 +578,9 @@ def main():
         "judges",
     )
     print("Plan:", ", ".join(s for s in order if s in steps) or "fast-forward only")
+    print(
+        "After success: clean old deployment images and unused build cache over 7 days old"
+    )
     if "web" in steps:
         check_site()
     running = {n for n in names if containers.get(n) == "running"}
@@ -561,7 +628,7 @@ def main():
             bridge_image, running, containers.get("bridge"), "bridge" in steps
         )
     if "bridge-image" in steps:
-        run("docker tag", bridge_image, "bridge:latest")
+        promote("bridge", bridge_image, tags)
         state["bridge"] = site
         save()
     judge_image = (
@@ -570,10 +637,14 @@ def main():
     if steps & {"judges", "start-judges"}:
         roll_judges(judge_image, names, containers, state.get("rolling"), save)
     if "judge-image" in steps:
-        run("docker tag", judge_image, f"{JUDGE_IMAGE}:latest")
+        promote(JUDGE_IMAGE, judge_image, tags)
         state["judges"] = judges
         state.pop("rolling", None)
         save()
+    try:
+        cleanup_docker()
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"Warning: Docker cleanup incomplete: {error}", file=sys.stderr)
     print("Deployment complete.")
 
 

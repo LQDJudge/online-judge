@@ -64,7 +64,7 @@
 {% endblock %}
 
 {% block user_data %}
-  {% if can_edit %}
+  {% if can_manage_contest_activity %}
     <span class="contest-participation-operation">
       <form action="{{ url('contest_participation_disqualify', contest.key) }}" method="post">
         {% csrf_token %}

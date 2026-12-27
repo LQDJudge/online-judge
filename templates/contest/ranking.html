@@ -10,15 +10,15 @@
 
 {% block users_js_media %}
   {% include "contest/contest-datetime-js.html" %}
-  {% if can_edit %}
+  {% if can_manage_contest_activity %}
     <script type="text/javascript">
       $(function () {
-        $('a.disqualify-participation').click(function (e) {
+        $('#ranking-container').on('click', 'a.disqualify-participation', function (e) {
           e.preventDefault();
           if (e.ctrlKey || e.metaKey || confirm("{{ _('Are you sure you want to disqualify this participation?') }}"))
             $(this).closest('form').submit();
         })
-        $('a.un-disqualify-participation').click(function (e) {
+        $('#ranking-container').on('click', 'a.un-disqualify-participation', function (e) {
           e.preventDefault();
           if (e.ctrlKey || e.metaKey || confirm("{{ _('Are you sure you want to un-disqualify this participation?') }}"))
             $(this).closest('form').submit();
@@ -290,7 +290,7 @@
           <label class="filter-option"><input id="show-total-score-checkbox" type="checkbox">{{ _('Score only') }}</label>
           <label class="filter-option"><input id="show-favorites-checkbox" type="checkbox" {{ 'checked' if favorites_only }}>{{ _('Favorites') }}</label>
           <label class="filter-option"><input id="disable-animations-checkbox" type="checkbox">{{ _('No animations') }}</label>
-          {% if can_edit %}
+          {% if can_manage_contest_activity %}
             <label class="filter-option"><input id="show-admin-checkbox" type="checkbox">{{ _('Admin') }}</label>
             <button type="button" id="bulk-disqualify-btn" class="action-btn small admin-only-btn" style="display: none;">
               <i class="fa fa-ban"></i> {{ _('Disqualify') }}
@@ -304,7 +304,7 @@
       {% include "contest/ranking-ajax.html" %}
     </div>
 
-    {% if can_edit %}
+    {% if can_manage_contest_activity %}
       <div id="bulk-disqualify-modal" class="modal-overlay" style="display: none;">
         <div class="modal-content">
           <div class="modal-header">
