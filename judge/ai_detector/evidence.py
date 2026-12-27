@@ -226,20 +226,26 @@ def program(code, lang):
         stack.extend(node.named_children)
 
 
-def authored_program(source, language, starter=None):
-    """Fail closed for uncertain starter boundaries and insufficient evidence."""
+def normalized_inputs(source, starter):
+    """Check raw byte limits before normalizing either input for scoring or reuse."""
     if not source or max(len(source.encode()), len((starter or "").encode())) > 32000:
         return None
-    code = normalize_code(source)
-    if starter:
-        template = normalize_code(starter)
-        if template:
-            if language == "Python":
-                code = python_authored_source(code, template)
-            else:
-                code = separate_lexical_prelude(code, template, language)
-            if not code:
-                return None
+    return normalize_code(source), normalize_code(starter or "")
+
+
+def authored_program(source, language, starter=None):
+    """Fail closed for uncertain starter boundaries and insufficient evidence."""
+    inputs = normalized_inputs(source, starter)
+    if inputs is None:
+        return None
+    code, template = inputs
+    if template:
+        if language == "Python":
+            code = python_authored_source(code, template)
+        else:
+            code = separate_lexical_prelude(code, template, language)
+        if not code:
+            return None
     tokens = source_tokens(code, language)
     if tokens is None or len(tokens) < 192:
         return None

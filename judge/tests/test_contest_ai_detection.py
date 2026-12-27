@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
+from bs4 import BeautifulSoup
 from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -371,7 +372,7 @@ class ContestDetectionTests(TestCase):
     def test_run_view_rerun_delete(self):
         old = self.submit(90, "print(42)")
         winner = self.submit(90, PROGRAM)
-        self.submit(10, PROGRAM)
+        newer = self.submit(10, PROGRAM)
         self.submit(100, PROGRAM, status="G")
         virtual = ContestParticipation.objects.create(
             user=self.participant, contest=self.contest, virtual=1
@@ -384,20 +385,32 @@ class ContestDetectionTests(TestCase):
         )
         short = self.submit(50, "print(42)", part=spectate)
         report = self.start()
-        self.assertEqual(self.run_job(report), 2)
+        self.assertEqual(self.run_job(report), 4)
         self.assertEqual(
             dict(report.results.values_list("submission_id", "decision")),
-            {winner.pk: "ai_like", short.pk: "insufficient_evidence"},
+            {
+                old.pk: "insufficient_evidence",
+                winner.pk: "ai_like",
+                newer.pk: "ai_like",
+                short.pk: "insufficient_evidence",
+            },
         )
         response = self.client.get(self.url)
-        self.assertContains(response, reverse("submission_status", args=[winner.pk]))
-        self.assertNotContains(
-            response, reverse("submission_status", args=[old.pk]) + '"'
+        soup = BeautifulSoup(response.content, "html.parser")
+        links = soup.select("a.ai-score")
+        self.assertEqual(len(links), 2)
+        self.assertEqual(
+            links[0]["href"], reverse("submission_status", args=[newer.pk])
+        )
+        self.assertEqual(links[0].strong.text, "73.1%")
+        self.assertEqual(links[1].strong.text, "—")
+        self.assertEqual(response.context["rows"][0][2], 1)
+        self.assertEqual(
+            [option["value"] for option in soup.find("template").find_all("option")],
+            [reverse("submission_status", args=[s.pk]) for s in (newer, winner, old)],
         )
         self.assertContains(response, "Insufficient evidence")
         self.assertContains(response, "AI-like")
-        self.assertContains(response, "Python · AI-like · Benchmark AI score", count=1)
-        self.assertContains(response, "73.1%", count=1)
         self.assertIsNone(report.results.get(submission=short).benchmark_probability)
         self.assertContains(response, "competitor")
         self.assertNotContains(response, "print(42)")
@@ -409,12 +422,100 @@ class ContestDetectionTests(TestCase):
         self.expire_cooldown()
         rerun = self.start()
         self.assertEqual(self.run_job(report), 0)
-        self.assertEqual(self.run_job(rerun), 2)
+        self.assertEqual(self.run_job(rerun), 4)
         self.assertEqual(self.client.get(self.delete).status_code, 405)
         self.assertEqual(self.client.post(self.delete).status_code, 302)
         self.assertFalse(ContestAIResult.objects.exists())
         self.assertEqual(self.run_job(rerun), 0)
         self.assertEqual(Submission.objects.get(pk=winner.pk).points, 90)
+
+    def test_peak_across_languages_and_flag_on_another_attempt(self):
+        cpp = Language.objects.create(
+            key="CPP17", name="C++", short_name="CPP17", common_name="C++"
+        )
+        low = self.submit(100, "first")
+        high = self.submit(0, "second", language=cpp)
+        flagged = self.submit(50, "third")
+        results = {
+            "first": ("historical_like", 0.02),
+            "second": ("uncertain", 0.91),
+            "third": ("ai_like", 0.85),
+        }
+        with patch(
+            "judge.ai_detector.predict",
+            side_effect=lambda _, source, *args: results[source],
+        ):
+            self.run_job(self.start())
+
+        response = self.client.get(self.url, {"filter": "review"})
+        soup = BeautifulSoup(response.content, "html.parser")
+        self.assertEqual(len(soup.select("a.ai-score")), 1)
+        link = soup.select_one("a.ai-score")
+        self.assertEqual(link.strong.text, "91.0%")
+        self.assertEqual(link["href"], reverse("submission_status", args=[high.pk]))
+        self.assertIsNotNone(link.select_one(".fa-flag"))
+        self.assertIn("Uncertain", link["title"])
+        options = soup.find("template").find_all("option")
+        self.assertEqual(
+            [opt["data-source"] for opt in options],
+            [
+                reverse("submission_source_preview", args=[s.pk])
+                for s in (high, flagged, low)
+            ],
+        )
+        self.assertIn("85.0% · AI-like", options[1].string)
+        self.assertIn("2.0% · Historical-like", options[2].string)
+
+    def test_low_scores_are_visible_without_a_flag(self):
+        self.submit(100, PROGRAM)
+        with patch(
+            "judge.ai_detector.predict", return_value=("historical_like", 0.002)
+        ):
+            self.run_job(self.start())
+        response = self.client.get(self.url)
+        link = BeautifulSoup(response.content, "html.parser").select_one("a.ai-score")
+        self.assertEqual(link.strong.text, "<1%")
+        self.assertIsNone(link.select_one(".fa-flag"))
+        self.assertEqual(response.context["review_count"], 0)
+
+    def test_normalized_duplicates_share_predictions_only_within_a_run(self):
+        self.submit(90, PROGRAM)
+        self.submit(0, PROGRAM.replace("\n", "  \r\n"))
+        oversized = self.submit(0, PROGRAM + " " * 32000)
+        with patch("judge.ai_detector.predict", wraps=predict) as score:
+            report = self.start()
+            self.assertEqual(self.run_job(report), 3)
+            self.assertEqual(score.call_count, 1)
+            self.assertIsNone(
+                report.results.get(submission=oversized).benchmark_probability
+            )
+
+            score.reset_mock()
+            self.expire_cooldown()
+            self.submit(100, PROGRAM)
+            self.submit(20, PROGRAM + "print(42)")
+            self.assertEqual(self.run_job(self.start()), 5)
+            self.assertEqual(score.call_count, 2)
+
+    def test_starter_changes_invalidate_scores_and_removed_sources_clear_them(self):
+        submission = self.submit(100, PROGRAM)
+        report = self.start()
+        self.run_job(report)
+        self.assertEqual(report.results.get().decision, "ai_like")
+        template = LanguageTemplate.objects.create(
+            problem=self.problem, language=self.lang, source=PROGRAM
+        )
+        self.expire_cooldown()
+        self.run_job(self.start())
+        self.assertIsNone(report.results.get().benchmark_probability)
+        template.delete()
+        self.expire_cooldown()
+        self.run_job(self.start())
+        self.assertEqual(report.results.get().decision, "ai_like")
+        SubmissionSource.objects.filter(submission=submission).delete()
+        self.expire_cooldown()
+        self.run_job(self.start())
+        self.assertIsNone(report.results.get().benchmark_probability)
 
     def test_template_and_unsupported_tasks(self):
         self.submit(100, PROGRAM + "print(1)")
@@ -435,6 +536,7 @@ class ContestDetectionTests(TestCase):
         report = self.start()
         self.run_job(report)
         self.expire_cooldown()
+        self.submit(0, PROGRAM + "print(7)")
         rerun = self.start()
         with patch(
             "judge.ai_detector.predict", side_effect=RuntimeError("failed")

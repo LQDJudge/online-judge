@@ -2355,7 +2355,8 @@ class ContestAIDetectionView(ContestAIDetectionMixin, TitleMixin, DetailView):
         users = results.values(
             "submission__user_id", "submission__user__user__username"
         ).annotate(
-            highest=Max("benchmark_probability"), flagged=Count("pk", filter=ai_like)
+            highest=Max("benchmark_probability"),
+            flagged=Count("submission__problem_id", distinct=True, filter=ai_like),
         )
         if review_only:
             users = users.filter(flagged__gt=0)
@@ -2378,7 +2379,9 @@ class ContestAIDetectionView(ContestAIDetectionMixin, TitleMixin, DetailView):
         cells = defaultdict(list)
         for user, problem, language, submission, decision, benchmark_probability in (
             results.filter(submission__user_id__in=participants.keys())
-            .order_by("submission__language__common_name")
+            .order_by(
+                F("benchmark_probability").desc(nulls_last=True), "-submission_id"
+            )
             .values_list(
                 "submission__user_id",
                 "submission__problem_id",
