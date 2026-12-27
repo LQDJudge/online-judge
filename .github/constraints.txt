@@ -1,0 +1,5 @@
+# judge.social_auth imports InvalidEmail from social_core.exceptions.
+social-auth-app-django==5.6.0
+social-auth-core==4.8.1
+# judge.caching passes str to xxh64_hexdigest.
+xxhash==3.5.0

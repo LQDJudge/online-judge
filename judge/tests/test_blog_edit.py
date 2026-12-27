@@ -169,24 +169,20 @@ class BlogEditPermissionTests(BlogEditBase):
         self.assertEqual(response.status_code, 302)
         self.assertIn("/accounts/login/", response.url)
 
-    def test_non_author_non_superuser_gets_403(self):
+    def test_edit_access_by_role(self):
         post = self._make_post(authors=[self.author_profile])
-        self.client.login(username="other", password="password123")
-        response = self.client.get(self._edit_url(post))
-        self.assertEqual(response.status_code, 403)
-
-    def test_author_can_access_form(self):
-        post = self._make_post(authors=[self.author_profile])
-        self.client.login(username="author", password="password123")
-        response = self.client.get(self._edit_url(post))
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, post.title)
-
-    def test_superuser_non_author_can_access_form(self):
-        post = self._make_post(authors=[self.author_profile])
-        self.client.login(username="superuser", password="password123")
-        response = self.client.get(self._edit_url(post))
-        self.assertEqual(response.status_code, 200)
+        for user, status in (
+            (self.author_user, 200),
+            (self.other_user, 403),
+            (self.super_user, 200),
+        ):
+            with self.subTest(user=user.username):
+                client = Client()
+                client.force_login(user)
+                response = client.get(self._edit_url(post))
+                self.assertEqual(response.status_code, status)
+                if status == 200:
+                    self.assertContains(response, post.title)
 
     def test_muted_author_blocked(self):
         post = self._make_post(authors=[self.muted_profile])
@@ -211,40 +207,21 @@ class BlogEditPermissionTests(BlogEditBase):
 
 
 class BlogEditSaveTests(BlogEditBase):
-    def test_post_updates_title_and_content(self):
+    def test_edit_updates_post_and_redirects_to_new_slug(self):
         post = self._make_post(authors=[self.author_profile])
-        self.client.login(username="author", password="password123")
+        self.client.force_login(self.author_user)
         response = self.client.post(
             self._edit_url(post),
             {"title": "New Title", "content": "Updated body", "visible": "on"},
         )
-        self.assertEqual(response.status_code, 302)
         post.refresh_from_db()
         self.assertEqual(post.title, "New Title")
         self.assertEqual(post.content, "Updated body")
-
-    def test_slug_regenerates_from_title(self):
-        post = self._make_post(authors=[self.author_profile], title="Old")
-        self.client.login(username="author", password="password123")
-        self.client.post(
-            self._edit_url(post),
-            {"title": "Brand New Title", "content": "x", "visible": "on"},
-        )
-        post.refresh_from_db()
-        self.assertEqual(post.slug, "brand-new-title")
-
-    def test_redirect_uses_new_slug(self):
-        post = self._make_post(authors=[self.author_profile])
-        self.client.login(username="author", password="password123")
-        response = self.client.post(
-            self._edit_url(post),
-            {"title": "Different Heading", "content": "x", "visible": "on"},
-        )
-        post.refresh_from_db()
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(
-            response.url,
-            reverse("blog_post", args=[post.id, "different-heading"]),
+        self.assertEqual(post.slug, "new-title")
+        self.assertRedirects(
+            response,
+            reverse("blog_post", args=[post.id, post.slug]),
+            fetch_redirect_response=False,
         )
 
 

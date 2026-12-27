@@ -1,71 +1,52 @@
 from django.contrib.auth import SESSION_KEY
-from django.contrib.auth.models import AnonymousUser, User
-from django.http import HttpResponse
-from django.test import RequestFactory, TestCase
+from django.contrib.auth.models import User
+from django.test import TestCase, override_settings
 
-from judge.middleware import InactiveUserLogoutMiddleware
-
-
-class InactiveUserLogoutMiddlewareTest(TestCase):
-    def setUp(self):
-        self.factory = RequestFactory()
-        self.user = User.objects.create_user(
-            username="alice", email="alice@example.com", password="pw"
-        )
-
-    def _make_request(self, user):
-        request = self.factory.get("/")
-        request.session = self.client.session
-        request.user = user
-        return request
-
-    def test_active_user_passes_through(self):
-        request = self._make_request(self.user)
-        middleware = InactiveUserLogoutMiddleware(lambda req: HttpResponse("ok"))
-
-        response = middleware(request)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(request.user, self.user)
-
-    def test_anonymous_user_passes_through(self):
-        request = self._make_request(AnonymousUser())
-        middleware = InactiveUserLogoutMiddleware(lambda req: HttpResponse("ok"))
-
-        response = middleware(request)
-
-        self.assertEqual(response.status_code, 200)
-
-    def test_inactive_user_is_logged_out(self):
-        self.user.is_active = False
-        self.user.save()
-
-        request = self._make_request(self.user)
-        middleware = InactiveUserLogoutMiddleware(lambda req: HttpResponse("ok"))
-
-        response = middleware(request)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertIsInstance(request.user, AnonymousUser)
+from judge.models.runtime import Language, _get_default_language_pk
 
 
 class InactiveUserLogoutIntegrationTest(TestCase):
-    """Verify the middleware is wired into the real middleware stack."""
+    @classmethod
+    def setUpTestData(cls):
+        # A previous test may have rolled back the language row but cached its ID.
+        _get_default_language_pk.dirty()
+        cls.addClassCleanup(_get_default_language_pk.dirty)
+        cls.language = Language.get_python3()
+        cls.user = User.objects.create_user(username="bob")
 
-    def setUp(self):
-        self.user = User.objects.create_user(
-            username="bob", email="bob@example.com", password="pw"
+    def test_active_session_survives_until_account_is_disabled(self):
+        self.client.force_login(
+            self.user, backend="judge.authentication.CustomModelBackend"
         )
-
-    def test_session_flushed_when_is_active_flips_false(self):
-        self.client.force_login(self.user)
-        self.assertIn(SESSION_KEY, self.client.session)
+        response = self.client.get("/")
+        self.assertEqual(response.wsgi_request.profile.language_id, self.language.pk)
+        self.assertEqual(self.client.session[SESSION_KEY], str(self.user.pk))
 
         self.user.is_active = False
-        self.user.save()
-
-        # Any request triggers the middleware; we only care that the session
-        # was flushed, not what the view returned.
+        self.user.save(update_fields=["is_active"])
         self.client.get("/")
-
         self.assertNotIn(SESSION_KEY, self.client.session)
+
+        self.user.is_active = True
+        self.user.save(update_fields=["is_active"])
+        self.assertTrue(self.client.get("/").wsgi_request.user.is_anonymous)
+
+    @override_settings(
+        AUTHENTICATION_BACKENDS=[
+            "django.contrib.auth.backends.AllowAllUsersModelBackend"
+        ]
+    )
+    def test_backend_returning_inactive_user_logs_out_before_view(self):
+        self.client.force_login(self.user)
+        self.user.is_active = False
+        self.user.save(update_fields=["is_active"])
+        response = self.client.get("/")
+        self.assertTrue(response.wsgi_request.user.is_anonymous)
+        self.assertNotIn(SESSION_KEY, self.client.session)
+
+    def test_anonymous_session_keeps_preferences(self):
+        session = self.client.session
+        session["theme"] = "dark"
+        session.save()
+        self.client.get("/")
+        self.assertEqual(self.client.session["theme"], "dark")

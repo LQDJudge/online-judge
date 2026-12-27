@@ -11,7 +11,7 @@ from django.db.migrations.loader import MigrationLoader
 from django.test import TestCase
 from django.utils import timezone
 
-from judge.models import Language, Profile, Quiz, QuizQuestion
+from judge.models import Course, Language, Profile, Quiz, QuizQuestion
 
 tf_migration = import_module("judge.migrations.0276_unify_true_false")
 audit = tf_migration.audit
@@ -43,11 +43,10 @@ class TrueFalseMigrationTestCase(TestCase):
         quiz = Quiz.objects.create(code="tfmigration", title="Migration")
         quiz = cls.apps.get_model("judge", "Quiz").objects.get(pk=quiz.pk)
         cls.quiz_id = quiz.pk
-        course = cls.apps.get_model("judge", "Course").objects.create(
-            name="Migration", slug="tfmigration"
-        )
+        # The live course table has required columns introduced after migration 0276.
+        course = Course.objects.create(name="Migration", slug="tfmigration")
         lesson = cls.apps.get_model("judge", "CourseLesson").objects.create(
-            course=course, title="Migration", order=1, points=100
+            course_id=course.pk, title="Migration", order=1, points=100
         )
         cls.lesson_quiz_id = (
             cls.apps.get_model("judge", "CourseLessonQuiz")

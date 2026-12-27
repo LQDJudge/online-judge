@@ -1,7 +1,8 @@
 import csv
+import json
 from io import StringIO
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import AnonymousUser, User
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -18,6 +19,7 @@ from judge.models import (
     Profile,
     Submission,
 )
+from judge.views.api.api_v1 import api_v1_contest_detail, api_v1_user_submissions
 from judge.views.problem import ProblemList
 from judge.views.submission import _get_global_submission_result_data
 
@@ -415,11 +417,15 @@ class HiddenContestResultTest(TestCase):
         self.assertNotContains(response, "attempted-problem-color title-state")
 
     def test_contest_api_masks_hidden_problem_breakdown(self):
-        response = self.client.get(f"/api/contest/info/{self.contest.key}")
+        request = RequestFactory().get("/")
+        request.user = AnonymousUser()
+        response = api_v1_contest_detail(request, self.contest.key)
 
         self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertIsNone(data["rankings"][0]["solutions"][0])
+        rankings = json.loads(response.content)["rankings"]
+        self.assertEqual(len(rankings), 2)
+        for row in rankings:
+            self.assertIsNone(row["solutions"][0])
 
     def test_contest_ranking_csv_masks_hidden_problem_without_faking_attempt(self):
         blank_user = User.objects.create_user("hidden_blank", password="pw")
@@ -481,10 +487,14 @@ class HiddenContestResultTest(TestCase):
         self.problem.is_public = True
         self.problem.save(update_fields=["is_public"])
 
-        response = self.client.get(f"/api/user/submissions/{self.user.username}")
+        request = RequestFactory().get("/")
+        request.user = AnonymousUser()
+        response = api_v1_user_submissions(request, self.user.username)
 
         self.assertEqual(response.status_code, 200)
-        data = response.json()[str(self.submission.id)]
+        submissions = json.loads(response.content)
+        self.assertEqual(submissions[str(self.normal_submission.id)]["result"], "AC")
+        data = submissions[str(self.submission.id)]
         self.assertIsNone(data["result"])
         self.assertIsNone(data["status"])
         self.assertIsNone(data["points"])

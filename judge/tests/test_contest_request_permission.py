@@ -1,25 +1,11 @@
 from datetime import timedelta
 
 from django.contrib.auth.models import AnonymousUser, Permission, User
-from django.test import TestCase, override_settings
+from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
-from judge.models import Contest, Language, Profile
-
-
-def _make_language():
-    lang, _ = Language.objects.get_or_create(
-        key="PY3",
-        defaults={
-            "name": "Python 3",
-            "short_name": "PY3",
-            "common_name": "Python",
-            "ace": "python",
-            "pygments": "python3",
-            "template": "",
-        },
-    )
-    return lang
+from judge.models import Contest, ContestPublicRequest, Language, Profile
 
 
 def _profile(username, language, is_superuser=False, add_problem=False):
@@ -36,11 +22,10 @@ def _profile(username, language, is_superuser=False, add_problem=False):
     return Profile.objects.get(pk=profile.pk)
 
 
-@override_settings(LANGUAGE_CODE="en")
 class ContestCanRequestPublicTest(TestCase):
     @classmethod
     def setUpTestData(cls):
-        cls.language = _make_language()
+        cls.language = Language.get_python3()
         cls.superuser = _profile("crp_admin", cls.language, is_superuser=True)
         cls.qualified_author = _profile("crp_qauth", cls.language, add_problem=True)
         cls.unqualified_author = _profile("crp_uauth", cls.language, add_problem=False)
@@ -57,55 +42,30 @@ class ContestCanRequestPublicTest(TestCase):
             is_rated=False,
             format_name="default",
         )
-        cls.contest.authors.add(cls.qualified_author)
-        cls.contest.authors.add(cls.unqualified_author)
+        cls.contest.authors.add(cls.qualified_author, cls.unqualified_author)
+        for lookup in (cls.contest._author_ids, cls.contest._curator_ids):
+            lookup.dirty(cls.contest)
+            cls.addClassCleanup(lookup.dirty, cls.contest)
 
-    def _can(self, profile):
-        # Pass a fresh User so has_perm uses an up-to-date permission cache.
-        user = User.objects.get(pk=profile.user_id)
-        return self.contest.can_request_public_by(user)
-
-    def test_superuser_can(self):
-        self.assertTrue(self._can(self.superuser))
-
-    def test_editor_with_add_problem_can(self):
-        self.assertTrue(self._can(self.qualified_author))
-
-    def test_editor_without_add_problem_cannot(self):
-        # Author of the contest but lacks the setter qualification.
-        self.assertFalse(self._can(self.unqualified_author))
-
-    def test_qualified_non_editor_cannot(self):
-        # Has the qualification but isn't an editor of this contest.
-        self.assertFalse(self._can(self.qualified_outsider))
-
-    def test_anonymous_cannot(self):
+    def test_publication_permissions(self):
+        for profile, expected in (
+            (self.superuser, True),
+            (self.qualified_author, True),
+            (self.unqualified_author, False),
+            (self.qualified_outsider, False),
+        ):
+            with self.subTest(user=profile.user.username):
+                self.assertEqual(
+                    self.contest.can_request_public_by(profile.user), expected
+                )
         self.assertFalse(self.contest.can_request_public_by(AnonymousUser()))
 
-
-@override_settings(LANGUAGE_CODE="en", AUTO_REVIEW_CONTEST_ENABLED=True)
-class ContestRequestPublicEndpointPermissionTest(TestCase):
-    @classmethod
-    def setUpTestData(cls):
-        cls.language = _make_language()
-        cls.unqualified_author = _profile("ep_uauth", cls.language, add_problem=False)
-        now = timezone.now()
-        cls.contest = Contest.objects.create(
-            key="epc",
-            name="EP Contest",
-            description="x",
-            start_time=now,
-            end_time=now + timedelta(hours=3),
-            is_visible=False,
-            is_rated=False,
-            format_name="default",
-        )
-        cls.contest.authors.add(cls.unqualified_author)
-
-    def test_editor_without_qualification_is_denied(self):
+    def test_unqualified_author_cannot_create_publication_request(self):
         self.client.force_login(self.unqualified_author.user)
-        resp = self.client.post("/contest/epc/review/request_public", {})
-        self.assertEqual(resp.status_code, 200)
-        data = resp.json()
-        self.assertFalse(data["success"])
-        self.assertIn("permission", data["error"].lower())
+        response = self.client.post(
+            reverse("contest_request_public", args=[self.contest.key])
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(
+            ContestPublicRequest.objects.filter(contest=self.contest).exists()
+        )

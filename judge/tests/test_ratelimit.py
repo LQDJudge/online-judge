@@ -5,7 +5,7 @@ Tests for the built-in rate limiting system
 import time
 from unittest.mock import patch, MagicMock
 
-from django.test import TestCase, RequestFactory
+from django.test import SimpleTestCase, TestCase, RequestFactory
 from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.http import HttpResponse
@@ -21,7 +21,7 @@ from judge.utils.ratelimit import (
 )
 
 
-class ParseRateTestCase(TestCase):
+class ParseRateTestCase(SimpleTestCase):
     """Test rate parsing functionality"""
 
     def test_parse_valid_rates(self):
@@ -59,45 +59,21 @@ class ParseRateTestCase(TestCase):
                     parse_rate(rate_str)
 
 
-class GetClientIpTestCase(TestCase):
-    """Test client IP detection"""
-
-    def setUp(self):
-        self.factory = RequestFactory()
-
-    def test_x_forwarded_for(self):
-        """Test IP detection from X-Forwarded-For header"""
-        request = self.factory.get("/")
-        request.META["HTTP_X_FORWARDED_FOR"] = "192.168.1.1, 10.0.0.1"
-
-        ip = get_client_ip(request)
-        self.assertEqual(ip, "192.168.1.1")
-
-    def test_x_real_ip(self):
-        """Test IP detection from X-Real-IP header"""
-        request = self.factory.get("/")
-        request.META["HTTP_X_REAL_IP"] = "192.168.1.2"
-
-        ip = get_client_ip(request)
-        self.assertEqual(ip, "192.168.1.2")
-
-    def test_remote_addr(self):
-        """Test IP detection from REMOTE_ADDR"""
-        request = self.factory.get("/")
-        request.META["REMOTE_ADDR"] = "192.168.1.3"
-
-        ip = get_client_ip(request)
-        self.assertEqual(ip, "192.168.1.3")
-
-    def test_no_ip_fallback(self):
-        """Test fallback when no IP is available"""
-        request = self.factory.get("/")
-        # Clear all IP-related headers
-        if "REMOTE_ADDR" in request.META:
-            del request.META["REMOTE_ADDR"]
-
-        ip = get_client_ip(request)
-        self.assertEqual(ip, "unknown")
+class GetClientIpTestCase(SimpleTestCase):
+    def test_client_ip_precedence(self):
+        request = RequestFactory().get(
+            "/",
+            HTTP_X_FORWARDED_FOR="192.168.1.1, 10.0.0.1",
+            HTTP_X_REAL_IP="192.168.1.2",
+            REMOTE_ADDR="192.168.1.3",
+        )
+        self.assertEqual(get_client_ip(request), "192.168.1.1")
+        del request.META["HTTP_X_FORWARDED_FOR"]
+        self.assertEqual(get_client_ip(request), "192.168.1.2")
+        del request.META["HTTP_X_REAL_IP"]
+        self.assertEqual(get_client_ip(request), "192.168.1.3")
+        del request.META["REMOTE_ADDR"]
+        self.assertEqual(get_client_ip(request), "unknown")
 
 
 class GetCacheKeyTestCase(TestCase):
@@ -157,46 +133,22 @@ class IsRateLimitedTestCase(TestCase):
     def tearDown(self):
         cache.clear()
 
-    def test_first_request_not_limited(self):
-        """Test that first request is not rate limited"""
-        is_limited, count, reset_time = is_rate_limited_sliding_counter(
-            "test_key", 5, 3600
-        )
-
-        self.assertFalse(is_limited)
-        self.assertEqual(count, 1)
-        self.assertGreater(reset_time, time.time())
-
-    def test_within_limit_not_limited(self):
-        """Test requests within limit are not blocked"""
-        cache_key = "test_key_within"
-
-        # Make 3 requests (limit is 5)
-        for i in range(3):
-            is_limited, count, reset_time = is_rate_limited_sliding_counter(
-                cache_key, 5, 3600
-            )
-            self.assertFalse(is_limited)
-            # Note: O(1) algorithm may have slight estimation differences
-            self.assertGreaterEqual(count, i + 1)
-
-    def test_exceed_limit_blocked(self):
-        """Test requests exceeding limit are blocked"""
-        cache_key = "test_key_exceed"
-
-        # Make requests up to the limit
-        for i in range(5):
-            is_limited, count, reset_time = is_rate_limited_sliding_counter(
-                cache_key, 5, 3600
-            )
-            self.assertFalse(is_limited)
-
-        # Next request should be blocked
-        is_limited, count, reset_time = is_rate_limited_sliding_counter(
-            cache_key, 5, 3600
-        )
-        self.assertTrue(is_limited)
-        self.assertGreaterEqual(count, 5)
+    @patch("time.time", return_value=1000)
+    def test_counter_blocks_only_after_limit(self, now):
+        for period in (10, 3600):
+            with self.subTest(period=period):
+                for expected in range(1, 6):
+                    limited, count, reset = is_rate_limited_sliding_counter(
+                        "test_key", 5, period
+                    )
+                    self.assertFalse(limited)
+                    self.assertEqual(count, expected)
+                    self.assertGreater(reset, now.return_value)
+                limited, count, _ = is_rate_limited_sliding_counter(
+                    "test_key", 5, period
+                )
+                self.assertTrue(limited)
+                self.assertEqual(count, 5)
 
     @patch("time.time")
     def test_sliding_window_cleanup(self, mock_time):
@@ -434,28 +386,6 @@ class RateLimitDecoratorTestCase(TestCase):
         # Third request should violate the 2/m limit
         response = test_view(request)
         self.assertEqual(response.status_code, 429)
-
-    def test_sliding_counter_accuracy(self):
-        """Test O(1) sliding counter accuracy"""
-        cache_key = "test_accuracy"
-
-        # Test with short period for faster testing
-        rate_count, rate_period = 5, 10  # 5 requests per 10 seconds
-
-        # Make requests up to limit
-        for i in range(5):
-            is_limited, count, reset_time = is_rate_limited_sliding_counter(
-                cache_key, rate_count, rate_period
-            )
-            self.assertFalse(is_limited)
-            self.assertGreaterEqual(count, i + 1)
-
-        # Next request should be limited
-        is_limited, count, reset_time = is_rate_limited_sliding_counter(
-            cache_key, rate_count, rate_period
-        )
-        self.assertTrue(is_limited)
-        self.assertGreaterEqual(count, 5)
 
     def test_window_rotation(self):
         """Test that window rotation works correctly"""

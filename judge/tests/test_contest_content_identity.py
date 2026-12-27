@@ -3,6 +3,9 @@ import copy
 from django.test import SimpleTestCase
 
 from judge.auto_review.review_hash import contest_review_content
+from judge.management.commands.transition_review_hashes import (
+    _old_contest_review_content,
+)
 
 
 class ContestContentIdentityTests(SimpleTestCase):
@@ -122,10 +125,27 @@ class ContestContentIdentityTests(SimpleTestCase):
             "description": "Different rule",
             "end_time": "2026-10-01T12:00:00+00:00",
             "time_limit": 1800,
-            "freeze_after": 900,
             "format_name": "icpc",
             "format_config": {"penalty": 20},
             "points_precision": 3,
+        }.items():
+            with self.subTest(key=key):
+                after = copy.deepcopy(before)
+                after["config"][key] = value
+                self.assertNotEqual(
+                    contest_review_content(before), contest_review_content(after)
+                )
+
+    def assert_only_legacy_identity_changes(self, before, after):
+        self.assertNotEqual(
+            _old_contest_review_content(before), _old_contest_review_content(after)
+        )
+        self.assertEqual(contest_review_content(before), contest_review_content(after))
+
+    def test_operational_settings_only_affect_legacy_identity(self):
+        before = self.snapshot()
+        for key, value in {
+            "freeze_after": 900,
             "run_pretests_only": True,
             "scoreboard_visibility": "P",
             "public_scoreboard": True,
@@ -137,9 +157,7 @@ class ContestContentIdentityTests(SimpleTestCase):
             with self.subTest(key=key):
                 after = copy.deepcopy(before)
                 after["config"][key] = value
-                self.assertNotEqual(
-                    contest_review_content(before), contest_review_content(after)
-                )
+                self.assert_only_legacy_identity_changes(before, after)
 
     def test_invalid_or_unparseable_timing_cannot_match_valid_timing(self):
         before = self.snapshot()
@@ -168,11 +186,6 @@ class ContestContentIdentityTests(SimpleTestCase):
             "points": 101,
             "initial_ac_score": 5,
             "partial": True,
-            "is_pretested": True,
-            "show_testcases": True,
-            "max_submissions": 10,
-            "hidden_subtasks": "1",
-            "is_result_hidden": True,
         }.items():
             mutations.append(lambda s, k=key, v=value: s["items"][0].update({k: v}))
         for index, mutate in enumerate(mutations):
@@ -183,7 +196,23 @@ class ContestContentIdentityTests(SimpleTestCase):
                     contest_review_content(before), contest_review_content(after)
                 )
 
-    def test_quiz_display_metadata_is_ignored_but_content_is_not(self):
+    def test_item_visibility_and_limits_only_affect_legacy_identity(self):
+        before = self.snapshot()
+        for key, value in {
+            "is_pretested": True,
+            "show_testcases": True,
+            "max_submissions": 10,
+            "hidden_subtasks": "1",
+            "is_result_hidden": True,
+        }.items():
+            with self.subTest(key=key):
+                after = copy.deepcopy(before)
+                after["items"][0][key] = value
+                self.assert_only_legacy_identity_changes(before, after)
+
+    def test_quiz_display_metadata_is_ignored_and_content_only_affects_legacy_identity(
+        self,
+    ):
         before = self.snapshot()
         after = copy.deepcopy(before)
         after["quiz_content"]["quizzes"][0].update(
@@ -196,6 +225,9 @@ class ContestContentIdentityTests(SimpleTestCase):
         after["quiz_content"]["assignments"][0].update(id=99, order=50)
         after["quiz_content"]["questions"][0]["title"] = "New management label"
         self.assertEqual(contest_review_content(before), contest_review_content(after))
+        self.assertEqual(
+            _old_contest_review_content(before), _old_contest_review_content(after)
+        )
         for section, key, value in (
             ("quizzes", "time_limit", 60),
             ("quizzes", "description", "New rules"),
@@ -206,6 +238,4 @@ class ContestContentIdentityTests(SimpleTestCase):
             with self.subTest(section=section, key=key):
                 changed = copy.deepcopy(after)
                 changed["quiz_content"][section][0][key] = value
-                self.assertNotEqual(
-                    contest_review_content(before), contest_review_content(changed)
-                )
+                self.assert_only_legacy_identity_changes(before, changed)

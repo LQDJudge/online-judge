@@ -3,7 +3,7 @@ import time
 from urllib.parse import quote, urlparse
 
 from django.conf import settings
-from django.contrib.auth import logout
+from django.contrib.auth import SESSION_KEY, logout
 from django.contrib.auth.models import User
 from django.contrib.sites.shortcuts import get_current_site
 from django.core.exceptions import ObjectDoesNotExist
@@ -18,7 +18,7 @@ from judge.cache_handler import (
     start_request_cache_profile,
     stop_request_cache_profile,
 )
-from judge.models import Course, Language, Organization, Profile, RequestMetric
+from judge.models import Course, Organization, Profile, RequestMetric
 from judge.utils.views import generic_message
 
 USED_DOMAINS = ["www"]
@@ -47,9 +47,14 @@ class InactiveUserLogoutMiddleware(object):
         self.get_response = get_response
 
     def __call__(self, request):
-        user = getattr(request, "user", None)
-        if user is not None and user.is_authenticated and not user.is_active:
-            logout(request)
+        user = request.user
+        if user.is_authenticated:
+            if not user.is_active:
+                logout(request)
+        elif SESSION_KEY in request.session:
+            # ModelBackend resolves an inactive account to AnonymousUser but
+            # leaves its login in the session. Don't restore it on reactivation.
+            request.session.flush()
         return self.get_response(request)
 
 
@@ -62,12 +67,7 @@ class DMOJLoginMiddleware(object):
             try:
                 profile = request.profile = request.user.profile
             except User.profile.RelatedObjectDoesNotExist:
-                profile, _ = Profile.objects.get_or_create(
-                    user=request.user,
-                    defaults={
-                        "language": Language.get_default_language(),
-                    },
-                )
+                profile, _ = Profile.objects.get_or_create(user=request.user)
                 request.profile = profile
 
             if (

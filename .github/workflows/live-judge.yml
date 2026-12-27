@@ -1,0 +1,32 @@
+name: Live judge
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/**'
+      - 'requirements.txt'
+      - 'dmoj/**'
+      - 'judge/auto_review/**'
+      - 'judge/bridge/**'
+      - 'judge/judgeapi.py'
+      - 'judge/models/**'
+      - 'judge/migrations/**'
+      - 'judge/tasks/**'
+      - 'judge/tests/bridge_server.py'
+      - 'judge/tests/test_bridge*.py'
+      - 'judge/tests/test_review_live_judge.py'
+      - 'judge/tests/test_review_queue_flow.py'
+      - 'judge/tests/test_test_statistics_bridge.py'
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    uses: ./.github/workflows/tests.yml
+    with:
+      live_judge: true

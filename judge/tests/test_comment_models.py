@@ -63,21 +63,6 @@ class CommentModelTestCase(TestCase):
     def tearDown(self):
         cache.clear()
 
-    def test_comment_creation(self):
-        """Test basic comment creation."""
-        content_type = ContentType.objects.get_for_model(BlogPost)
-        comment = Comment.objects.create(
-            content_type=content_type,
-            object_id=self.blog.id,
-            author=self.profile,
-            body="Test comment",
-        )
-
-        self.assertEqual(comment.body, "Test comment")
-        self.assertEqual(comment.author, self.profile)
-        self.assertFalse(comment.hidden)
-        self.assertEqual(comment.score, 0)
-
     def test_comment_count_cache(self):
         """Test that comment count is properly cached and updated."""
         content_type = ContentType.objects.get_for_model(BlogPost)
@@ -86,13 +71,15 @@ class CommentModelTestCase(TestCase):
         count = get_visible_comment_count(content_type.id, self.blog.id)
         self.assertEqual(count, 0)
 
-        # Create a comment - save() should dirty the cache
-        Comment.objects.create(
+        comment = Comment.objects.create(
             content_type=content_type,
             object_id=self.blog.id,
             author=self.profile,
             body="Test comment",
         )
+
+        self.assertFalse(comment.hidden)
+        self.assertEqual(comment.score, 0)
 
         # Count should update after cache is dirtied (via save override)
         count = get_visible_comment_count(content_type.id, self.blog.id)

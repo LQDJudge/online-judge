@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.core.cache import cache
 from django.test import TestCase, TransactionTestCase, Client
 from django.contrib.auth.models import User
@@ -92,25 +94,43 @@ class CommentVotingTestCase(TransactionTestCase):
         # Should redirect to login
         self.assertIn(response.status_code, [302, 403])
 
-    def test_upvote_comment(self):
-        """Test upvoting a comment."""
-        self.client.login(username="test_user", password="password123")
-
+    def test_upvote_updates_score_and_cached_votes(self):
+        self.client.force_login(self.user)
+        self.assertEqual(get_user_vote_on_comment(self.profile.id, self.comment.id), 0)
         response = self.client.post(
-            reverse("comment_upvote"),
-            self._comment_vote_data(),
+            reverse("comment_upvote"), self._comment_vote_data()
         )
-
         self.assertEqual(response.status_code, 200)
         self.comment.refresh_from_db()
         self.assertEqual(self.comment.score, 1)
+        vote = CommentVote.objects.get(comment=self.comment, voter=self.profile)
+        self.assertEqual(vote.score, 1)
+        self.assertEqual(get_user_vote_on_comment(self.profile.id, self.comment.id), 1)
 
-        # Check vote was recorded
-        self.assertTrue(
-            CommentVote.objects.filter(
-                comment=self.comment, voter=self.profile, score=1
-            ).exists()
+    def test_upvote_reorders_cached_comments_by_score(self):
+        newer = Comment.objects.create(
+            content_type_id=self.comment.content_type_id,
+            object_id=self.blog.id,
+            author=self.author_profile,
+            body="Newer comment",
         )
+        # Break the initial score tie deterministically even on coarse clocks.
+        Comment.objects.filter(pk=self.comment.pk).update(
+            time=newer.time - timedelta(seconds=1)
+        )
+
+        def ranked_ids():
+            return get_top_level_comment_ids(
+                self.comment.content_type_id, self.blog.id, "score", "desc"
+            )
+
+        self.client.force_login(self.user)
+        self.assertEqual(ranked_ids(), [newer.id, self.comment.id])
+        response = self.client.post(
+            reverse("comment_upvote"), self._comment_vote_data()
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(ranked_ids(), [self.comment.id, newer.id])
 
     def test_downvote_comment(self):
         """Test downvoting a comment."""
@@ -455,42 +475,3 @@ class VotingParentAccessTestCase(TestCase):
         self.assertEqual(response.status_code, 200)
         pagevote.refresh_from_db()
         self.assertEqual(pagevote.score, -1)
-
-
-class VoteCommentCacheDirtyTest(CommentVotingTestCase):
-    def test_vote_dirties_user_vote_cache(self):
-        """After voting, get_user_vote_on_comment must return the new state, not the stale cached 0."""
-        # Prime the cache: user has no vote yet
-        self.assertEqual(get_user_vote_on_comment(self.profile.id, self.comment.id), 0)
-
-        # Upvote via the view
-        self.client.login(username="test_user", password="password123")
-        response = self.client.post(
-            reverse("comment_upvote"), self._comment_vote_data()
-        )
-        self.assertEqual(response.status_code, 200)
-
-        # Cache must reflect the new vote
-        self.assertEqual(get_user_vote_on_comment(self.profile.id, self.comment.id), 1)
-
-    def test_vote_dirties_score_sorted_list_cache(self):
-        """After voting, the score-sorted top-level-comment-ids cache must be invalidated."""
-        ct_id = self.comment.content_type_id
-        obj_id = self.comment.object_id
-
-        # Prime the score-sorted list cache
-        get_top_level_comment_ids(ct_id, obj_id, "score", "desc")
-
-        # Upvote via the view
-        self.client.login(username="test_user", password="password123")
-        self.client.post(reverse("comment_upvote"), self._comment_vote_data())
-
-        # Cache key must no longer be present
-        from django.core.cache import cache
-        from judge.caching import arg_to_str
-
-        key = (
-            f"ctlcids2:{arg_to_str(ct_id)}:{arg_to_str(obj_id)}"
-            f":{arg_to_str('score')}:{arg_to_str('desc')}"
-        )
-        self.assertIsNone(cache.get(key))

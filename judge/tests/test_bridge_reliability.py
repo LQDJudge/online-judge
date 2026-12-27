@@ -5,14 +5,24 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
+from uuid import uuid4
 
 from django.db import OperationalError
+from django.test import override_settings
 
+from judge.auto_review.test_statistics import cancel_extractions, extraction_request_id
 from judge.bridge.base_handler import Disconnect, ZlibPacketHandler
 from judge.bridge.django_handler import DjangoHandler
 from judge.bridge.judge_handler import JudgeHandler
 from judge.bridge.judge_list import JudgeList
+from judge.judgeapi import (
+    bridge_status,
+    judge_request,
+    notify_problem_update,
+    validate_testcases,
+)
 from judge.tasks.submission import save_submission_result_details
+from judge.tests.bridge_server import bridge_listener
 
 
 class FakeSocket:
@@ -355,16 +365,17 @@ class JudgeListReliabilityTests(TestCase):
         self.assertIs(judges.submission_map[1], good)
 
 
-class BridgeStatusTests(TestCase):
-    def test_django_handler_bridge_status_packet(self):
-        judges = JudgeList()
-        judge = FakeJudge()
-        judges.judges.add(judge)
-        handler = object.__new__(DjangoHandler)
-        handler.judges = judges
+class BridgeApiTests(TestCase):
+    def setUp(self):
+        self.judges = JudgeList()
+        address = self.enterContext(bridge_listener(DjangoHandler, self.judges))
+        self.enterContext(override_settings(BRIDGED_DJANGO_CONNECT=address))
 
+    def test_status_and_worker_management(self):
+        judge = FakeJudge(problems=("aplusb", "other"))
+        self.judges.register(judge)
         self.assertEqual(
-            handler.on_bridge_status({}),
+            bridge_status(),
             {
                 "name": "bridge-status",
                 "judges": 1,
@@ -374,19 +385,53 @@ class BridgeStatusTests(TestCase):
                 "active-validations": 0,
             },
         )
-
-    def test_django_handler_bridge_status_detail_packet(self):
-        judges = JudgeList()
-        judge = FakeJudge(problems=("aplusb", "other"))
-        judges.judges.add(judge)
-        handler = object.__new__(DjangoHandler)
-        handler.judges = judges
-
-        status = handler.on_bridge_status({"detail": True, "include-problems": True})
-
+        status = bridge_status(detail=True, include_problems=True)
         self.assertEqual(status["name"], "bridge-status")
-        self.assertEqual(status["judges-detail"][0]["name"], "judge")
+        self.assertEqual(status["judges-detail"][0]["name"], judge.name)
         self.assertEqual(status["judges-detail"][0]["problems"], ["aplusb", "other"])
+
+        notify_problem_update()
+        self.assertIn({"name": "update-problems"}, judge.sent)
+        reply = judge_request(
+            {"name": "disconnect-judge", "judge-id": judge.name, "force": False}
+        )
+        self.assertEqual(reply["name"], "disconnect-judge-received")
+        self.assertTrue(judge.disconnected)
+
+    def test_submission_priority_retry_and_termination(self):
+        packet = {
+            "name": "submission-request",
+            "submission-id": 42,
+            "problem-id": "aplusb",
+            "language": "PY3",
+            "source": "print(2)",
+            "judge-id": None,
+            "priority": 2,
+        }
+        self.assertEqual(
+            judge_request(dict(packet, priority=-1)), {"name": "bad-request"}
+        )
+        self.assertEqual(bridge_status()["queued-submissions"], 0)
+        for _ in range(2):
+            self.assertEqual(
+                judge_request(packet),
+                {"name": "submission-received", "submission-id": 42},
+            )
+        self.assertEqual(bridge_status()["queued-submissions"], 1)
+        response = judge_request({"name": "terminate-submission", "submission-id": 42})
+        self.assertFalse(response["judge-aborted"])
+        self.assertEqual(bridge_status()["queued-submissions"], 0)
+
+    def test_cancelling_extraction_preserves_regular_validation(self):
+        self.assertTrue(validate_testcases("aplusb", "regular"))
+        identity = extraction_request_id(7, uuid4())
+        self.judges.validate(identity, "aplusb", review=True)
+        self.assertEqual(bridge_status()["queued-validations"], 2)
+        cancel_extractions([identity])
+        self.assertEqual(
+            [item["validate-id"] for item in bridge_status(detail=True)["queue"]],
+            ["regular"],
+        )
 
 
 class JudgeHandlerDatabaseRetryTests(TestCase):

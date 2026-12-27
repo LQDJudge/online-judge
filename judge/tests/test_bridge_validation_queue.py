@@ -16,8 +16,9 @@ from judge.tests.test_bridge_reliability import FakeJudge
 class ValidationQueueTests(TestCase):
     @classmethod
     def setUpTestData(cls):
-        language = Language.objects.create(
-            key="PY3", name="Python", short_name="PY3", common_name="Python"
+        language, _ = Language.objects.update_or_create(
+            key="PY3",
+            defaults={"name": "Python", "short_name": "PY3", "common_name": "Python"},
         )
         cls.profile, _ = Profile.objects.get_or_create(
             user=User.objects.create_user("editor"), defaults={"language": language}
@@ -32,6 +33,9 @@ class ValidationQueueTests(TestCase):
         )
 
     def setUp(self):
+        # The bridge normally runs outside a transaction. Closing its connection
+        # here would roll back TestCase's enclosing MariaDB transaction.
+        self.enterContext(patch("judge.bridge.judge_list.db.close_old_connections"))
         self.pool = JudgeList()
 
     def validation(self, status="P", minutes=0):

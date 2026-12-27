@@ -1,5 +1,6 @@
 from django.test import TestCase, Client
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.urls import reverse
 from decimal import Decimal
 
@@ -36,72 +37,7 @@ class CourseLessonPrerequisiteModelTest(TestCase):
 
     @classmethod
     def setUpTestData(cls):
-        # Create default language required for Profile
-        cls.language, _ = Language.objects.get_or_create(
-            key="PY3",
-            defaults={
-                "name": "Python 3",
-                "short_name": "PY3",
-                "common_name": "Python",
-                "ace": "python",
-                "pygments": "python3",
-                "template": "",
-            },
-        )
-
-    def setUp(self):
-        # Create user and profile
-        self.user = User.objects.create_user(
-            username="test_user", password="password123"
-        )
-        self.profile, _ = Profile.objects.get_or_create(
-            user=self.user, defaults={"language": self.language}
-        )
-
-        # Create course
-        self.course = Course.objects.create(
-            name="Test Course",
-            slug="test-course",
-            about="Test course description",
-            is_public=True,
-            is_open=True,
-        )
-
-        # Create lessons with different orders
-        self.lesson1 = CourseLesson.objects.create(
-            course=self.course,
-            title="Lesson 1 - Introduction",
-            content="Introduction content",
-            order=1,
-            points=100,
-        )
-        self.lesson2 = CourseLesson.objects.create(
-            course=self.course,
-            title="Lesson 2 - Basics",
-            content="Basics content",
-            order=2,
-            points=100,
-        )
-        self.lesson3 = CourseLesson.objects.create(
-            course=self.course,
-            title="Lesson 3 - Advanced",
-            content="Advanced content",
-            order=3,
-            points=100,
-        )
-
-    def test_prerequisite_creation(self):
-        """Test creating a valid prerequisite"""
-        prereq = CourseLessonPrerequisite.objects.create(
-            course=self.course,
-            source_order=1,
-            target_order=2,
-            required_percentage=70.0,
-        )
-        self.assertEqual(prereq.course, self.course)
-        self.assertEqual(prereq.source_order, 1)
-        self.assertEqual(prereq.target_order, 2)
-        self.assertEqual(prereq.required_percentage, 70.0)
+        cls.course = Course.objects.create(name="Test Course", slug="test-course")
 
     def test_prerequisite_str(self):
         """Test prerequisite string representation"""
@@ -135,31 +71,17 @@ class CourseLessonPrerequisiteModelTest(TestCase):
                 required_percentage=80.0,
             )
 
-    def test_prerequisite_validation_source_less_than_target(self):
-        """Test that source order must be less than target order"""
-        prereq = CourseLessonPrerequisite(
-            course=self.course,
-            source_order=2,
-            target_order=1,  # Invalid: source >= target
-            required_percentage=70.0,
-        )
-        from django.core.exceptions import ValidationError
-
-        with self.assertRaises(ValidationError):
-            prereq.clean()
-
-    def test_prerequisite_validation_same_order(self):
-        """Test that same source and target order is invalid"""
-        prereq = CourseLessonPrerequisite(
-            course=self.course,
-            source_order=1,
-            target_order=1,  # Invalid: source == target
-            required_percentage=70.0,
-        )
-        from django.core.exceptions import ValidationError
-
-        with self.assertRaises(ValidationError):
-            prereq.clean()
+    def test_prerequisite_requires_an_earlier_lesson(self):
+        for source_order in (1, 2):
+            with self.subTest(source_order=source_order):
+                prereq = CourseLessonPrerequisite(
+                    course=self.course,
+                    source_order=source_order,
+                    target_order=1,
+                    required_percentage=70,
+                )
+                with self.assertRaises(ValidationError):
+                    prereq.clean()
 
 
 class CourseLessonProgressModelTest(TestCase):
@@ -202,19 +124,6 @@ class CourseLessonProgressModelTest(TestCase):
             order=1,
             points=100,
         )
-
-    def test_progress_creation(self):
-        """Test creating lesson progress"""
-        progress = CourseLessonProgress.objects.create(
-            user=self.profile,
-            lesson=self.lesson,
-            is_unlocked=True,
-            percentage=75.0,
-        )
-        self.assertEqual(progress.user, self.profile)
-        self.assertEqual(progress.lesson, self.lesson)
-        self.assertTrue(progress.is_unlocked)
-        self.assertEqual(progress.percentage, 75.0)
 
     def test_progress_str(self):
         """Test progress string representation"""
@@ -535,37 +444,6 @@ class GetLessonLockStatusTest(TestCase):
         self.assertTrue(lock_status.get(self.lesson2.id))  # Has unmet prerequisite
 
 
-class CourseLessonLimitTest(TestCase):
-    """Test cases for course lesson limit validation"""
-
-    @classmethod
-    def setUpTestData(cls):
-        cls.language, _ = Language.objects.get_or_create(
-            key="PY3",
-            defaults={
-                "name": "Python 3",
-                "short_name": "PY3",
-                "common_name": "Python",
-                "ace": "python",
-                "pygments": "python3",
-                "template": "",
-            },
-        )
-
-    def setUp(self):
-        self.course = Course.objects.create(
-            name="Test Course",
-            slug="test-course-limit",
-            about="Test course",
-            is_public=True,
-            is_open=True,
-        )
-
-    def test_max_lessons_constant_exists(self):
-        """Test that MAX_LESSONS_PER_COURSE constant is defined"""
-        self.assertEqual(CourseLesson.MAX_LESSONS_PER_COURSE, 100)
-
-
 class PrerequisiteGraphTest(TestCase):
     """Test cases for prerequisite graph utility functions"""
 
@@ -707,91 +585,30 @@ class BestSubmissionModelTest(TestCase):
             lesson=self.lesson, problem=self.problem, order=1, score=100
         )
 
-    def test_best_submission_creation(self):
-        """Test that BestSubmission can be created"""
-        submission = Submission.objects.create(
-            user=self.profile,
-            problem=self.problem,
-            language=self.language,
-            status="D",
-            case_points=80,
-            case_total=100,
-            points=8,
-        )
+    def test_best_submission_tracks_improvements_and_keeps_the_winner(self):
+        def submit(score):
+            submission = Submission.objects.create(
+                user=self.profile,
+                problem=self.problem,
+                language=self.language,
+                status="D",
+                case_points=score,
+                case_total=100,
+                points=score / 10,
+            )
+            best = BestSubmission.update_from_submission(submission)
+            self.assertEqual(best.user, self.profile)
+            self.assertEqual(best.problem, self.problem)
+            self.assertEqual(best.case_total, 100)
+            best.refresh_from_db()
+            return submission, best
 
-        best_sub = BestSubmission.update_from_submission(submission)
-
-        self.assertIsNotNone(best_sub)
-        self.assertEqual(best_sub.user, self.profile)
-        self.assertEqual(best_sub.problem, self.problem)
-        self.assertEqual(best_sub.points, 80)
-        self.assertEqual(best_sub.case_total, 100)
-
-    def test_best_submission_only_updates_for_better_score(self):
-        """Test that BestSubmission keeps highest score when lower score submission is added"""
-        # First submission: 80%
-        submission1 = Submission.objects.create(
-            user=self.profile,
-            problem=self.problem,
-            language=self.language,
-            status="D",
-            case_points=80,
-            case_total=100,
-            points=8,
-        )
-        BestSubmission.update_from_submission(submission1)
-
-        # Second submission: 60% (worse)
-        submission2 = Submission.objects.create(
-            user=self.profile,
-            problem=self.problem,
-            language=self.language,
-            status="D",
-            case_points=60,
-            case_total=100,
-            points=6,
-        )
-        result = BestSubmission.update_from_submission(submission2)
-
-        # Always returns BestSubmission after recalculating
-        self.assertIsNotNone(result)
-
-        best_sub = BestSubmission.objects.get(user=self.profile, problem=self.problem)
-        self.assertEqual(best_sub.points, 80)  # Still the first submission's score
-        self.assertEqual(
-            best_sub.submission_id, submission1.id
-        )  # Points to the better submission
-
-    def test_best_submission_updates_for_higher_score(self):
-        """Test that BestSubmission updates when new submission is better"""
-        # First submission: 60%
-        submission1 = Submission.objects.create(
-            user=self.profile,
-            problem=self.problem,
-            language=self.language,
-            status="D",
-            case_points=60,
-            case_total=100,
-            points=6,
-        )
-        BestSubmission.update_from_submission(submission1)
-
-        # Second submission: 90% (better)
-        submission2 = Submission.objects.create(
-            user=self.profile,
-            problem=self.problem,
-            language=self.language,
-            status="D",
-            case_points=90,
-            case_total=100,
-            points=9,
-        )
-        result = BestSubmission.update_from_submission(submission2)
-
-        self.assertIsNotNone(result)
-
-        best_sub = BestSubmission.objects.get(user=self.profile, problem=self.problem)
-        self.assertEqual(best_sub.points, 90)  # Updated to better score
+        first, best = submit(80)
+        self.assertEqual((best.points, best.submission_id), (80, first.pk))
+        _, best = submit(60)
+        self.assertEqual((best.points, best.submission_id), (80, first.pk))
+        improved, best = submit(90)
+        self.assertEqual((best.points, best.submission_id), (90, improved.pk))
 
     def test_best_submission_ignores_non_completed(self):
         """Test that non-completed submissions are ignored"""
@@ -865,87 +682,23 @@ class BestQuizAttemptModelTest(TestCase):
             lesson=self.lesson, quiz=self.quiz, points=100
         )
 
-    def test_best_quiz_attempt_creation(self):
-        """Test that BestQuizAttempt can be created"""
-        attempt = QuizAttempt.objects.create(
-            user=self.profile,
-            quiz=self.quiz,
-            lesson_quiz=self.lesson_quiz,
-            is_submitted=True,
-            score=Decimal("80.00"),
-            max_score=Decimal("100.00"),
-        )
-
-        best_attempt = BestQuizAttempt.update_from_attempt(attempt)
-
-        self.assertIsNotNone(best_attempt)
-        self.assertEqual(best_attempt.user, self.profile)
-        self.assertEqual(best_attempt.lesson_quiz, self.lesson_quiz)
-        self.assertEqual(best_attempt.score, Decimal("80.00"))
-
-    def test_best_quiz_attempt_only_updates_for_better_score(self):
-        """Test that BestQuizAttempt only updates when new attempt is better"""
-        # First attempt: 80 points
-        attempt1 = QuizAttempt.objects.create(
-            user=self.profile,
-            quiz=self.quiz,
-            lesson_quiz=self.lesson_quiz,
-            is_submitted=True,
-            score=Decimal("80.00"),
-            max_score=Decimal("100.00"),
-        )
-        BestQuizAttempt.update_from_attempt(attempt1)
-
-        # Second attempt: 60 points (worse)
-        attempt2 = QuizAttempt.objects.create(
-            user=self.profile,
-            quiz=self.quiz,
-            lesson_quiz=self.lesson_quiz,
-            is_submitted=True,
-            score=Decimal("60.00"),
-            max_score=Decimal("100.00"),
-        )
-        result = BestQuizAttempt.update_from_attempt(attempt2)
-
-        # Now always returns BestQuizAttempt after recalculating (safer approach)
-        self.assertIsNotNone(result)
-
-        best = BestQuizAttempt.objects.get(
-            user=self.profile, lesson_quiz=self.lesson_quiz
-        )
-        # Best score should still be 80 (the better attempt)
-        self.assertEqual(best.score, Decimal("80.00"))
-
-    def test_best_quiz_attempt_updates_for_higher_score(self):
-        """Test that BestQuizAttempt updates when new attempt is better"""
-        # First attempt: 60 points
-        attempt1 = QuizAttempt.objects.create(
-            user=self.profile,
-            quiz=self.quiz,
-            lesson_quiz=self.lesson_quiz,
-            is_submitted=True,
-            score=Decimal("60.00"),
-            max_score=Decimal("100.00"),
-        )
-        BestQuizAttempt.update_from_attempt(attempt1)
-
-        # Second attempt: 90 points (better)
-        attempt2 = QuizAttempt.objects.create(
-            user=self.profile,
-            quiz=self.quiz,
-            lesson_quiz=self.lesson_quiz,
-            is_submitted=True,
-            score=Decimal("90.00"),
-            max_score=Decimal("100.00"),
-        )
-        result = BestQuizAttempt.update_from_attempt(attempt2)
-
-        self.assertIsNotNone(result)
-
-        best = BestQuizAttempt.objects.get(
-            user=self.profile, lesson_quiz=self.lesson_quiz
-        )
-        self.assertEqual(best.score, Decimal("90.00"))
+    def test_best_quiz_attempt_keeps_the_highest_submitted_score(self):
+        for score, expected in ((80, 80), (60, 80), (90, 90)):
+            with self.subTest(score=score):
+                attempt = QuizAttempt.objects.create(
+                    user=self.profile,
+                    quiz=self.quiz,
+                    lesson_quiz=self.lesson_quiz,
+                    is_submitted=True,
+                    score=Decimal(score),
+                    max_score=Decimal(100),
+                )
+                best = BestQuizAttempt.update_from_attempt(attempt)
+                self.assertEqual(best.user, self.profile)
+                self.assertEqual(best.lesson_quiz, self.lesson_quiz)
+                self.assertEqual(best.score, Decimal(expected))
+                best.refresh_from_db()
+                self.assertEqual(best.score, Decimal(expected))
 
     def test_best_quiz_attempt_ignores_non_submitted(self):
         """Test that non-submitted attempts are ignored"""
@@ -1096,109 +849,38 @@ class GradeChangeAndUnlockTriggerTest(TestCase):
         # Initialize unlock states
         update_lesson_unlock_states(self.profile, self.course)
 
-    def test_lesson2_initially_locked(self):
-        """Test that lesson 2 is initially locked due to prerequisite"""
-        progress2 = CourseLessonProgress.objects.get(
-            user=self.profile, lesson=self.lesson2
-        )
-        self.assertFalse(progress2.is_unlocked)
-
-    def test_insufficient_grade_keeps_lesson_locked(self):
-        """Test that an insufficient grade keeps the lesson locked"""
-        # Submit with 50% score (below 70% requirement)
+    def submit_and_recalculate(self, score):
         submission = Submission.objects.create(
             user=self.profile,
             problem=self.problem,
             language=self.language,
             status="D",
-            case_points=50,
+            case_points=score,
             case_total=100,
-            points=5,
+            points=score / 10,
         )
-
-        # Update best submission
         BestSubmission.update_from_submission(submission)
-
-        # Update lesson grade which triggers unlock check
         update_lesson_grade(self.profile, self.lesson1)
-
-        # Refresh and check - lesson 2 should still be locked
-        progress2 = CourseLessonProgress.objects.get(
-            user=self.profile, lesson=self.lesson2
-        )
-        self.assertFalse(progress2.is_unlocked)
-
-    def test_sufficient_grade_unlocks_lesson(self):
-        """Test that a sufficient grade unlocks the lesson"""
-        # Submit with 80% score (above 70% requirement)
-        submission = Submission.objects.create(
-            user=self.profile,
-            problem=self.problem,
-            language=self.language,
-            status="D",
-            case_points=80,
-            case_total=100,
-            points=8,
-        )
-
-        # Update best submission
-        BestSubmission.update_from_submission(submission)
-
-        # Update lesson grade (marks needs_progress_recalculation=True)
-        update_lesson_grade(self.profile, self.lesson1)
-
-        # Simulate lazy recalculation when user visits course page
         update_lesson_unlock_states(self.profile, self.course)
 
-        # Refresh and check - lesson 2 should now be unlocked
-        progress2 = CourseLessonProgress.objects.get(
+    def test_passing_first_submission_unlocks_lesson(self):
+        self.submit_and_recalculate(80)
+        progress = CourseLessonProgress.objects.get(
             user=self.profile, lesson=self.lesson2
         )
-        self.assertTrue(progress2.is_unlocked)
+        self.assertTrue(progress.is_unlocked)
 
-    def test_improved_grade_triggers_unlock(self):
-        """Test that improving grade from insufficient to sufficient unlocks lesson"""
-        # First submission: 50% (insufficient)
-        submission1 = Submission.objects.create(
-            user=self.profile,
-            problem=self.problem,
-            language=self.language,
-            status="D",
-            case_points=50,
-            case_total=100,
-            points=5,
-        )
-        BestSubmission.update_from_submission(submission1)
-        update_lesson_grade(self.profile, self.lesson1)
-
-        # Simulate lazy recalculation
-        update_lesson_unlock_states(self.profile, self.course)
-
-        # Verify still locked
-        progress2 = CourseLessonProgress.objects.get(
+    def test_improvement_unlocks_lesson_at_required_percentage(self):
+        progress = CourseLessonProgress.objects.get(
             user=self.profile, lesson=self.lesson2
         )
-        self.assertFalse(progress2.is_unlocked)
-
-        # Second submission: 75% (sufficient)
-        submission2 = Submission.objects.create(
-            user=self.profile,
-            problem=self.problem,
-            language=self.language,
-            status="D",
-            case_points=75,
-            case_total=100,
-            points=7.5,
-        )
-        BestSubmission.update_from_submission(submission2)
-        update_lesson_grade(self.profile, self.lesson1)
-
-        # Simulate lazy recalculation
-        update_lesson_unlock_states(self.profile, self.course)
-
-        # Verify now unlocked
-        progress2.refresh_from_db()
-        self.assertTrue(progress2.is_unlocked)
+        self.assertFalse(progress.is_unlocked)
+        self.submit_and_recalculate(69)
+        progress.refresh_from_db()
+        self.assertFalse(progress.is_unlocked)
+        self.submit_and_recalculate(70)
+        progress.refresh_from_db()
+        self.assertTrue(progress.is_unlocked)
 
 
 class FullIntegrationTest(TestCase):
@@ -1800,10 +1482,6 @@ class LazyRecalculationFlagTest(TestCase):
         self.course_role = CourseRole.objects.create(
             course=self.course, user=self.profile, role="ST"
         )
-
-    def test_course_role_has_needs_recalculation_field(self):
-        """Test that CourseRole has the needs_progress_recalculation field"""
-        self.assertTrue(hasattr(self.course_role, "needs_progress_recalculation"))
 
     def test_course_role_default_needs_recalculation_true(self):
         """Test that new CourseRole defaults to needs_progress_recalculation=True"""

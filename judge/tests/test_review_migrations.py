@@ -63,7 +63,7 @@ class ReviewMigrationTests(TransactionTestCase):
                 workflow_version__gt=0
             ).delete()
         self.executor = MigrationExecutor(connection)
-        self.executor.migrate([self.after])
+        self.executor.migrate(self.executor.loader.graph.leaf_nodes())
         self.forward_applied = True
         super().tearDown()
 
