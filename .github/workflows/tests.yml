@@ -6,17 +6,26 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      live_judge:
+        description: Build the pinned judge and run only the live bridge tests
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: site-tests-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   django:
-    name: Django / MariaDB
+    name: ${{ inputs.live_judge && 'Live bridge / PY3' || 'Django / MariaDB' }}
+    env:
+      DJANGO_SETTINGS_MODULE: test_settings
+      TEST_DB_PASSWORD: ci-only
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -43,13 +52,33 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y default-libmysqlclient-dev pkg-config gettext
           python -m pip install -r requirements.txt -c .github/constraints.txt mysqlclient
-      - name: Run judge.tests with migrations
+      - name: Check out judge-server
+        if: inputs.live_judge
+        uses: actions/checkout@v4
+        with:
+          repository: LQDJudge/judge-server
+          ref: 48751ce6a0d5aa26066d53d50922f10b7ef1cb0e
+          path: judge-server
+          persist-credentials: false
+      - name: Build the native judge in its own environment
+        if: inputs.live_judge
+        run: |
+          sudo apt-get install -y libseccomp-dev
+          python -m venv "$RUNNER_TEMP/judge-env"
+          "$RUNNER_TEMP/judge-env/bin/python" -m pip install -e ./judge-server
+      - name: Run live bridge tests with migrations
+        if: inputs.live_judge
         env:
           PYTHONPATH: .github
-          DJANGO_SETTINGS_MODULE: test_settings
-          TEST_DB_PASSWORD: ci-only
+          REVIEW_LIVE_JUDGE_ROOT: ${{ github.workspace }}/judge-server
+          REVIEW_LIVE_JUDGE_PYTHON: ${{ runner.temp }}/judge-env/bin/python
+        run: python manage.py test judge.tests.test_review_live_judge --noinput -v 2
+      - name: Run judge.tests with migrations
+        if: ${{ !inputs.live_judge }}
+        env:
+          PYTHONPATH: .github
         run: |
           python manage.py compilemessages -l vi -l en
           python manage.py compilejsi18n -l vi
           python manage.py compilejsi18n -l en
-          python manage.py test judge.tests --noinput
+          python manage.py test judge.tests --noinput --exclude-tag=live_judge

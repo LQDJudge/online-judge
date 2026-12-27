@@ -1,6 +1,7 @@
 """Opt-in end-to-end test using a built local judge and a simulated AI provider.
 
 Set REVIEW_LIVE_JUDGE_ROOT to the judge checkout containing its native sandbox.
+REVIEW_LIVE_JUDGE_PYTHON can point to a separate judge virtualenv interpreter.
 The test uses an isolated Django test database and local-only bridge ports.
 """
 
@@ -20,18 +21,20 @@ from zipfile import ZipFile
 
 from celery.contrib.testing.worker import start_worker
 from django.db import close_old_connections
-from django.test import TransactionTestCase, override_settings
+from django.test import TransactionTestCase, override_settings, tag
 
 from judge.bridge.django_handler import DjangoHandler
 from judge.bridge.judge_handler import JudgeHandler
 from judge.bridge.judge_list import JudgeList
 from judge.bridge.server import Server
+from judge.judgeapi import judge_request
 from judge.models import Judge, ProblemData, ProblemTestCase
 from judge.auto_review.problem_context import build_problem_context
 from judge.auto_review.workflow import start_problem_review
 from judge.tests import test_review_queue_flow
 
 
+@tag("live_judge")
 @unittest.skipUnless(
     os.environ.get("REVIEW_LIVE_JUDGE_ROOT"),
     "Set REVIEW_LIVE_JUDGE_ROOT to a built judge checkout",
@@ -42,7 +45,7 @@ class LiveReviewBridgeTest(TransactionTestCase):
     provider = test_review_queue_flow.ReviewQueueFlowTests.provider
     wait_for = test_review_queue_flow.ReviewQueueFlowTests.wait_for
 
-    def test_live_bridge_judge_extraction(self):
+    def run_extraction(self, helper_source):
         dirname = tempfile.mkdtemp(prefix="review-bridge-")
         self.addCleanup(shutil.rmtree, dirname, ignore_errors=True)
         root = Path(dirname).resolve()
@@ -84,14 +87,13 @@ class LiveReviewBridgeTest(TransactionTestCase):
         )
         judge_port = judge_server.servers[0].server_address[1]
         django_port = django_server.servers[0].server_address[1]
-        threads = [
-            threading.Thread(target=server.serve_forever, daemon=True)
-            for server in (judge_server, django_server)
-        ]
-        for thread in threads:
+        for server in (judge_server, django_server):
+            listener = server.servers[0]
+            thread = threading.Thread(target=listener.serve_forever, daemon=True)
             thread.start()
-        self.addCleanup(judge_server.shutdown)
-        self.addCleanup(django_server.shutdown)
+            self.addCleanup(listener.server_close)
+            self.addCleanup(thread.join, timeout=5)
+            self.addCleanup(listener.shutdown)
         configfile = root / "judge.yml"
         configfile.write_text(
             "id: review-e2e-judge\nkey: local-test-key\nproblem_storage_globs:\n  - "
@@ -106,7 +108,7 @@ class LiveReviewBridgeTest(TransactionTestCase):
         logfile = (root / "judge.log").open("w+")
         process = subprocess.Popen(
             [
-                sys.executable,
+                os.environ.get("REVIEW_LIVE_JUDGE_PYTHON", sys.executable),
                 "-c",
                 "from dmoj.judge import main; main()",
                 "127.0.0.1",
@@ -160,9 +162,7 @@ class LiveReviewBridgeTest(TransactionTestCase):
         def provider(prompt, **kwargs):
             result = json.loads(self.provider(prompt, **kwargs))
             if json.loads(prompt)["untrusted_evidence"]["phase"] == "problem_contract":
-                result["evidence"][
-                    "helper_source"
-                ] = 'import json; print(json.dumps({"n": int(input())}))'
+                result["evidence"]["helper_source"] = helper_source
             return json.dumps(result)
 
         with override_settings(
@@ -197,10 +197,45 @@ class LiveReviewBridgeTest(TransactionTestCase):
                     self.problem, self.author, confirm_unchanged=True
                 )
                 self.wait_for(run)
-                result = run.coordinator_stages.get(
-                    stage_id="extract_stats"
-                ).output_json
-                self.assertEqual(result["availability"], "available", result)
-                self.assertEqual(
-                    [case["metrics"]["n"] for case in result["cases"]], [3, 5]
+                status = judge_request(
+                    {"name": "bridge-status", "detail": True, "include-problems": True}
                 )
+                self.assertEqual(status["name"], "bridge-status")
+                self.assertEqual(status["active-validations"], 0)
+                self.assertEqual(status["queued-validations"], 0)
+                [worker] = status["judges-detail"]
+                self.assertEqual(worker["name"], "review-e2e-judge")
+                self.assertIn("PY3", worker["executors"])
+                self.assertIn(self.problem.code, worker["problems"])
+                self.assertFalse(worker["working"])
+                return run.coordinator_stages.get(stage_id="extract_stats").output_json
+
+    def test_live_bridge_judge_extraction(self):
+        result = self.run_extraction(
+            'import json; print(json.dumps({"n": int(input())}))'
+        )
+        self.assertEqual(result["availability"], "available", result)
+        self.assertEqual(
+            [(row["name"], row["metrics"]["n"]) for row in result["cases"]],
+            [("1.in", 3), ("2.in", 5)],
+        )
+
+    def test_bad_first_case_preserves_later_metrics(self):
+        result = self.run_extraction(
+            'import json\nn = int(input())\nprint("invalid" if n == 3 else json.dumps({"n": n}))'
+        )
+        self.assertEqual(result["availability"], "available", result)
+        first, second = result["cases"]
+        self.assertEqual(first["status"], "helper_error")
+        self.assertNotIn("metrics", first)
+        self.assertEqual(second["status"], "ok")
+        self.assertEqual(second["metrics"], {"n": 5})
+
+    def test_invalid_output_is_redacted_and_review_finishes(self):
+        result = self.run_extraction('print("raw-helper-output", input())')
+        self.assertEqual(result["availability"], "unavailable", result)
+        self.assertTrue(result["limitations"])
+        self.assertEqual(
+            [row["status"] for row in result["cases"]], ["helper_error", "helper_error"]
+        )
+        self.assertNotIn("raw-helper-output", json.dumps(result))
