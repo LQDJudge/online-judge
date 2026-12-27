@@ -1,9 +1,12 @@
 import json
-from unittest.mock import patch, MagicMock
+from tempfile import TemporaryDirectory
+from unittest.mock import MagicMock, patch
 
-from django.test import TestCase, Client
 from django.contrib.auth.models import User
 from django.core.cache import cache
+from django.core.files.storage import default_storage
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils.translation import gettext as _
 
@@ -145,7 +148,7 @@ class UserFileUploadConfirmSizeTest(TestCase):
 
 
 class SaveToModelSizeTest(TestCase):
-    """Test that save_to_model (DirectUploadWidget) rejects oversized files."""
+    """Verify direct upload authorization, storage checks and cleanup."""
 
     @classmethod
     def setUpTestData(cls):
@@ -175,99 +178,148 @@ class SaveToModelSizeTest(TestCase):
     def tearDown(self):
         cache.clear()
 
-    @patch("judge.views.direct_upload.default_storage")
-    def test_avatar_upload_cannot_claim_a_gallery_file(self, storage):
-        token = generate_upload_token(
+    def token(self, max_size=1024):
+        return generate_upload_token(
             profile_id=self.profile.id,
             model_name="judge.Profile",
-            object_id=self.profile.id,
+            object_id=self.profile.pk,
             field_name="profile_image",
-            max_size=1024,
+            max_size=max_size,
             upload_to="profile_images",
             prefix="user",
         )
+
+    def configure(self, token):
+        response = self.client.post(
+            reverse("direct_upload_config"),
+            {"upload_token": token, "filename": "avatar.png", "file_size": 10},
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()["file_key"]
+
+    def save_avatar(self, token, key):
+        return self.client.post(
+            reverse("direct_upload_save"),
+            data=json.dumps({"upload_token": token, "file_key": key}),
+            content_type="application/json",
+        )
+
+    def set_avatar(self, path):
+        self.profile.profile_image = path
+        self.profile.save(update_fields=["profile_image"])
+
+    @patch("judge.views.direct_upload.default_storage")
+    def test_only_latest_key_issued_for_this_widget_can_be_saved(self, storage):
+        token = self.token()
+        old = self.configure(token)
+        current = self.configure(token)
+        other = self.token()
+        self.assertEqual(self.save_avatar(other, current).status_code, 400)
         for key in (
+            old,
+            self.configure(other),
+            f"profile_images/user_{self.profile.pk}_unissued.png",
+            f"profile_images/user_{self.profile.pk + 1}_other.png",
             "sample_backgrounds/winter.jpg",
             "background_images/test.jpg",
             "profile_images/bg_user_10_old.jpg",
         ):
-            response = self.client.post(
-                reverse("direct_upload_save"), {"upload_token": token, "file_key": key}
-            )
-            self.assertEqual(response.status_code, 400)
+            self.assertEqual(self.save_avatar(token, key).status_code, 400)
         storage.size.assert_not_called()
+        storage.delete.assert_not_called()
+        self.profile.refresh_from_db()
+        self.assertFalse(self.profile.profile_image)
+
+    @patch("judge.views.direct_upload.default_storage")
+    def test_save_rejects_oversized_file(self, storage):
+        token = self.token()
+        key = self.configure(token)
+        storage.size.return_value = 1025
+        self.assertEqual(self.save_avatar(token, key).status_code, 400)
+        storage.delete.assert_called_once_with(key)
+        self.profile.refresh_from_db()
+        self.assertFalse(self.profile.profile_image)
+
+    @patch("judge.views.direct_upload.default_storage")
+    def test_unverifiable_file_preserves_avatar_even_without_size_limit(self, storage):
+        old = f"profile_images/user_{self.profile.pk}_original.png"
+        self.set_avatar(old)
+        token = self.token(max_size=None)
+        key = self.configure(token)
+        storage.size.side_effect = FileNotFoundError()
+        self.assertEqual(self.save_avatar(token, key).status_code, 400)
+        storage.size.side_effect = OSError()
+        with self.assertLogs("judge.views.direct_upload", level="ERROR"):
+            self.assertEqual(self.save_avatar(token, key).status_code, 503)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.profile_image.name, old)
         storage.delete.assert_not_called()
 
     @patch("judge.views.direct_upload.default_storage")
-    def test_save_rejects_oversized_file(self, mock_storage):
-        """save_to_model should reject and delete file exceeding max_size from token."""
-        max_size = 5 * 1024 * 1024  # 5MB
-        actual_size = 50 * 1024 * 1024  # 50MB (spoofed)
-
-        # Create a valid upload token with max_size
-        token = generate_upload_token(
-            profile_id=self.profile.id,
-            model_name="judge.Profile",
-            object_id=self.profile.pk,
-            field_name="profile_image",
-            max_size=max_size,
-            upload_to="profile_images",
-            prefix="test",
-        )
-
-        # Mock storage.size to return oversized file
-        mock_storage.size.return_value = actual_size
-
-        response = self.client.post(
-            reverse("direct_upload_save"),
-            data=json.dumps(
-                {
-                    "file_key": "profile_images/test_image.png",
-                    "upload_token": token,
-                }
-            ),
-            content_type="application/json",
-        )
-
-        self.assertEqual(response.status_code, 400)
-        data = response.json()
-        self.assertEqual(
-            data["error"],
-            _("File size exceeds maximum allowed. File has been removed."),
-        )
-
-        # Verify the file was deleted from storage
-        mock_storage.delete.assert_called_once_with("profile_images/test_image.png")
+    def test_replace_and_remove_owned_avatar(self, storage):
+        old = f"profile_images/user_{self.profile.pk}_original.png"
+        self.set_avatar(old)
+        token = self.token()
+        key = self.configure(token)
+        storage.size.return_value = 1024
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.save_avatar(token, key).status_code, 200)
+            storage.delete.assert_not_called()
+        storage.delete.assert_called_once_with(old)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.profile_image.name, key)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                reverse("direct_upload_delete"), {"upload_token": token}
+            )
+        self.assertEqual(response.status_code, 200)
+        storage.delete.assert_called_with(key)
+        self.profile.refresh_from_db()
+        self.assertFalse(self.profile.profile_image)
 
     @patch("judge.views.direct_upload.default_storage")
-    def test_save_accepts_valid_file(self, mock_storage):
-        """save_to_model should accept file within max_size."""
-        max_size = 5 * 1024 * 1024  # 5MB
-        actual_size = 1 * 1024 * 1024  # 1MB
+    def test_replace_and_remove_preserve_unowned_objects(self, storage):
+        token = self.token()
+        key = self.configure(token)
+        storage.size.return_value = 10
+        with self.assertLogs("judge.views.direct_upload", level="WARNING"):
+            with self.captureOnCommitCallbacks(execute=True):
+                self.set_avatar(f"profile_images/user_{self.profile.pk}0_other.png")
+                self.assertEqual(self.save_avatar(token, key).status_code, 200)
+                self.set_avatar("profile_images/legacy.png")
+                response = self.client.post(
+                    reverse("direct_upload_delete"), {"upload_token": token}
+                )
+                self.assertEqual(response.status_code, 200)
+        storage.delete.assert_not_called()
 
-        token = generate_upload_token(
-            profile_id=self.profile.id,
-            model_name="judge.Profile",
-            object_id=self.profile.pk,
-            field_name="profile_image",
-            max_size=max_size,
-            upload_to="profile_images",
-            prefix="test",
-        )
-
-        mock_storage.size.return_value = actual_size
-
-        response = self.client.post(
-            reverse("direct_upload_save"),
-            data=json.dumps(
-                {
-                    "file_key": "profile_images/test_image.png",
-                    "upload_token": token,
-                }
-            ),
-            content_type="application/json",
-        )
-
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertTrue(data["success"])
+    def test_local_upload_round_trip(self):
+        with TemporaryDirectory() as root, self.settings(
+            MEDIA_ROOT=root,
+            STORAGES={
+                "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+                "staticfiles": {
+                    "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"
+                },
+            },
+        ):
+            token = self.token()
+            config = self.client.post(
+                reverse("direct_upload_config"),
+                {"upload_token": token, "filename": "avatar.png", "file_size": 3},
+            ).json()
+            key = config["file_key"]
+            response = self.client.post(
+                config["upload_url"],
+                {"file": SimpleUploadedFile("avatar.png", b"abc")},
+                HTTP_X_UPLOAD_TOKEN=config["token"],
+            )
+            self.assertEqual(response.json()["file_key"], key)
+            self.assertEqual(self.save_avatar(token, key).status_code, 200)
+            self.assertTrue(default_storage.exists(key))
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.post(
+                    reverse("direct_upload_delete"), {"upload_token": token}
+                )
+            self.assertEqual(response.status_code, 200)
+            self.assertFalse(default_storage.exists(key))

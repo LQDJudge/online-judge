@@ -3,22 +3,28 @@ API endpoints for direct file uploads (S3/R2 and local storage).
 """
 
 import json
+import logging
+from functools import partial
 
-import reversion
 from django.apps import apps
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.core.files.storage import default_storage
+from django.db import transaction
 from django.http import JsonResponse
 from django.utils.translation import gettext as _
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
+import reversion
+
 from judge.utils.ratelimit import ratelimit
 from judge.utils.theme import is_background_path
 from judge.utils.upload_handler import UploadHandler
-from judge.widgets.direct_upload import get_upload_token_data, UPLOAD_TOKEN_PREFIX
+from judge.widgets.direct_upload import get_upload_token_data, UPLOAD_TOKEN_EXPIRY
+
+logger = logging.getLogger(__name__)
 
 PAGEDOWN_IMAGE_MAX_SIZE = getattr(
     settings, "PAGEDOWN_IMAGE_UPLOAD_MAX_SIZE", 5 * 1024 * 1024
@@ -26,6 +32,33 @@ PAGEDOWN_IMAGE_MAX_SIZE = getattr(
 PAGEDOWN_IMAGE_UPLOAD_PATH = getattr(
     settings, "PAGEDOWN_IMAGE_UPLOAD_PATH", "pagedown-uploads"
 )
+
+
+def _owns_file(token_data, path):
+    # Only remove files in this field's namespace. Leave ambiguous legacy
+    # paths in storage even when clearing their database reference.
+    folder, _, filename = path.rpartition("/")
+    prefix = token_data["prefix"]
+    return (
+        bool(prefix)
+        and folder == token_data["upload_to"].rstrip("/")
+        and filename.startswith(f"{prefix}_{token_data['object_id']}_")
+        and "\\" not in path
+        and not is_background_path(path)
+    )
+
+
+def _delete_owned_file(token_data, path):
+    if not _owns_file(token_data, path):
+        logger.warning("Skipping unowned direct upload %r", path)
+        return
+    try:
+        default_storage.delete(path)
+        logger.info(
+            "Direct upload removed by profile %s: %r", token_data["profile_id"], path
+        )
+    except Exception:
+        logger.exception("Failed to remove direct upload %r", path)
 
 
 @ratelimit(key="user", rate="60/m")
@@ -77,6 +110,10 @@ def get_upload_config(request):
             max_size=token_data["max_size"] or None,
             prefix=token_data["prefix"],
             object_id=token_data["object_id"],
+        )
+        # Bind only the latest selection without extending the widget's lifetime.
+        cache.set(
+            f"direct_upload_key:{upload_token}", config["file_key"], UPLOAD_TOKEN_EXPIRY
         )
         return JsonResponse(config)
 
@@ -153,8 +190,7 @@ def save_to_model(request):
     if not file_key or not upload_token:
         return JsonResponse({"error": _("Missing required fields")}, status=400)
 
-    cache_key = f"{UPLOAD_TOKEN_PREFIX}{upload_token}"
-    token_data = cache.get(cache_key)
+    token_data = get_upload_token_data(upload_token)
 
     if not token_data:
         return JsonResponse({"error": _("Invalid or expired token")}, status=403)
@@ -179,37 +215,28 @@ def save_to_model(request):
     except model_class.DoesNotExist:
         return JsonResponse({"error": _("Object not found")}, status=404)
 
-    # Gallery files have a separate ownership and quota lifecycle.
-    folder, _separator, filename = file_key.rpartition("/")
     if (
-        folder != token_data["upload_to"].rstrip("/")
-        or not filename
-        or "\\" in file_key
-        or filename in (".", "..")
-        or is_background_path(file_key)
+        not _owns_file(token_data, file_key)
+        or cache.get(f"direct_upload_key:{upload_token}") != file_key
     ):
         return JsonResponse({"error": _("Invalid file path")}, status=400)
 
-    # Verify actual file size on storage (defense against spoofed file_size)
+    # Never persist a missing or unverifiable object, even without a size cap.
+    try:
+        actual_size = default_storage.size(file_key)
+    except FileNotFoundError:
+        return JsonResponse({"error": _("Invalid file path")}, status=400)
+    except Exception:
+        logger.exception("Cannot verify direct upload %r", file_key)
+        return JsonResponse({"error": _("Failed to save file to model")}, status=503)
+
     max_size = token_data.get("max_size")
-    if max_size:
-        try:
-            actual_size = default_storage.size(file_key)
-            if actual_size > max_size:
-                try:
-                    default_storage.delete(file_key)
-                except Exception:
-                    pass
-                return JsonResponse(
-                    {
-                        "error": _(
-                            "File size exceeds maximum allowed. File has been removed."
-                        )
-                    },
-                    status=400,
-                )
-        except Exception:
-            pass
+    if max_size and actual_size > max_size:
+        if getattr(obj, token_data["field_name"]).name != file_key:
+            _delete_owned_file(token_data, file_key)
+        return JsonResponse(
+            {"error": _("File size exceeds maximum allowed")}, status=400
+        )
 
     try:
         field_name = token_data["field_name"]
@@ -226,15 +253,10 @@ def save_to_model(request):
             setattr(obj, field_name, file_key)
             obj.save(update_fields=[field_name])
 
-        if (
-            old_file_name
-            and old_file_name != file_key
-            and not is_background_path(old_file_name)
-        ):
-            try:
-                default_storage.delete(old_file_name)
-            except Exception:
-                pass
+        if old_file_name and old_file_name != file_key:
+            transaction.on_commit(
+                partial(_delete_owned_file, token_data, old_file_name)
+            )
 
         return JsonResponse(
             {
@@ -270,8 +292,7 @@ def delete_file(request):
     if not upload_token:
         return JsonResponse({"error": _("Missing upload token")}, status=400)
 
-    cache_key = f"{UPLOAD_TOKEN_PREFIX}{upload_token}"
-    token_data = cache.get(cache_key)
+    token_data = get_upload_token_data(upload_token)
 
     if not token_data:
         return JsonResponse({"error": _("Invalid or expired token")}, status=403)
@@ -300,11 +321,7 @@ def delete_file(request):
         field_name = token_data["field_name"]
         old_file = getattr(obj, field_name, None)
         if old_file and old_file.name:
-            if not is_background_path(old_file.name):
-                try:
-                    default_storage.delete(old_file.name)
-                except Exception:
-                    pass
+            old_file_name = old_file.name
             if reversion.is_registered(type(obj)):
                 with reversion.create_revision():
                     setattr(obj, field_name, None)
@@ -316,6 +333,10 @@ def delete_file(request):
             else:
                 setattr(obj, field_name, None)
                 obj.save(update_fields=[field_name])
+
+            transaction.on_commit(
+                partial(_delete_owned_file, token_data, old_file_name)
+            )
 
         return JsonResponse(
             {
