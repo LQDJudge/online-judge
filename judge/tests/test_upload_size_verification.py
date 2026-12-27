@@ -6,11 +6,13 @@ from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import transaction
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils.translation import gettext as _
 
-from judge.models import Profile, Language
+from judge.forms import EditOrganizationForm
+from judge.models import Language, Organization, Profile
 from judge.widgets.direct_upload import generate_upload_token
 
 
@@ -292,6 +294,47 @@ class SaveToModelSizeTest(TestCase):
                 )
                 self.assertEqual(response.status_code, 200)
         storage.delete.assert_not_called()
+
+    @patch("judge.views.direct_upload.default_storage")
+    def test_organization_cover_cleanup_follows_object_and_commit(self, storage):
+        org = Organization.objects.create(
+            pk=self.profile.pk + 100,
+            name="Upload test",
+            slug="upload-test",
+            registrant=self.profile,
+        )
+        old = f"organization_covers/cover_organization_{org.pk}_original.png"
+        org.cover_image = old
+        org.save(update_fields=["cover_image"])
+        form = EditOrganizationForm(instance=org, profile=self.profile)
+        widget = form.fields["cover_image"].widget
+        token = widget.get_context("cover_image", org.cover_image, {})["widget"][
+            "upload_token"
+        ]
+        key = self.configure(token)
+        self.assertTrue(
+            key.startswith(f"organization_covers/cover_organization_{org.pk}_")
+        )
+        storage.size.return_value = 10
+        with self.captureOnCommitCallbacks(execute=True):
+            with transaction.atomic():
+                response = self.client.post(
+                    reverse("direct_upload_delete"), {"upload_token": token}
+                )
+                self.assertEqual(response.status_code, 200)
+                transaction.set_rollback(True)
+        org.refresh_from_db()
+        self.assertEqual(org.cover_image.name, old)
+        storage.delete.assert_not_called()
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                reverse("direct_upload_save"), {"upload_token": token, "file_key": key}
+            )
+        self.assertEqual(response.status_code, 200)
+        org.refresh_from_db()
+        self.assertEqual(org.cover_image.name, key)
+        storage.delete.assert_called_once_with(old)
 
     def test_local_upload_round_trip(self):
         with TemporaryDirectory() as root, self.settings(
