@@ -16,30 +16,26 @@ ALLOWED = [
 @override_settings(IFRAME_ALLOWED_HOSTS=ALLOWED)
 class IframeHostAllowedTest(SimpleTestCase):
     def test_allowlisted_hosts_pass(self):
-        self.assertTrue(_iframe_host_allowed("https://www.youtube.com/embed/x"))
-        self.assertTrue(_iframe_host_allowed("https://youtube.com/embed/x"))
-        self.assertTrue(_iframe_host_allowed("https://docs.google.com/document/d/x"))
+        for src in (
+            "https://www.youtube.com/embed/x",
+            "https://youtube.com/embed/x",
+            "https://docs.google.com/document/d/x",
+            "https://WWW.YouTube.CoM/embed/x",
+            "https://www.youtube.com:443/embed/x",
+        ):
+            with self.subTest(src=src):
+                self.assertTrue(_iframe_host_allowed(src))
 
-    def test_unlisted_host_blocked(self):
-        self.assertFalse(_iframe_host_allowed("https://evil.example/login"))
-
-    def test_empty_or_missing_src_blocked(self):
-        self.assertFalse(_iframe_host_allowed(""))
-        self.assertFalse(_iframe_host_allowed(None))
-
-    def test_subdomain_suffix_trick_blocked(self):
-        # An attacker domain merely ending with the brand must not pass.
-        self.assertFalse(_iframe_host_allowed("https://youtube.com.evil.example/x"))
-
-    def test_userinfo_trick_blocked(self):
-        # The real host is evil.example, not youtube.com.
-        self.assertFalse(_iframe_host_allowed("https://youtube.com@evil.example/x"))
-
-    def test_case_insensitive(self):
-        self.assertTrue(_iframe_host_allowed("https://WWW.YouTube.CoM/embed/x"))
-
-    def test_port_stripped(self):
-        self.assertTrue(_iframe_host_allowed("https://www.youtube.com:443/embed/x"))
+    def test_missing_or_unlisted_hosts_are_blocked(self):
+        for src in (
+            None,
+            "",
+            "https://evil.example/login",
+            "https://youtube.com.evil.example/x",
+            "https://youtube.com@evil.example/x",
+        ):
+            with self.subTest(src=src):
+                self.assertFalse(_iframe_host_allowed(src))
 
 
 @override_settings(IFRAME_ALLOWED_HOSTS=ALLOWED)
@@ -92,6 +88,8 @@ class ContentSecurityPolicyMiddlewareTest(SimpleTestCase):
         self.assertIn("https://www.youtube.com", csp)
         self.assertIn("https://docs.google.com", csp)
         self.assertIn("https://challenges.cloudflare.com", csp)
+        self.assertNotIn("default-src", csp)
+        self.assertNotIn("/media/", csp)
 
     def test_csp_only_hosts_do_not_allow_markdown_iframes(self):
         html = markdown(
@@ -99,20 +97,11 @@ class ContentSecurityPolicyMiddlewareTest(SimpleTestCase):
         )
         self.assertNotIn("<iframe", html)
 
-    def test_no_default_src(self):
-        # Only frame-src is constrained; the rest of the page is untouched.
-        csp = self._make_response()["Content-Security-Policy"]
-        self.assertNotIn("default-src", csp)
-
     @override_settings(MEDIA_URL="https://cdn.example.com/media/")
     def test_remote_media_origin_allowed_for_pdf_embeds(self):
         csp = self._make_response()["Content-Security-Policy"]
         self.assertIn("https://cdn.example.com", csp)
         self.assertNotIn("https://cdn.example.com/media/", csp)
-
-    def test_relative_media_url_not_added_to_frame_src(self):
-        csp = self._make_response()["Content-Security-Policy"]
-        self.assertNotIn("/media/", csp)
 
     def test_existing_policy_not_overridden(self):
         existing = "frame-src 'none'"

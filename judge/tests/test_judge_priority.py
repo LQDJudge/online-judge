@@ -114,30 +114,20 @@ class JudgeSubmissionPriorityTest(TestCase):
         sub = self._make_submission()
         self.assertEqual(self._priority_for(sub), self.DEFAULT)
 
-    def test_public_live_is_official(self):
-        contest = self._make_contest("pub_live")
-        sub = self._make_submission(contest=contest)
-        self.assertEqual(self._priority_for(sub), self.OFFICIAL)
-
-    def test_private_contest_is_private_tier(self):
-        contest = self._make_contest("priv", is_private=True)
-        sub = self._make_submission(contest=contest)
-        self.assertEqual(self._priority_for(sub), self.PRIVATE)
-
-    def test_org_private_contest_is_private_tier(self):
-        contest = self._make_contest("org_priv", is_organization_private=True)
-        sub = self._make_submission(contest=contest)
-        self.assertEqual(self._priority_for(sub), self.PRIVATE)
-
-    def test_public_virtual_falls_back_to_default(self):
-        contest = self._make_contest("pub_virt")
-        sub = self._make_submission(contest=contest, virtual=1)
-        self.assertEqual(self._priority_for(sub), self.DEFAULT)
-
-    def test_private_virtual_falls_back_to_default(self):
-        contest = self._make_contest("priv_virt", is_private=True)
-        sub = self._make_submission(contest=contest, virtual=2)
-        self.assertEqual(self._priority_for(sub), self.DEFAULT)
+    def test_contest_priority_by_visibility_and_participation(self):
+        for key, visibility, live_priority in (
+            ("public", {}, self.OFFICIAL),
+            ("private", {"is_private": True}, self.PRIVATE),
+            ("org", {"is_organization_private": True}, self.PRIVATE),
+        ):
+            contest = self._make_contest(key, **visibility)
+            for virtual, expected in (
+                (ContestParticipation.LIVE, live_priority),
+                (1, self.DEFAULT),
+            ):
+                with self.subTest(visibility=key, virtual=virtual):
+                    sub = self._make_submission(contest=contest, virtual=virtual)
+                    self.assertEqual(self._priority_for(sub), expected)
 
     def test_rejudge_flag_overrides_contest(self):
         contest = self._make_contest("pub_rejudge")

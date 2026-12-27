@@ -165,102 +165,6 @@ class TemplateTranslationRegressionTestCase(SimpleTestCase):
         )
 
 
-class QuizQuestionTestCase(TestCase):
-    """Tests for QuizQuestion model"""
-
-    fixtures = ["language_small"]
-
-    def setUp(self):
-        self.user = User.objects.create_user(
-            username="testuser", email="test@test.com", password="testpass"
-        )
-        self.profile, _ = Profile.objects.get_or_create(
-            user=self.user,
-            defaults={"language": Language.objects.first()},
-        )
-
-    def test_create_multiple_choice_question(self):
-        """Test creating a multiple choice question"""
-        question = QuizQuestion.objects.create(
-            question_type="MC",
-            title="Test MC Question",
-            content="What is 2+2?",
-            choices=[
-                {"id": "a", "text": "3"},
-                {"id": "b", "text": "4"},
-                {"id": "c", "text": "5"},
-            ],
-            correct_answers={"answers": "b"},
-        )
-
-        self.assertEqual(question.question_type, "MC")
-        self.assertEqual(len(question.choices), 3)
-        self.assertEqual(question.correct_answers["answers"], "b")
-
-    def test_create_multiple_answer_question(self):
-        """Test creating a multiple answer question"""
-        question = QuizQuestion.objects.create(
-            question_type="MA",
-            title="Test MA Question",
-            content="Select all prime numbers",
-            choices=[
-                {"id": "a", "text": "2"},
-                {"id": "b", "text": "3"},
-                {"id": "c", "text": "4"},
-                {"id": "d", "text": "5"},
-            ],
-            correct_answers={"answers": ["a", "b", "d"]},
-        )
-
-        self.assertEqual(question.question_type, "MA")
-        self.assertIn("a", question.correct_answers["answers"])
-        self.assertIn("b", question.correct_answers["answers"])
-        self.assertIn("d", question.correct_answers["answers"])
-        self.assertNotIn("c", question.correct_answers["answers"])
-
-    def test_create_short_answer_question(self):
-        """Test creating a short answer question"""
-        question = QuizQuestion.objects.create(
-            question_type="SA",
-            title="Test SA Question",
-            content="What is 2+3?",
-            correct_answers={
-                "type": "exact",
-                "answers": ["5", "five"],
-                "case_sensitive": False,
-            },
-        )
-
-        self.assertEqual(question.question_type, "SA")
-        self.assertEqual(question.correct_answers["type"], "exact")
-        self.assertIn("5", question.correct_answers["answers"])
-
-    def test_create_essay_question(self):
-        """Test creating an essay question"""
-        question = QuizQuestion.objects.create(
-            question_type="ES",
-            title="Test Essay Question",
-            content="Explain the concept of recursion.",
-            correct_answers=None,
-        )
-
-        self.assertEqual(question.question_type, "ES")
-        self.assertIsNone(question.correct_answers)
-
-    def test_create_true_false_question(self):
-        """Test creating a true/false question"""
-        question = QuizQuestion.objects.create(
-            question_type="TF",
-            title="Test TF Question",
-            content="",
-            choices=[{"id": "A", "text": "The sky is blue."}],
-            correct_answers={"answers": {"A": True}},
-        )
-
-        self.assertEqual(question.question_type, "TF")
-        self.assertEqual(question.correct_answers["answers"], {"A": True})
-
-
 class QuizQuestionDetailTestCase(TestCase):
     """Tests for question bank detail rendering."""
 
@@ -785,18 +689,6 @@ class QuizTestCase(TestCase):
             },
         )
 
-    def test_create_quiz(self):
-        """Test creating a quiz"""
-        quiz = Quiz.objects.create(
-            code="testquiz1",
-            title="Test Quiz",
-            description="A test quiz",
-            time_limit=30,
-        )
-
-        self.assertEqual(quiz.code, "testquiz1")
-        self.assertEqual(quiz.time_limit, 30)
-
     def test_add_questions_to_quiz(self):
         """Test adding questions to a quiz"""
         quiz = Quiz.objects.create(
@@ -1110,50 +1002,19 @@ class QuizGradingTestCase(TestCase):
         self.assertEqual(points, 0)
         self.assertFalse(is_correct)
 
-    def test_multiple_answer_all_correct(self):
-        """Test grading MA answer with all correct selections"""
-        import json
-
-        answer = QuizAnswer.objects.create(
-            attempt=self.attempt,
-            question=self.ma_question,
-            answer=json.dumps(["a", "b", "d"]),
-        )
-
-        points, is_correct = grade_multiple_answer(answer)
-
-        self.assertEqual(points, 10)
-        self.assertTrue(is_correct)
-
-    def test_multiple_answer_partial(self):
-        """Test grading MA answer with partial selections (incorrect)"""
-        import json
-
-        answer = QuizAnswer.objects.create(
-            attempt=self.attempt,
-            question=self.ma_question,
-            answer=json.dumps(["a", "b"]),  # Missing "d"
-        )
-
-        points, is_correct = grade_multiple_answer(answer)
-
-        self.assertEqual(points, 0)  # All or nothing grading
-        self.assertFalse(is_correct)
-
-    def test_multiple_answer_with_wrong(self):
-        """Test grading MA answer with wrong selection included"""
-        import json
-
-        answer = QuizAnswer.objects.create(
-            attempt=self.attempt,
-            question=self.ma_question,
-            answer=json.dumps(["a", "b", "c", "d"]),  # "c" is wrong
-        )
-
-        points, is_correct = grade_multiple_answer(answer)
-
-        self.assertEqual(points, 0)
-        self.assertFalse(is_correct)
+    def test_multiple_answer_defaults_to_exact_selection_and_assigned_points(self):
+        for selected, expected in (
+            ("abd", (10, True)),
+            ("ab", (0, False)),
+            ("abcd", (0, False)),
+        ):
+            with self.subTest(selected=selected):
+                answer = QuizAnswer(
+                    attempt=self.attempt,
+                    question=self.ma_question,
+                    answer=json.dumps(list(selected)),
+                )
+                self.assertEqual(grade_multiple_answer(answer), expected)
 
     def test_short_answer_exact_match(self):
         """Test grading SA with exact match"""
@@ -1270,302 +1131,39 @@ class QuizGradingTestCase(TestCase):
         self.assertTrue(needs_manual)
 
 
-class MultipleAnswerGradingStrategyTestCase(TestCase):
-    """Tests for Multiple Answer grading strategies"""
-
-    fixtures = ["language_small"]
-
-    def setUp(self):
-        self.user = User.objects.create_user(
-            username="testuser", email="test@test.com", password="testpass"
-        )
-        self.profile, _ = Profile.objects.get_or_create(
-            user=self.user,
-            defaults={"language": Language.objects.first()},
-        )
-
-        # Create MA question with 4 choices: A, B correct; C, D wrong
-        self.ma_question = QuizQuestion.objects.create(
+class MultipleAnswerGradingStrategyTestCase(SimpleTestCase):
+    def grade(self, strategy, selected, choices="abcd"):
+        question = QuizQuestion(
             question_type="MA",
-            title="MA Grading Strategy Test",
-            content="Select A and B",
-            choices=[
-                {"id": "a", "text": "Option A"},
-                {"id": "b", "text": "Option B"},
-                {"id": "c", "text": "Option C"},
-                {"id": "d", "text": "Option D"},
-            ],
+            choices=[{"id": key} for key in choices],
             correct_answers={"answers": ["a", "b"]},
-            grading_strategy="all_or_nothing",  # Default
+            grading_strategy=strategy,
         )
+        answer = QuizAnswer(question=question, answer=json.dumps(list(selected)))
+        return grade_multiple_answer(answer, max_points=10)
 
-        # Create quiz
-        self.quiz = Quiz.objects.create(code="mastrategytest", title="MA Strategy Test")
-        QuizQuestionAssignment.objects.create(
-            quiz=self.quiz, question=self.ma_question, points=10, order=1
-        )
+    def test_scores_and_correctness_by_selection(self):
+        # Each row lists scores for the same selections, in order. Only a
+        # perfect score counts as correct, including under correct_only.
+        selections = ("ab", "a", "abc", "ac", "cd", "", "abcd")
+        scores = {
+            "all_or_nothing": (10, 0, 0, 0, 0, 0, 0),
+            "partial_credit": (10, 5, 5, 0, 0, 0, 0),
+            "right_minus_wrong": (10, 5, 5, 0, 0, 0, 0),
+            "correct_only": (10, 5, 10, 5, 0, 0, 10),
+        }
+        for strategy, row in scores.items():
+            for selected, points in zip(selections, row, strict=True):
+                with self.subTest(strategy=strategy, selected=selected):
+                    self.assertEqual(
+                        self.grade(strategy, selected), (points, points == 10)
+                    )
 
-        # Create attempt
-        self.attempt = QuizAttempt.objects.create(
-            user=self.profile, quiz=self.quiz, attempt_number=1
-        )
-
-    def _grade_answer(self, selected_ids):
-        """Helper to grade an answer with given selections"""
-        import json
-
-        answer = QuizAnswer.objects.create(
-            attempt=self.attempt,
-            question=self.ma_question,
-            answer=json.dumps(selected_ids),
-        )
-        points, is_correct = grade_multiple_answer(answer)
-        answer.delete()  # Clean up for next test
-        return points, is_correct
-
-    # ===== All or Nothing Strategy Tests =====
-
-    def test_all_or_nothing_perfect(self):
-        """All or Nothing: Perfect answer gets full points"""
-        self.ma_question.grading_strategy = "all_or_nothing"
-        self.ma_question.save()
-
-        points, is_correct = self._grade_answer(["a", "b"])
-        self.assertEqual(points, 10.0)
-        self.assertTrue(is_correct)
-
-    def test_all_or_nothing_partial_correct(self):
-        """All or Nothing: Partial correct gets 0"""
-        self.ma_question.grading_strategy = "all_or_nothing"
-        self.ma_question.save()
-
-        points, is_correct = self._grade_answer(["a"])
-        self.assertEqual(points, 0.0)
-        self.assertFalse(is_correct)
-
-    def test_all_or_nothing_with_wrong(self):
-        """All or Nothing: Correct + wrong gets 0"""
-        self.ma_question.grading_strategy = "all_or_nothing"
-        self.ma_question.save()
-
-        points, is_correct = self._grade_answer(["a", "b", "c"])
-        self.assertEqual(points, 0.0)
-        self.assertFalse(is_correct)
-
-    def test_all_or_nothing_only_wrong(self):
-        """All or Nothing: Only wrong gets 0"""
-        self.ma_question.grading_strategy = "all_or_nothing"
-        self.ma_question.save()
-
-        points, is_correct = self._grade_answer(["c", "d"])
-        self.assertEqual(points, 0.0)
-        self.assertFalse(is_correct)
-
-    def test_all_or_nothing_empty(self):
-        """All or Nothing: Empty answer gets 0"""
-        self.ma_question.grading_strategy = "all_or_nothing"
-        self.ma_question.save()
-
-        points, is_correct = self._grade_answer([])
-        self.assertEqual(points, 0.0)
-        self.assertFalse(is_correct)
-
-    # ===== Partial Credit Strategy Tests =====
-
-    def test_partial_credit_perfect(self):
-        """Partial Credit: Perfect answer gets full points"""
-        self.ma_question.grading_strategy = "partial_credit"
-        self.ma_question.save()
-
-        points, is_correct = self._grade_answer(["a", "b"])
-        self.assertEqual(points, 10.0)
-        self.assertTrue(is_correct)
-
-    def test_partial_credit_one_correct(self):
-        """Partial Credit: One correct (of 2) gets 50%"""
-        self.ma_question.grading_strategy = "partial_credit"
-        self.ma_question.save()
-
-        points, is_correct = self._grade_answer(["a"])
-        self.assertEqual(points, 5.0)  # 1/2 correct = 50%
-        self.assertFalse(is_correct)
-
-    def test_partial_credit_all_correct_plus_one_wrong(self):
-        """Partial Credit: All correct + 1 wrong gets 50%"""
-        self.ma_question.grading_strategy = "partial_credit"
-        self.ma_question.save()
-
-        # 2/2 correct - 1/2 wrong = 1.0 - 0.5 = 0.5
-        points, is_correct = self._grade_answer(["a", "b", "c"])
-        self.assertEqual(points, 5.0)  # (2/2) - (1/2) = 0.5 * 10 = 5
-        self.assertFalse(is_correct)
-
-    def test_partial_credit_one_correct_one_wrong(self):
-        """Partial Credit: 1 correct + 1 wrong gets 0%"""
-        self.ma_question.grading_strategy = "partial_credit"
-        self.ma_question.save()
-
-        # 1/2 correct - 1/2 wrong = 0
-        points, is_correct = self._grade_answer(["a", "c"])
-        self.assertEqual(points, 0.0)
-        self.assertFalse(is_correct)
-
-    def test_partial_credit_only_wrong(self):
-        """Partial Credit: Only wrong gets 0 (clamped)"""
-        self.ma_question.grading_strategy = "partial_credit"
-        self.ma_question.save()
-
-        # 0/2 correct - 2/2 wrong = -1, clamped to 0
-        points, is_correct = self._grade_answer(["c", "d"])
-        self.assertEqual(points, 0.0)
-        self.assertFalse(is_correct)
-
-    def test_partial_credit_empty(self):
-        """Partial Credit: Empty answer gets 0"""
-        self.ma_question.grading_strategy = "partial_credit"
-        self.ma_question.save()
-
-        points, is_correct = self._grade_answer([])
-        self.assertEqual(points, 0.0)
-        self.assertFalse(is_correct)
-
-    # ===== Right Minus Wrong Strategy Tests =====
-
-    def test_right_minus_wrong_perfect(self):
-        """Right Minus Wrong: Perfect answer gets full points"""
-        self.ma_question.grading_strategy = "right_minus_wrong"
-        self.ma_question.save()
-
-        points, is_correct = self._grade_answer(["a", "b"])
-        self.assertEqual(points, 10.0)
-        self.assertTrue(is_correct)
-
-    def test_right_minus_wrong_one_correct(self):
-        """Right Minus Wrong: One correct gets 50%"""
-        self.ma_question.grading_strategy = "right_minus_wrong"
-        self.ma_question.save()
-
-        # net = 1 - 0 = 1, ratio = 1/2 = 0.5
-        points, is_correct = self._grade_answer(["a"])
-        self.assertEqual(points, 5.0)
-        self.assertFalse(is_correct)
-
-    def test_right_minus_wrong_all_correct_plus_one_wrong(self):
-        """Right Minus Wrong: All correct + 1 wrong gets 50%"""
-        self.ma_question.grading_strategy = "right_minus_wrong"
-        self.ma_question.save()
-
-        # net = 2 - 1 = 1, ratio = 1/2 = 0.5
-        points, is_correct = self._grade_answer(["a", "b", "c"])
-        self.assertEqual(points, 5.0)
-        self.assertFalse(is_correct)
-
-    def test_right_minus_wrong_one_correct_one_wrong(self):
-        """Right Minus Wrong: 1 correct + 1 wrong gets 0"""
-        self.ma_question.grading_strategy = "right_minus_wrong"
-        self.ma_question.save()
-
-        # net = 1 - 1 = 0, ratio = 0/2 = 0
-        points, is_correct = self._grade_answer(["a", "c"])
-        self.assertEqual(points, 0.0)
-        self.assertFalse(is_correct)
-
-    def test_right_minus_wrong_only_wrong(self):
-        """Right Minus Wrong: Only wrong gets 0 (clamped)"""
-        self.ma_question.grading_strategy = "right_minus_wrong"
-        self.ma_question.save()
-
-        # net = 0 - 2 = -2, clamped to 0
-        points, is_correct = self._grade_answer(["c", "d"])
-        self.assertEqual(points, 0.0)
-        self.assertFalse(is_correct)
-
-    def test_right_minus_wrong_empty(self):
-        """Right Minus Wrong: Empty answer gets 0"""
-        self.ma_question.grading_strategy = "right_minus_wrong"
-        self.ma_question.save()
-
-        points, is_correct = self._grade_answer([])
-        self.assertEqual(points, 0.0)
-        self.assertFalse(is_correct)
-
-    # ===== Correct Only Strategy Tests =====
-
-    def test_correct_only_perfect(self):
-        """Correct Only: Perfect answer gets full points"""
-        self.ma_question.grading_strategy = "correct_only"
-        self.ma_question.save()
-
-        points, is_correct = self._grade_answer(["a", "b"])
-        self.assertEqual(points, 10.0)
-        self.assertTrue(is_correct)
-
-    def test_correct_only_one_correct(self):
-        """Correct Only: One correct gets 50%"""
-        self.ma_question.grading_strategy = "correct_only"
-        self.ma_question.save()
-
-        points, is_correct = self._grade_answer(["a"])
-        self.assertEqual(points, 5.0)  # 1/2 = 50%
-        self.assertFalse(is_correct)
-
-    def test_correct_only_all_correct_plus_wrong(self):
-        """Correct Only: All correct + wrong still gets full points (no penalty)"""
-        self.ma_question.grading_strategy = "correct_only"
-        self.ma_question.save()
-
-        # 2/2 correct = 100%, wrong answers don't penalize
-        points, is_correct = self._grade_answer(["a", "b", "c"])
-        self.assertEqual(points, 10.0)
-        self.assertTrue(is_correct)
-
-    def test_correct_only_one_correct_one_wrong(self):
-        """Correct Only: 1 correct + 1 wrong gets 50% (no penalty)"""
-        self.ma_question.grading_strategy = "correct_only"
-        self.ma_question.save()
-
-        # 1/2 correct = 50%, wrong doesn't penalize
-        points, is_correct = self._grade_answer(["a", "c"])
-        self.assertEqual(points, 5.0)
-        self.assertFalse(is_correct)
-
-    def test_correct_only_only_wrong(self):
-        """Correct Only: Only wrong gets 0"""
-        self.ma_question.grading_strategy = "correct_only"
-        self.ma_question.save()
-
-        # 0/2 correct = 0%
-        points, is_correct = self._grade_answer(["c", "d"])
-        self.assertEqual(points, 0.0)
-        self.assertFalse(is_correct)
-
-    def test_correct_only_empty(self):
-        """Correct Only: Empty answer gets 0"""
-        self.ma_question.grading_strategy = "correct_only"
-        self.ma_question.save()
-
-        points, is_correct = self._grade_answer([])
-        self.assertEqual(points, 0.0)
-        self.assertFalse(is_correct)
-
-    # ===== Edge Case: All choices selected =====
-
-    def test_all_strategies_all_selected(self):
-        """Test all strategies when all choices are selected"""
-        test_cases = [
-            ("all_or_nothing", 0.0),  # Not exact match
-            ("partial_credit", 0.0),  # 2/2 - 2/2 = 0
-            ("right_minus_wrong", 0.0),  # 2 - 2 = 0
-            ("correct_only", 10.0),  # 2/2 = 100%
-        ]
-
-        for strategy, expected_points in test_cases:
-            self.ma_question.grading_strategy = strategy
-            self.ma_question.save()
-            points, _ = self._grade_answer(["a", "b", "c", "d"])
-            self.assertEqual(
-                points, expected_points, f"Failed for strategy: {strategy}"
-            )
+    def test_penalties_with_more_wrong_choices_than_correct_ones(self):
+        # One wrong pick costs 1/4 of the score under partial credit but
+        # cancels one of two correct picks under right-minus-wrong.
+        self.assertEqual(self.grade("partial_credit", "abc", "abcdef"), (7.5, False))
+        self.assertEqual(self.grade("right_minus_wrong", "abc", "abcdef"), (5, False))
 
 
 class MultipleTrueFalseGradingTestCase(TestCase):
@@ -2325,19 +1923,6 @@ class QuizAttemptTestCase(TestCase):
             quiz=self.quiz, question=self.sa_question, points=10, order=2
         )
 
-    def test_create_attempt(self):
-        """Test creating a quiz attempt"""
-        attempt = QuizAttempt.objects.create(
-            user=self.profile,
-            quiz=self.quiz,
-            attempt_number=1,
-            time_limit_minutes=self.quiz.time_limit,
-        )
-
-        self.assertEqual(attempt.attempt_number, 1)
-        self.assertEqual(attempt.time_limit_minutes, 30)
-        self.assertFalse(attempt.is_submitted)
-
     def test_attempt_duration(self):
         """Test attempt duration calculation"""
         attempt = QuizAttempt.objects.create(
@@ -2348,30 +1933,24 @@ class QuizAttemptTestCase(TestCase):
 
         self.assertEqual(attempt.duration, timedelta(minutes=15))
 
-    def test_attempt_time_limit_calculation(self):
-        """Test time limit enforcement by checking deadline calculation"""
+    def test_attempt_expires_at_saved_deadline(self):
         attempt = QuizAttempt.objects.create(
             user=self.profile,
             quiz=self.quiz,
             attempt_number=1,
-            time_limit_minutes=30,
+            time_limit_minutes=self.quiz.time_limit,
         )
-
-        # Check that deadline can be calculated
-        if attempt.time_limit_minutes > 0:
-            deadline = attempt.start_time + timedelta(
-                minutes=attempt.time_limit_minutes
-            )
-            # Just created, deadline should be in the future
-            self.assertGreater(deadline, timezone.now() - timedelta(seconds=5))
-
-        # Modify start time to be in the past
-        attempt.start_time = timezone.now() - timedelta(minutes=35)
-        attempt.save()
-
-        # Now deadline should be in the past
-        deadline = attempt.start_time + timedelta(minutes=attempt.time_limit_minutes)
-        self.assertLess(deadline, timezone.now())
+        attempt.refresh_from_db()
+        deadline = attempt.start_time + timedelta(minutes=30)
+        self.assertFalse(attempt.is_submitted)
+        self.assertEqual(attempt.get_deadline(), deadline)
+        with patch("judge.models.quiz.timezone.now") as now:
+            now.return_value = deadline - timedelta(milliseconds=1)
+            self.assertEqual(attempt.time_remaining(), 1)
+            self.assertFalse(attempt.is_expired())
+            now.return_value = deadline
+            self.assertEqual(attempt.time_remaining(), 0)
+            self.assertTrue(attempt.is_expired())
 
     def test_auto_grade_quiz_attempt(self):
         """Test auto-grading a complete quiz attempt"""

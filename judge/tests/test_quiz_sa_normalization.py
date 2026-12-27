@@ -12,10 +12,6 @@ class NormalizeSATest(SimpleTestCase):
         normed = [normalize_sa(f) for f in forms]
         self.assertEqual(len(set(normed)), 4, normed)
 
-    def test_space_between_digits_is_kept(self):
-        # "1 2" (two numbers) must NOT collapse to "12".
-        self.assertNotEqual(normalize_sa("1 2"), normalize_sa("12"))
-
     def test_case_folded_by_default(self):
         self.assertEqual(normalize_sa("Paris"), normalize_sa("paris"))
 

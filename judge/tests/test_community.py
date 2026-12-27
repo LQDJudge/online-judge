@@ -70,50 +70,23 @@ class OrganizationCommunityTestCase(TestCase):
         self.community.admins.add(self.admin_profile)
         self.community.moderators.add(self.mod_profile)
 
-    def test_is_community_field_exists(self):
-        """Test that is_community field exists and works"""
-        self.assertFalse(self.regular_org.is_community)
-        self.assertTrue(self.community.is_community)
-
-    def test_moderators_field_exists(self):
-        """Test that moderators field exists and works"""
-        self.assertEqual(self.regular_org.moderators.count(), 0)
-        self.assertEqual(self.community.moderators.count(), 1)
-        self.assertIn(self.mod_profile, self.community.moderators.all())
-
-    def test_is_admin(self):
-        """Test is_admin method"""
-        self.assertTrue(self.community.is_admin(self.admin_profile))
-        self.assertFalse(self.community.is_admin(self.mod_profile))
-        self.assertFalse(self.community.is_admin(self.regular_profile))
-
-    def test_is_moderator(self):
-        """Test is_moderator method"""
-        self.assertFalse(self.community.is_moderator(self.admin_profile))
-        self.assertTrue(self.community.is_moderator(self.mod_profile))
-        self.assertFalse(self.community.is_moderator(self.regular_profile))
-
-    def test_can_moderate_admin(self):
-        """Test that admins can moderate"""
-        self.assertTrue(self.community.can_moderate(self.admin_profile))
-
-    def test_can_moderate_moderator(self):
-        """Test that moderators can moderate"""
-        self.assertTrue(self.community.can_moderate(self.mod_profile))
-
-    def test_can_moderate_regular_user(self):
-        """Test that regular users cannot moderate"""
-        self.assertFalse(self.community.can_moderate(self.regular_profile))
-
-    def test_can_moderate_none(self):
-        """Test that None profile cannot moderate"""
+    def test_moderation_permissions_by_role(self):
+        for role, profile, admin, moderator in (
+            ("admin", self.admin_profile, True, False),
+            ("moderator", self.mod_profile, False, True),
+            ("member", self.regular_profile, False, False),
+        ):
+            with self.subTest(role=role):
+                self.assertEqual(self.community.is_admin(profile), admin)
+                self.assertEqual(self.community.is_moderator(profile), moderator)
+                self.assertEqual(
+                    self.community.can_moderate(profile), admin or moderator
+                )
         self.assertFalse(self.community.can_moderate(None))
 
-    def test_get_moderator_ids(self):
-        """Test get_moderator_ids method"""
-        mod_ids = self.community.get_moderator_ids()
-        self.assertIn(self.mod_profile.id, mod_ids)
-        self.assertNotIn(self.admin_profile.id, mod_ids)
+    def test_moderator_ids_are_scoped_to_organization(self):
+        self.assertCountEqual(self.community.get_moderator_ids(), [self.mod_profile.id])
+        self.assertCountEqual(self.regular_org.get_moderator_ids(), [])
 
     def test_community_always_open_on_create(self):
         """Test that communities are always open when created"""

@@ -564,52 +564,27 @@ class ContestEditPermissionTests(ContestEditTestBase):
         contest.refresh_from_db()
         self.assertFalse(contest.end_attempt_on_leave)
 
-    def test_author_can_edit_own_contest(self):
-        self.client.force_login(self.author)
-        resp = self.client.get(reverse("contest_edit", args=[self.public_contest.key]))
-        self.assertEqual(resp.status_code, 200)
-
-    def test_curator_can_edit(self):
+    def test_editor_access_by_contest_and_role(self):
         self.public_contest.curators.add(self.curator.profile)
         self._refresh_contest(self.public_contest)
-        self.client.force_login(self.curator)
-        resp = self.client.get(reverse("contest_edit", args=[self.public_contest.key]))
-        self.assertEqual(resp.status_code, 200)
-
-    def test_org_admin_can_edit_org_contest(self):
-        self.client.force_login(self.org_admin)
-        resp = self.client.get(reverse("contest_edit", args=[self.org_contest.key]))
-        self.assertEqual(resp.status_code, 200)
-
-    def test_course_teacher_can_edit_course_contest(self):
-        self.client.force_login(self.teacher)
-        resp = self.client.get(reverse("contest_edit", args=[self.course_contest.key]))
-        self.assertEqual(resp.status_code, 200)
-
-    def test_course_student_denied_on_course_contest(self):
-        self.client.force_login(self.student)
-        resp = self.client.get(reverse("contest_edit", args=[self.course_contest.key]))
-        self.assertEqual(resp.status_code, 403)
-
-    def test_outsider_denied_on_public_contest(self):
-        self.client.force_login(self.outsider)
-        resp = self.client.get(reverse("contest_edit", args=[self.public_contest.key]))
-        self.assertEqual(resp.status_code, 403)
-
-    def test_outsider_denied_on_org_private_returns_403_not_500(self):
-        """Bug #1 regression test: PrivateContestError must be caught."""
-        self.client.force_login(self.outsider)
-        resp = self.client.get(reverse("contest_edit", args=[self.org_contest.key]))
-        # Pre-fix this returned 500 with PrivateContestError stack trace.
-        self.assertEqual(resp.status_code, 403)
-
-    def test_superuser_can_edit_any_contest(self):
-        self.client.force_login(self.superuser)
-        for contest in (self.public_contest, self.org_contest, self.course_contest):
-            resp = self.client.get(reverse("contest_edit", args=[contest.key]))
-            self.assertEqual(
-                resp.status_code, 200, f"superuser denied on {contest.key}"
-            )
+        for contest, user, expected in (
+            (self.public_contest, self.author, 200),
+            (self.public_contest, self.curator, 200),
+            (self.public_contest, self.outsider, 403),
+            (self.org_contest, self.org_admin, 200),
+            # Regression: an uncaught PrivateContestError used to return 500.
+            (self.org_contest, self.outsider, 403),
+            (self.course_contest, self.teacher, 200),
+            (self.course_contest, self.student, 403),
+            (self.public_contest, self.superuser, 200),
+            (self.org_contest, self.superuser, 200),
+            (self.course_contest, self.superuser, 200),
+        ):
+            with self.subTest(contest=contest.key, user=user.username):
+                client = self.client_class()
+                client.force_login(user)
+                response = client.get(reverse("contest_edit", args=[contest.key]))
+                self.assertEqual(response.status_code, expected)
 
 
 class ContestEditFormVisibilityTests(ContestEditTestBase):
