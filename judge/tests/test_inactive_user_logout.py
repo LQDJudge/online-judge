@@ -2,12 +2,15 @@ from django.contrib.auth import SESSION_KEY
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 
-from judge.models import Language
+from judge.models.runtime import Language, _get_default_language_pk
 
 
 class InactiveUserLogoutIntegrationTest(TestCase):
     @classmethod
     def setUpTestData(cls):
+        # A previous test may have rolled back the language row but cached its ID.
+        _get_default_language_pk.dirty()
+        cls.addClassCleanup(_get_default_language_pk.dirty)
         cls.language = Language.get_python3()
         cls.user = User.objects.create_user(username="bob")
 
