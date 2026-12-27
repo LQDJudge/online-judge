@@ -478,8 +478,8 @@ class ContestDetectionTests(TestCase):
         self.assertIsNone(link.select_one(".fa-flag"))
         self.assertEqual(response.context["review_count"], 0)
 
-    def test_normalized_duplicates_and_incremental_refresh(self):
-        first = self.submit(90, PROGRAM)
+    def test_normalized_duplicates_share_predictions_only_within_a_run(self):
+        self.submit(90, PROGRAM)
         self.submit(0, PROGRAM.replace("\n", "  \r\n"))
         oversized = self.submit(0, PROGRAM + " " * 32000)
         with patch("judge.ai_detector.predict", wraps=predict) as score:
@@ -490,27 +490,12 @@ class ContestDetectionTests(TestCase):
                 report.results.get(submission=oversized).benchmark_probability
             )
 
+            score.reset_mock()
             self.expire_cooldown()
             self.submit(100, PROGRAM)
             self.submit(20, PROGRAM + "print(42)")
             self.assertEqual(self.run_job(self.start()), 5)
             self.assertEqual(score.call_count, 2)
-            self.expire_cooldown()
-            self.run_job(self.start())
-            self.assertEqual(score.call_count, 2)
-
-            SubmissionSource.objects.filter(submission=first).update(source="print(1)")
-            self.expire_cooldown()
-            self.run_job(self.start())
-            self.assertEqual(score.call_count, 3)
-            self.assertIsNone(
-                report.results.get(submission=first).benchmark_probability
-            )
-
-            ContestAIReport.objects.filter(pk=report.pk).update(model_digest="a" * 64)
-            self.expire_cooldown()
-            self.run_job(self.start())
-            self.assertEqual(score.call_count, 6)
 
     def test_starter_changes_invalidate_scores_and_removed_sources_clear_them(self):
         submission = self.submit(100, PROGRAM)

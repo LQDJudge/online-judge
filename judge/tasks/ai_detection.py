@@ -44,20 +44,12 @@ def _submissions(contest_id, problem_id, language):
     )
 
 
-def _input_digest(source, language, starter):
+def _screen(contest_id, problem_id, language, states, templates, unsupported):
+    from judge.ai_detector import predict
     from judge.ai_detector.evidence import normalized_inputs
 
-    normalized = normalized_inputs(source, starter)
-    if normalized is None:
-        return ""
-    # Bump the version when preprocessing, features or decision rules change.
-    inputs = (1, language, *normalized)
-    return sha256(json.dumps(inputs, ensure_ascii=False).encode()).hexdigest()
-
-
-def _screen(contest_id, problem_id, language, states, templates, unsupported, scores):
-    from judge.ai_detector import predict
-
+    # Reuse predictions only within this problem and language for this run.
+    scores = {}
     selected = _submissions(contest_id, problem_id, language)
     while batch := list(islice(selected, 100)):
         sources = {}
@@ -70,13 +62,15 @@ def _screen(contest_id, problem_id, language, states, templates, unsupported, sc
         for pk, runtime in batch:
             source = sources.get(pk)
             starter = templates.get((problem_id, runtime))
-            key = _input_digest(source, language, starter)
-            if not key:
-                yield pk, key, ContestAIResult.Decision.INSUFFICIENT, None
+            inputs = normalized_inputs(source, starter)
+            if inputs is None:
+                yield pk, ContestAIResult.Decision.INSUFFICIENT, None
                 continue
+            # Avoid retaining source strings from earlier batches.
+            key = sha256(json.dumps(inputs, ensure_ascii=False).encode()).digest()
             if key not in scores:
                 scores[key] = predict(states, source, language, starter)
-            yield pk, key, *scores[key]
+            yield pk, *scores[key]
 
 
 @shared_task(bind=True)
@@ -118,17 +112,6 @@ def _run_report(task, contest_id, current):
         for problem in problems:
             if not current.exists():
                 return 0
-            scores = {}
-            if report.model_digest == digest:
-                previous = report.results.filter(
-                    submission__problem_id=problem
-                ).exclude(input_digest="")
-                scores = {
-                    key: (decision, probability)
-                    for key, decision, probability in previous.values_list(
-                        "input_digest", "decision", "benchmark_probability"
-                    ).iterator()
-                }
             for language in LANGUAGES:
                 results.extend(
                     _screen(
@@ -138,7 +121,6 @@ def _run_report(task, contest_id, current):
                         states,
                         templates,
                         problem in unsupported,
-                        scores,
                     )
                 )
                 progress.did(1)
@@ -156,11 +138,10 @@ def _run_report(task, contest_id, current):
                     ContestAIResult(
                         report_id=report.pk,
                         submission_id=pk,
-                        input_digest=key,
                         decision=decision,
                         benchmark_probability=probability,
                     )
-                    for pk, key, decision, probability in results[start : start + 500]
+                    for pk, decision, probability in results[start : start + 500]
                 ]
             )
         report.completed_at = timezone.now()

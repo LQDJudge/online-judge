@@ -51,7 +51,7 @@ stored reports. Use the delete button before disabling to remove them.
 
 The screen considers every completed C++, Python and Java submission from
 live participants and spectators, including low-scoring attempts. Refresh
-reports created before migration 0288 to include the additional attempts.
+existing reports to include the additional attempts.
 Eligible programs must have at least 192 authored code tokens and three
 control constructs. Exact supported starter prefixes are removed.
 Unmatched templates, missing source, input over 32,000 bytes, unsupported
@@ -59,11 +59,10 @@ syntax, IOI signature, communication and output-only tasks yield insufficient
 evidence. Quiz entries and other languages are excluded.
 
 The worker reads source in batches and keeps a result for each attempt.
-Identical normalized inputs within a problem share one prediction. Refreshes
-reuse prior predictions only for the same model digest and versioned input
-digest (language, normalized code and starter template). Bump the input
-version when preprocessing or inference rules change. Missing sources and
-unsupported tasks never reuse a score. Reports store those digests, category,
+Each refresh scores all eligible attempts from scratch. Within a run, attempts
+for the same problem and language with identical normalized code and starter
+templates share one prediction. The worker discards the in-memory lookup
+after each problem and language. Reports store the model digest, category,
 benchmark probability, submission reference, timestamps and pending job UUID.
 The queue receives only the contest ID and request UUID. No source is copied.
 
