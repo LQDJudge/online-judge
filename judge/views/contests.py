@@ -1880,8 +1880,7 @@ class ContestRanking(ContestRankingBase):
         hidden_contest_problem_ids = hidden_result_contest_problem_ids(
             contest, self.request.user
         )
-        self.all_rows = self._get_lightweight_rows(self._get_base_queryset())
-        filtered_rows = self._filter_rows(self.all_rows)
+        filtered_rows = self._get_filtered_rows(for_csv=True)
         filtered_ids = [r[0] for r in filtered_rows]
         qs = get_ranking_queryset(
             contest, contest.users.filter(id__in=filtered_ids), self.show_final
@@ -1944,29 +1943,35 @@ class ContestRanking(ContestRankingBase):
         )
         return response
 
-    def _get_base_queryset(self):
-        """Base queryset with virtual filter + search (DB-level)."""
-        queryset = self.object.users
-        if not self.include_virtual:
-            queryset = queryset.filter(virtual=0)
+    def _get_filtered_rows(self, *, for_csv=False):
+        """Keep the scoreboard order before narrowing it to the visible users."""
+        if self.include_virtual:
+            queryset = self.object.users.filter(virtual__gte=0)
         else:
-            queryset = queryset.filter(virtual__gte=0)
-        if self.search_query:
-            queryset = queryset.filter(
-                Q(user__user__username__icontains=self.search_query)
-                | Q(user__user__first_name__icontains=self.search_query)
-            )
-        return queryset
-
-    def _get_lightweight_rows(self, queryset):
-        """Fetch ordered (id, user_id, score, cumtime, tiebreaker) tuples."""
-        s = "score_final" if self.show_final else "score"
-        c = "cumtime_final" if self.show_final else "cumtime"
+            queryset = self.object.users.filter(virtual=ContestParticipation.LIVE)
         qs = get_ranking_queryset(self.object, queryset, self.show_final)
-        return list(qs.values_list("id", "user_id", s, c, "tiebreaker"))
+        score = "score_final" if self.show_final else "score"
+        cumtime = "cumtime_final" if self.show_final else "cumtime"
+        fields = ("id", "user_id", score, cumtime, "tiebreaker")
 
-    def _filter_rows(self, rows):
-        """Apply friend/favorites filters in Python."""
+        matches = Q(user__user__username__icontains=self.search_query) | Q(
+            user__user__first_name__icontains=self.search_query
+        )
+        if self.search_query and not for_csv:
+            # Select the search predicate alongside each row so both ranks use
+            # one snapshot and the database's case and accent matching rules.
+            self.all_rows = []
+            rows = []
+            for row in qs.values_list(*fields, matches).iterator():
+                entry = row[:-1]
+                self.all_rows.append(entry)
+                if row[-1]:
+                    rows.append(entry)
+        else:
+            if self.search_query:
+                qs = qs.filter(matches)
+            self.all_rows = rows = list(qs.values_list(*fields))
+
         if self.friend_only:
             followings = set(self.request.profile.get_following_ids(True))
             rows = [r for r in rows if r[1] in followings]
@@ -1993,9 +1998,7 @@ class ContestRanking(ContestRankingBase):
 
         problems = get_contest_problems(contest)
 
-        # One lightweight query for all participants (with search at DB level)
-        self.all_rows = self._get_lightweight_rows(self._get_base_queryset())
-        filtered_rows = self._filter_rows(self.all_rows)
+        filtered_rows = self._get_filtered_rows()
 
         # Paginate in Python
         total = len(filtered_rows)
@@ -2107,11 +2110,6 @@ class ContestRanking(ContestRankingBase):
             "participation_id": my_pid,
         }
 
-    def _compute_global_ranks(self, page_user_ids):
-        """Compute overall ranks from all_rows (no extra queries)."""
-        rows = ((uid, s, c, tb) for _pid, uid, s, c, tb in self.all_rows)
-        return compute_ranks(rows, target_ids=page_user_ids)
-
     def get_context_data(self, **kwargs):
         self.setup_filters()
         context = super().get_context_data(**kwargs)
@@ -2137,11 +2135,17 @@ class ContestRanking(ContestRankingBase):
                             [participation],
                             self.show_final,
                         )[0]
-            if self.friend_only or self.favorite_ids:
-                start = (self.page_obj.number - 1) * RANKING_PAGE_SIZE
-                end = self.page_obj.number * RANKING_PAGE_SIZE
-                page_user_ids = set(row[1] for row in self.filtered_rows[start:end])
-                context["global_ranks"] = self._compute_global_ranks(page_user_ids)
+            if self.search_query or self.friend_only or self.favorite_ids is not None:
+                # Identify attempts, since the same profile can have multiple
+                # virtual entries and a live entry pinned above the page.
+                visible_ids = {row[0] for row in self.page_obj.object_list}
+                if my_info:
+                    visible_ids.add(my_info["participation_id"])
+                if visible_ids:
+                    context["global_ranks"] = compute_ranks(
+                        ((pid, s, c, tb) for pid, _uid, s, c, tb in self.all_rows),
+                        target_ids=visible_ids,
+                    )
         context["highlight_username"] = self.highlight_username
         if not self.ajax_only:
             context["include_virtual"] = self.include_virtual

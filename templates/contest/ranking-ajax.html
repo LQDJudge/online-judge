@@ -1,4 +1,4 @@
-<div class="ranking-table-wrapper">
+<div class="ranking-table-wrapper{% if global_ranks %} with-global-ranks{% endif %}">
   <table id="users-table" class="table striped no-border">
     {% include "contest/ranking-table.html" %}
   </table>
