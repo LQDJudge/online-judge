@@ -94,6 +94,8 @@ function EventReceiver(socketUrl, channels, last_msg, onmessage, grant) {
   connect();
   
   // Public methods
+  this.isConnected = () => !!socket && socket.connected;
+
   this.disconnect = () => {
     if (socket) {
       socket.disconnect();

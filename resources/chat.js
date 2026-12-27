@@ -14,7 +14,7 @@
     roomId: '',
     otherUserId: '',
     isLocked: false,
-    lockClickSpace: false,
+    roomReady: true,
     unreadCount: 0,
     hasNext: false,
     roomVisible: true,
@@ -182,12 +182,13 @@
     },
 
     isChatDisabled: function() {
-      return ChatConfig.user.isMuted || ChatConfig.user.isRoomMuted ||
+      return !ChatState.roomReady || ChatConfig.user.isMuted || ChatConfig.user.isRoomMuted ||
         ChatConfig.room.isArchived || !ChatConfig.user.canChat ||
         !ChatConfig.user.canInteractRoom;
     },
 
     disabledChatMessage: function() {
+      if (!ChatState.roomReady) return ChatConfig.i18n.enterMessage;
       if (ChatConfig.room.isArchived) return ChatConfig.i18n.roomArchived;
       if (ChatConfig.user.isRoomMuted) return ChatConfig.i18n.roomMuted;
       return ChatConfig.user.isMuted ? ChatConfig.i18n.chatMuted : ChatConfig.i18n.chatRestricted;
@@ -270,7 +271,12 @@
     },
 
     getOrCreateRoom: function(encryptedUser) {
-      return $.get(ChatConfig.urls.getOrCreateRoom, { other: encryptedUser });
+      return $.ajax({
+        url: ChatConfig.urls.getOrCreateRoom,
+        data: { other: encryptedUser },
+        dataType: 'json',
+        timeout: 10000
+      });
     },
 
     updateLastSeen: function(roomId) {
@@ -307,7 +313,12 @@
     },
 
     getRoomState: function(roomId) {
-      return $.get(ChatConfig.urls.chat + roomId, { switch_room: '1' });
+      return $.ajax({
+        url: ChatConfig.urls.chat + roomId,
+        data: { switch_room: '1' },
+        dataType: 'json',
+        timeout: 10000
+      });
     },
 
     getRoomList: function(cursor, filters) {
@@ -522,17 +533,21 @@
         // a panel with a leftover inline display value.
         $('.chat-area').addClass('mobile-visible');
         $('.chat-sidebar').addClass('mobile-hidden');
-        // Returning to the room means we're viewing it again: mark it seen.
-        if (ChatState.roomId) {
-          ChatAPI.updateLastSeen(ChatState.roomId);
-          ChatUI.updateUnreadBadge(ChatState.roomId, true);
-        }
         // Scroll to bottom after display change
         var self = this;
         setTimeout(function() {
           self.scrollToBottom();
         }, 0);
       }
+    },
+
+    markRoomRead: function() {
+      if (!ChatState.roomId || !ChatState.roomReady ||
+          (ChatUtils.isMobile() && !ChatState.roomVisible)) return;
+      this.readOnVisible = document.hidden;
+      if (document.hidden) return;
+      ChatAPI.updateLastSeen(ChatState.roomId);
+      ChatUI.updateUnreadBadge(ChatState.roomId, true);
     },
 
     hideRightPanel: function() {
@@ -617,37 +632,18 @@
     },
 
     renderHeaderFromStatusRow: function($row) {
-      if (!$row || !$row.length) return;
-
-      var isLobby = $row.attr('id') === 'lobby_row';
-      var $avatar = $row.find('.status-pic').first().clone();
-      $avatar
-        .removeClass('status-pic')
-        .addClass('info-pic');
-
-      var $status = $row.find('.status-circle').first().clone();
-      $status
-        .removeClass('status-circle')
-        .addClass('info-circle');
-
-      var nameHtml = isLobby
-        ? $row.find('.status-username').html()
-        : $row.find('.username').html();
-
-      var $header = $('<div>');
-      $header.append(
-        $('<div class="back-button"><i class="fa fa-arrow-left"></i></div>')
-      );
-
-      var $avatarWrapper = $('<div class="status-container chat-header-avatar">').append($avatar);
-      if (!isLobby && $status.length) {
-        $avatarWrapper.append($status);
+      var $header = ChatElements.chatInfo.empty();
+      $header.append('<div class="back-button"><i class="fa fa-arrow-left"></i></div>');
+      if ($row && $row.length) {
+        var $avatar = $row.find('.status-container').first().clone().addClass('chat-header-avatar');
+        $avatar.find('.status-pic').removeClass('status-pic').addClass('info-pic');
+        $avatar.find('.status-circle').removeClass('status-circle').addClass('info-circle');
+        $header.append($avatar);
+        $header.append($('<span class="info-name username">').text(
+          $row.find('.status-username, .username').first().text().trim()
+        ));
       }
-      $header.append($avatarWrapper);
-      $header.append($('<span class="info-name username">').html(nameHtml));
-      $header.append($('<span class="spacer">'));
-
-      ChatElements.chatInfo.html($header.contents());
+      $header.append('<span class="spacer"></span>');
     },
 
     addMessage: function(html, forceScroll) {
@@ -879,6 +875,7 @@
     },
 
     saveCurrent: function() {
+      if (!ChatState.roomReady) return;
       if (!ChatElements.chatInput || !ChatElements.chatInput.length) return;
 
       var key = this.getCurrentKey();
@@ -996,6 +993,7 @@
       var roomId = ChatState.roomId;
       $('#chat-send-error').text('');
 
+      RoomPreviews.remove(roomId);
       ChatDrafts.clearCurrent();
       $('#chat-input-container').height('auto');
 
@@ -1004,11 +1002,13 @@
 
       ChatAPI.postMessage(body, roomId, tmpId, replyToId)
         .done(function() {
+          ChatUI.moveRoomToTop(roomId);
+          if (roomId !== ChatState.roomId || !ChatState.roomReady) return;
           $('#empty_msg').hide();
           ChatElements.chatInput.focus();
-          ChatUI.moveRoomToTop(roomId);
         })
         .fail(function(response) {
+          if (roomId !== ChatState.roomId || !ChatState.roomReady) return;
           $('#message-' + tmpId).remove();
           $('#chat-send-error').text(
             response.responseJSON && response.responseJSON.error ?
@@ -1070,7 +1070,7 @@
       // The panel is always visible on desktop, so scope the flag to mobile —
       // this also avoids a stale roomVisible=false stranding desktop after a
       // mobile->desktop resize.
-      var isCurrentRoom = room === ChatState.roomId &&
+      var isCurrentRoom = ChatState.roomReady && room === ChatState.roomId &&
         (!ChatUtils.isMobile() || ChatState.roomVisible);
       var messageSelector = '#message-' + messageId;
 
@@ -1104,11 +1104,9 @@
           .done(function(data) {
             // Recheck after the request: room history may have finished loading
             // while this individual-message request was in flight.
-            if (room === ChatState.roomId && !$(messageSelector).length) {
+            if (ChatState.roomReady && room === ChatState.roomId && !$(messageSelector).length) {
               ChatUI.addMessage(data);
-              if (!document.hidden) {
-                ChatAPI.updateLastSeen(ChatState.roomId);
-              }
+              ChatUI.markRoomRead();
               // Update sidebar: last message preview + move to top
               if (wsMessage && wsMessage.room) {
                 var $msg = $(data);
@@ -1141,7 +1139,7 @@
     },
 
     checkNewMessage: function(messageId, tmpId, room) {
-      if (room !== ChatState.roomId) {
+      if (room !== ChatState.roomId || !ChatState.roomReady) {
         // Our own message confirmed for a room we're no longer viewing. There's
         // no live DOM to reconcile; it will render fresh next time we open it.
         ChatUI.setLastMessagePreview(room, ChatConfig.i18n.newMessage);
@@ -1151,6 +1149,7 @@
 
       ChatAPI.getMessage(messageId)
         .done(function(data) {
+          if (room !== ChatState.roomId || !ChatState.roomReady) return;
           var $newMessage = $(data);
           // Disable animation for replacement
           $newMessage.css('animation', 'none');
@@ -1178,6 +1177,33 @@
           console.log('Failed to check message');
           $('#message-block-' + tmpId + ' p').addClass('chat-message-sync-failed');
         });
+    }
+  };
+
+  // Read-only snapshots of the last server-rendered page, never credentials,
+  // permissions or optimistic messages. Never persist these across page loads.
+  var RoomPreviews = {
+    entries: new Map(),
+    save: function(roomId, html) {
+      this.entries.delete(roomId);
+      this.entries.set(roomId, { html: html, expires: Date.now() + 30000 });
+      if (this.entries.size > 5) this.entries.delete(this.entries.keys().next().value);
+    },
+    get: function(roomId) {
+      var item = this.entries.get(roomId);
+      var receiver = ChatWebSocket.receiver;
+      if (!item || item.expires <= Date.now() || !receiver ||
+          !receiver.isConnected || !receiver.isConnected()) return '';
+      // The live grant can cover fewer rooms than the paginated sidebar.
+      return receiver.channels.some(function(channel) {
+        return channel.endsWith('chat_room_' + roomId);
+      }) ? item.html : '';
+    },
+    remove: function(roomId) {
+      this.entries.delete(String(roomId));
+    },
+    clear: function() {
+      this.entries.clear();
     }
   };
 
@@ -1552,6 +1578,7 @@
           return;
         }
 
+        RoomPreviews.remove(ChatState.roomId);
         ChatAPI.deleteMessage(messageId)
           .done(function() {
             var $message = $this.closest('li.message');
@@ -1677,13 +1704,7 @@
     },
 
     bindRoomSelection: function() {
-      $(document).on('click', '.click_space', function(event) {
-        if ($(event.target).closest('.setting-wrapper').length) return;
-        var $row = $(this);
-        ChatEvents.loadKnownRoom($row.data('room'), $row);
-      });
-
-      $(document).on('click', '#lobby_row', function(event) {
+      $(document).on('click', '.click_space, #lobby_row', function(event) {
         if ($(event.target).closest('.setting-wrapper').length) return;
         var $row = $(this);
         ChatEvents.loadKnownRoom($row.data('room'), $row);
@@ -1695,112 +1716,145 @@
       });
     },
 
-    openCurrentRoom: function($row, roomState) {
-      history.replaceState(null, '', ChatConfig.urls.chat + ChatState.roomId);
+    // Drop ownership before aborting: jQuery invokes fail synchronously on abort.
+    switchRequest: null,
+    pendingEvents: [],
+
+    cancelSwitch: function() {
+      var previous = this.switchRequest;
+      this.switchRequest = null;
+      if (previous) previous.abort();
+      this.discardPendingEvents();
+    },
+
+    discardPendingEvents: function() {
+      // An abandoned room may now have unread messages.
+      if (this.pendingEvents.length) {
+        this.pendingEvents = [];
+        this.refreshStatus();
+      }
+    },
+
+    beginSwitch: function(roomId, $row) {
+      this.cancelSwitch();
+      ChatDrafts.saveCurrent();
+      ChatState.roomReady = false;
+      ChatState.roomId = roomId;
+      ChatState.otherUserId = '';
+      ChatState.chatInfoToken++;
+      ChatState.messageLoadToken++;
+      ChatState.isLocked = false;
+      ChatState.hasNext = false;
+      ChatMessages.clearReplyBanner();
+      $('#chat-send-error').empty();
+      ChatUI.hideDetailsPanel();
       ChatUI.hideNewMessagesBubble();
+      ChatUI.hideLoader();
       ChatUI.highlightSelectedRoom();
-      if (roomState) {
-        ChatElements.chatInfo.html(roomState.header_html);
+      ChatUI.showRightPanel();
+      ChatDrafts.setInputValue('');
+      ChatUI.renderHeaderFromStatusRow($row);
+      ChatUI.applyMutedState();
+
+      var preview = $row && $row.length && RoomPreviews.get(roomId);
+      ChatElements.chatLog.attr({ inert: '', 'aria-busy': 'true' }).html(preview || '');
+      if (preview) {
+        ChatElements.chatLog.find('.message').addClass('message-history');
+        register_time(ChatElements.chatLog.find('.time-with-rel'));
+        ChatUtils.mergeConsecutiveMessages();
+        ChatUI.scrollToBottom();
+      }
+      ChatElements.chatInfo.append(
+        $('<small class="gray" role="status">')
+          .append('<i class="fa fa-spinner fa-pulse" aria-hidden="true"></i> ')
+          .append(document.createTextNode(ChatConfig.i18n.loading))
+      );
+    },
+
+    switchFailed: function(xhr, retry) {
+      if (xhr !== this.switchRequest) return;
+      this.switchRequest = null;
+      this.discardPendingEvents();
+      RoomPreviews.remove(ChatState.roomId);
+      var error = xhr.status === 403 ? ChatConfig.i18n.accessDenied : ChatConfig.i18n.unableLoadRoom;
+      ChatElements.chatInfo.find('[role="status"]').remove();
+      ChatElements.chatInput.attr('placeholder', error);
+      ChatElements.chatLog.removeAttr('inert aria-busy').empty().append(
+        $('<li class="chat-empty-message" role="alert">').text(error + ' ')
+          .append($('<button type="button" class="action-btn small">')
+            .text(ChatConfig.i18n.retry).on('click', retry))
+      );
+    },
+
+    loadKnownRoom: function(roomId, $row) {
+      roomId = String(roomId);
+      if (roomId === ChatState.roomId) {
+        if (this.switchRequest) {
+          ChatUI.showRightPanel();
+          return;
+        }
+        // Mobile can receive new messages while the list covers the room.
+        if (ChatState.roomReady && (!ChatUtils.isMobile() || ChatState.roomVisible)) return;
+      }
+      this.beginSwitch(roomId, $row);
+      var self = this;
+      var request = this.switchRequest = ChatAPI.getRoomState(roomId);
+      request.done(function(data) {
+        if (self.switchRequest !== request) return;
+        self.switchRequest = null;
+        ChatState.roomId = ChatConfig.room.id = String(data.room.id);
+        ChatState.otherUserId = ChatConfig.room.otherUserId = String(data.room.other_user_id || '');
+        ChatConfig.room.type = data.room.type;
+        ChatConfig.room.channelKind = data.room.channel_kind;
+        ChatConfig.room.isArchived = data.room.is_archived;
+        ChatConfig.room.maxLength = data.room.max_length;
+        ChatConfig.room.lastMsgId = data.room.last_message_id;
+        ChatConfig.user.isRoomMuted = data.user.is_room_muted;
+        ChatConfig.user.canInteractRoom = data.user.can_interact_room;
+        ChatConfig.user.canModerateChat = data.user.can_moderate_chat;
+        ChatConfig.messageTemplate = data.message_template;
+        ChatElements.chatInput.attr('maxlength', ChatConfig.room.maxLength);
+        ChatState.roomReady = true;
+        history.replaceState(null, '', ChatConfig.urls.chat + ChatState.roomId);
+        ChatUI.highlightSelectedRoom();
+        ChatElements.chatInfo.html(data.header_html);
         register_time(ChatElements.chatInfo.find('.time-with-rel'));
-        ChatElements.chatLog.html(roomState.messages_html);
-        ChatConfig.messageTemplate = roomState.message_template;
-        ChatState.messageLoadToken++;
-        ChatState.hasNext = parseInt($('.has_next').attr('value')) || 0;
-        ChatUI.hideLoader();
+        RoomPreviews.save(ChatState.roomId, data.messages_html);
+        ChatElements.chatLog.removeAttr('inert aria-busy').html(data.messages_html);
+        // Switching replaces history. Only newly arriving messages should slide in.
+        ChatElements.chatLog.find('.message').addClass('message-history');
+        ChatState.hasNext = parseInt(ChatElements.chatLog.find('.has_next').attr('value'), 10) || 0;
         ChatUtils.postProcessMessages(ChatElements.chatLog);
         ChatUI.scrollToBottom();
-      } else if ($row && $row.length) {
-        ChatUI.renderHeaderFromStatusRow($row);
-      }
-      if (!roomState) {
-        ChatMessages.loadNextPage(null, true);
-      }
-      ChatAPI.updateLastSeen(ChatState.roomId);
-      if (!roomState) {
-        ChatEvents.refreshChatInfo(false);
-      }
-      ChatUI.updateUnreadBadge(ChatState.roomId, true);
-      ChatUI.showRightPanel();
-      ChatUI.applyMutedState();
-      // Don't auto-focus on mobile: it would pop the on-screen keyboard the
-      // moment a conversation is opened, covering the input and newest messages.
-      if (!ChatUtils.isChatDisabled() && !ChatUtils.isMobile()) {
-        ChatElements.chatInput.focus();
-      }
-      ChatDrafts.restoreCurrent();
-    },
-
-    setCurrentRoom: function(roomId, otherUserId) {
-      ChatState.roomId = roomId;
-      ChatState.otherUserId = otherUserId;
-      ChatConfig.room.id = roomId;
-      ChatConfig.room.otherUserId = otherUserId;
-      ChatElements.chatInput.attr('maxlength', ChatConfig.room.maxLength);
-      // A pending reply belongs to the room we're leaving; don't leak it across rooms.
-      ChatMessages.clearReplyBanner();
-    },
-
-    loadKnownRoom: function(roomId, $row, fallbackUrl) {
-      if (String(roomId) === ChatState.roomId) {
-        ChatUI.showRightPanel();
-        return;
-      }
-      if (ChatState.lockClickSpace) return;
-      ChatUI.hideDetailsPanel();
-      ChatState.lockClickSpace = true;
-      ChatDrafts.saveCurrent();
-
-      var self = this;
-      ChatAPI.getRoomState(roomId)
-        .done(function(data) {
-          ChatConfig.room.type = data.room.type;
-          ChatConfig.room.channelKind = data.room.channel_kind;
-          ChatConfig.room.isArchived = data.room.is_archived;
-          ChatConfig.room.maxLength = data.room.max_length;
-          ChatConfig.room.lastMsgId = data.room.last_message_id;
-          ChatConfig.user.isRoomMuted = data.user.is_room_muted;
-          ChatConfig.user.canInteractRoom = data.user.can_interact_room;
-          ChatConfig.user.canModerateChat = data.user.can_moderate_chat;
-          self.setCurrentRoom(
-            String(data.room.id),
-            String(data.room.other_user_id || '')
-          );
-          self.openCurrentRoom($row, data);
-          // Visible sidebar rooms are already part of the active event grant.
-          // Rooms opened from search, hidden-room lists, or creation flows are
-          // not guaranteed to be present and still need an authorization refresh.
-          if (!$row || !$row.length) ChatWebSocket.refreshAuthorization();
-        })
-        .fail(function() {
-          window.location.href = fallbackUrl || ($row && $row.data('room-url')) ||
-            (ChatConfig.urls.chat + roomId);
-        })
-        .always(function() {
-          ChatState.lockClickSpace = false;
+        ChatUI.applyMutedState();
+        ChatDrafts.restoreCurrent();
+        self.pendingEvents.splice(0).forEach(function(message) {
+          ChatWebSocket.handleMessage(message);
         });
+        ChatUI.markRoomRead();
+        if (!ChatUtils.isChatDisabled() && !ChatUtils.isMobile()) ChatElements.chatInput.focus();
+        // Search and newly created rooms may not be in the active grant.
+        if (!$row || !$row.length) ChatWebSocket.refreshAuthorization();
+      }).fail(function(xhr) {
+        self.switchFailed(xhr, function() { self.loadKnownRoom(roomId, $row); });
+      });
     },
 
-    loadRoom: function(encryptedUser, $row) {
-      if (ChatState.lockClickSpace) return;
-      ChatState.lockClickSpace = true;
-      ChatDrafts.saveCurrent();
-
-      if (encryptedUser) {
-        ChatAPI.getOrCreateRoom(encryptedUser)
-          .done(function(data) {
-            ChatState.lockClickSpace = false;
-            ChatEvents.refreshStatus();
-            ChatEvents.loadKnownRoom(data.room, null, data.url);
-          })
-          .fail(function() {
-            console.log('Failed to get_or_create_room');
-            ChatState.lockClickSpace = false;
-          });
-      } else {
-        this.setCurrentRoom('', '');
-        this.openCurrentRoom($row);
-        ChatState.lockClickSpace = false;
-      }
+    loadRoom: function(encryptedUser) {
+      if (!encryptedUser) return;
+      this.beginSwitch('', null);
+      var self = this;
+      var request = this.switchRequest = ChatAPI.getOrCreateRoom(encryptedUser);
+      request.done(function(data) {
+        if (self.switchRequest !== request) return;
+        self.switchRequest = null;
+        var visible = ChatState.roomVisible;
+        self.refreshStatus();
+        self.loadKnownRoom(data.room);
+        if (!visible && ChatUtils.isMobile()) ChatUI.hideRightPanel();
+      }).fail(function(xhr) {
+        self.switchFailed(xhr, function() { self.loadRoom(encryptedUser); });
+      });
     },
 
     bindRoomManagement: function() {
@@ -1991,7 +2045,7 @@
           .done(function(data) {
             closeModal($modal);
             ChatEvents.refreshStatus();
-            ChatEvents.loadKnownRoom(data.room, null, data.url);
+            ChatEvents.loadKnownRoom(data.room);
           })
           .fail(function(response) {
             $modal.find('.chat-modal-error').text(
@@ -2059,7 +2113,7 @@
           .done(function(result) {
             closeModal($('#chat-channel-modal'));
             ChatEvents.refreshStatus();
-            ChatEvents.loadKnownRoom(result.room, null, result.url);
+            ChatEvents.loadKnownRoom(result.room);
           })
           .fail(function(response) {
             $('#chat-channel-modal .chat-modal-error').text(
@@ -2181,7 +2235,7 @@
                 .on('click', function(event) {
                   event.preventDefault();
                   closeModal($modal);
-                  ChatEvents.loadKnownRoom(room.id, null, room.url);
+                  ChatEvents.loadKnownRoom(room.id);
                 }).appendTo($identity);
               $('<span class="chat-managed-room-type">').text(typeLabel).appendTo($identity);
               $row.attr('data-room', room.id).append(ChatUI.buildRoomActionMenu(room));
@@ -2247,7 +2301,7 @@
                     .done(function(result) {
                       closeModal($modal);
                       ChatEvents.refreshStatus();
-                      ChatEvents.loadKnownRoom(result.room, null, result.url);
+                      ChatEvents.loadKnownRoom(result.room);
                     })
                     .fail(function(response) {
                       $modal.find('.chat-modal-error').text(
@@ -3128,8 +3182,8 @@
 
     bindVisibilityChange: function() {
       document.addEventListener('visibilitychange', function() {
-        if (!document.hidden && ChatState.unreadCount > 0) {
-          ChatAPI.updateLastSeen(ChatState.roomId);
+        if (!document.hidden && (ChatState.unreadCount > 0 || ChatUI.readOnVisible)) {
+          ChatUI.markRoomRead();
           ChatEvents.refreshStatus();
           ChatState.unreadCount = 0;
           document.title = ChatConfig.i18n.chatBox;
@@ -3251,11 +3305,7 @@
       }).on('select2:select', function(e) {
         var result = e.params.data;
         if (result.kind === 'room' && result.url) {
-          ChatEvents.loadKnownRoom(
-            String(result.id).replace('room:', ''),
-            null,
-            result.url
-          );
+          ChatEvents.loadKnownRoom(String(result.id).replace('room:', ''));
           return;
         }
         var encryptedUser = result.id;
@@ -3289,6 +3339,7 @@
     },
 
     refreshChatInfo: function(clearFirst) {
+      if (!ChatState.roomReady) return;
       var requestOtherUserId = ChatState.otherUserId;
       var requestToken = ++ChatState.chatInfoToken;
 
@@ -3303,7 +3354,7 @@
           }
 
           ChatElements.chatInfo.html(data);
-          register_time($('.time-with-rel'));
+          register_time(ChatElements.chatInfo.find('.time-with-rel'));
         })
         .fail(function() {
           console.log('Failed to get user online status');
@@ -3340,11 +3391,15 @@
         },
         ChatConfig.event.grant
       );
+      this.receiver.onwsclose = function() {
+        RoomPreviews.clear();
+        if (ChatEvents.switchRequest) ChatElements.chatLog.empty();
+      };
       setInterval(function() { self.refreshAuthorization(); }, 10 * 60 * 1000);
     },
 
     refreshAuthorization: function() {
-      if (!this.receiver) return;
+      if (!this.receiver || !ChatState.roomId) return;
       var roomIds = [];
       $('.status-row[data-room]').each(function() {
         var roomId = String($(this).data('room') || '');
@@ -3364,11 +3419,24 @@
     },
 
     handleMessage: function(message) {
+      RoomPreviews.remove(message.room);
+      // Reconcile live changes after the snapshot, including a message that
+      // arrived after the server read the room but before the GET completed.
+      if (ChatEvents.switchRequest && String(message.room) === ChatState.roomId &&
+          message.type !== 'room_access_revoked') {
+        if (message.type === 'message_hidden' || message.type === 'user_messages_hidden') {
+          ChatElements.chatLog.empty();
+        }
+        ChatEvents.pendingEvents.push(message);
+        return;
+      }
       if (message.member_count !== undefined) {
         ChatUI.updateRoomMemberCount(message.room, Number(message.member_count));
       }
       if (message.type === 'room_access_revoked') {
         if (String(message.room) === ChatState.roomId) {
+          ChatEvents.cancelSwitch();
+          ChatElements.chatLog.empty();
           window.location.href = ChatConfig.urls.chat;
         } else {
           ChatEvents.refreshStatus();
@@ -3406,7 +3474,7 @@
       }
 
       if (message.type === 'message_restored') {
-        if (String(message.room) === ChatState.roomId) {
+        if (ChatState.roomReady && String(message.room) === ChatState.roomId) {
           ChatMessages.loadNextPage(null, true);
         }
         return;
@@ -3446,7 +3514,7 @@
       }
 
       if (message.type === 'room_renamed') {
-        $('.info-name').first().text(message.name);
+        if (String(message.room) === ChatState.roomId) $('.info-name').first().text(message.name);
         ChatEvents.refreshStatus();
         if (message.message) {
           ChatMessages.addNewMessage(message.message, String(message.room), false, message);
@@ -3488,6 +3556,7 @@
     ChatState.init();
     ChatElements.init();
 
+    RoomPreviews.save(ChatState.roomId, ChatElements.chatLog.html());
     ChatUI.hideLoader();
     ChatUI.highlightSelectedRoom();
     ChatUI.applyMutedState();
@@ -3497,8 +3566,6 @@
 
     ChatEvents.init();
     ChatWebSocket.init();
-
-    ChatAPI.updateLastSeen(ChatState.roomId);
 
     // Handle initial mobile state
     if (ChatUtils.isMobile()) {
@@ -3510,6 +3577,8 @@
         ChatUI.hideRightPanel();
       }
     }
+
+    ChatUI.markRoomRead();
 
     // Skip auto-focus on mobile so the keyboard doesn't cover the chat on load.
     if (!ChatUtils.isChatDisabled() && !ChatUtils.isMobile()) {

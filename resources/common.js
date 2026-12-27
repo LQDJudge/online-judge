@@ -94,36 +94,55 @@ function count_down(label) {
     }, 1000);
 }
 
-function register_time(elems, limit) { // in hours
-    if ('limit_time' in window) limit = window.limit_time;
-    else limit = limit || 300 * 24;
-    elems.each(function () {
-        var outdated = false;
-        var $this = $(this);
-        var time = moment($this.attr('data-iso'));
-        var rel_format = $this.attr('data-format');
-        var abs = $this.text();
+// One clock for the page. Replacing a chat log (or a list via AJAX) must
+// not leave timers and window event handlers holding its old nodes alive.
+var register_time = (function () {
+    var times = new WeakMap();
+    var timer;
 
-        function update() {
-            if ($('body').hasClass('window-hidden'))
-                return outdated = true;
-            outdated = false;
-            if (moment().diff(time, 'hours') > limit) {
-                $this.text(abs);
-                return;
-            }
-            $this.text(rel_format.replace('{time}', time.fromNow()));
-            setTimeout(update, 10000);
+    function update(node, now) {
+        var item = times.get(node);
+        if (!item) return false;
+        if (now.diff(item.time, 'hours') > item.limit) {
+            node.textContent = item.absolute;
+            times.delete(node);
+            return false;
         }
+        var text = item.format.replace('{time}', item.time.from(now));
+        if (node.textContent !== text) node.textContent = text;
+        return true;
+    }
 
-        $(window).on('dmoj:window-visible', function () {
-            if (outdated)
-                update();
+    function tick() {
+        clearTimeout(timer);
+        timer = null;
+        if (document.hidden) return;
+        var now = moment(), active = false;
+        document.querySelectorAll('.time-with-rel').forEach(function (node) {
+            if (update(node, now)) active = true;
         });
+        if (active) timer = setTimeout(tick, 10000);
+    }
 
-        update();
-    });
-}
+    document.addEventListener('visibilitychange', tick);
+
+    return function (elems, limit) {
+        if (!elems.length) return;
+        var now = moment();
+        elems.each(function () {
+            if (times.has(this)) return;
+            times.set(this, {
+                time: moment(this.getAttribute('data-iso')),
+                format: this.getAttribute('data-format'),
+                absolute: this.textContent,
+                limit: 'limit_time' in window ? window.limit_time : (limit || 300 * 24)
+            });
+            if (update(this, now) && !timer && !document.hidden) {
+                timer = setTimeout(tick, 10000);
+            }
+        });
+    };
+})();
 
 window.notification_template = {
     icon: '/logo.svg'
