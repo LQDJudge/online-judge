@@ -2,6 +2,8 @@
 
 from datetime import timedelta
 
+from django.db import transaction
+
 QUEUE_TIMEOUT = timedelta(minutes=15)
 
 
@@ -12,6 +14,24 @@ def fail_interrupted_validations():
     return ProblemValidation.objects.filter(status__in=("P", "V")).update(
         status="E", error="Validation interrupted by a bridge restart. Please retry."
     )
+
+
+@transaction.atomic
+def reset_validation(identity):
+    """Discard partial output before the replacement judge starts at case one."""
+    from judge.models import ProblemValidation
+
+    row = (
+        ProblemValidation.objects.select_for_update()
+        .filter(validate_id=identity, status__in=("P", "V"))
+        .first()
+    )
+    if row is not None:
+        row.results.all().delete()
+        ProblemValidation.objects.filter(pk=row.pk).update(
+            status="P", total_cases=0, passed=None, failed_count=0, error=""
+        )
+    return row is not None
 
 
 def pending_validations(requests, now):
@@ -25,9 +45,10 @@ def pending_validations(requests, now):
     for identity, code, created in pending.values_list(
         "validate_id", "problem__code", "date"
     ):
-        if code != requests[identity]:
+        item = requests[identity]
+        if code != item.problem_id:
             changed.append(identity)
-        elif created <= now - QUEUE_TIMEOUT:
+        elif (item.retry_at or created) <= now - QUEUE_TIMEOUT:
             expired.append(identity)
         else:
             eligible.add(identity)

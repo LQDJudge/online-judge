@@ -85,9 +85,7 @@ class FakeJudge:
         self.fail_disconnect = fail_disconnect
         self.assert_unlocked = assert_unlocked
         self.load = load
-        self.working = False
         self._working = False
-        self._working_data = {}
         self._validating = None
         self._validating_problem = None
         self.executors = {language: [] for language in self.languages}
@@ -97,6 +95,10 @@ class FakeJudge:
         self.submitted = []
         self.disconnected = False
         self.sent = []
+
+    @property
+    def working(self):
+        return bool(self._working)
 
     def can_judge(self, problem, language, judge_id):
         if judge_id and judge_id != self.name:
@@ -108,19 +110,12 @@ class FakeJudge:
             self.assert_unlocked()
         if self.fail_submit:
             raise OSError("broken pipe")
-        self.working = True
         self._working = id
-        self._working_data = {
-            "problem": problem,
-            "language": language,
-            "source": source,
-        }
         self.submitted.append(id)
 
     def submit_validate(self, validate_id, problem_id):
         if self.fail_submit:
             raise OSError("broken pipe")
-        self.working = True
         self._working = True
         self._validating = validate_id
         self._validating_problem = problem_id
@@ -182,7 +177,7 @@ class JudgeListReliabilityTests(TestCase):
     def test_failed_queued_dispatch_is_requeued(self):
         judges = JudgeList()
         busy = FakeJudge("busy")
-        busy.working = True
+        busy._working = True
         bad = FakeJudge("bad", fail_submit=True)
         judges.judges.add(busy)
 
@@ -223,11 +218,7 @@ class JudgeListReliabilityTests(TestCase):
         self.assertIn({"name": "terminate-submission"}, judge.sent)
         self.assertNotIn(1, judges.submission_map)
 
-        with patch("judge.bridge.judge_list.logger.warning"):
-            sub, working_data = judges.remove(judge)
-
-        self.assertIsNone(sub)
-        self.assertEqual(working_data, {})
+        judges.remove(judge)
         self.assertNotIn(1, judges.node_map)
 
     def test_status_counts_queue_and_active_work(self):
@@ -307,33 +298,37 @@ class JudgeListReliabilityTests(TestCase):
         judges = JudgeList()
         submission_judge = FakeJudge("submission")
         validation_judge = BoolWorkingJudge("validation")
-        validation_judge._working = True
-        validation_judge._validating = "v1"
-        judges.judges.add(submission_judge)
-        judges.judges.add(validation_judge)
-        judges.submission_map[1] = submission_judge
-        judges.validate_map["v1"] = validation_judge
-
-        with patch("judge.bridge.judge_list.logger.warning"):
-            sub, working_data = judges.remove(validation_judge)
-
-        self.assertIsNone(sub)
-        self.assertEqual(working_data, {})
+        judges.register(submission_judge)
+        judges.judge(1, "aplusb", "PY3", "src", None, 2)
+        judges.register(validation_judge)
+        judges.validate("v1", "aplusb")
+        with patch("judge.bridge.judge_list.reset_validation"):
+            judges.remove(validation_judge)
+        self.assertIn("v1", judges.node_map)
         self.assertIs(judges.submission_map[1], submission_judge)
         self.assertNotIn("v1", judges.validate_map)
+
+    def test_disconnect_keeps_priority_and_user_cap_across_repeated_callbacks(self):
+        pool = JudgeList()
+        old, replacement = FakeJudge("old"), FakeJudge("replacement")
+        pool.register(old)
+        pool.judge(1, "aplusb", "PY3", "src", None, 2, user_id=22)
+        pool.remove(old)
+        self.assertEqual(pool.status(detail=True)["queue"][0]["priority"], 2)
+        pool.register(replacement)
+        pool.remove(old)
+        pool.register(FakeJudge("idle"))
+        pool.judge(2, "aplusb", "PY3", "src", None, 2, user_id=22)
+        self.assertEqual(replacement.submitted, [1])
+        self.assertIs(pool.submission_map[1], replacement)
+        self.assertIn(2, pool.node_map)
 
     def test_duplicate_registration_removes_stale_judge_even_if_disconnect_fails(self):
         judges = JudgeList()
         stale = FakeJudge("judge", fail_disconnect=True)
         replacement = FakeJudge("judge")
-        stale._working = 1
-        stale._working_data = {
-            "problem": "aplusb",
-            "language": "PY3",
-            "source": "src",
-        }
-        judges.judges.add(stale)
-        judges.submission_map[1] = stale
+        judges.register(stale)
+        judges.judge(1, "aplusb", "PY3", "src", None, 2, user_id=99)
 
         with patch("judge.bridge.judge_list.logger.exception"):
             judges.register(replacement)
@@ -347,15 +342,9 @@ class JudgeListReliabilityTests(TestCase):
         judges = JudgeList()
         bad = FakeJudge("bad", fail_disconnect=True, load=0)
         good = FakeJudge("good", load=1)
-        bad._working = 1
-        bad._working_data = {
-            "problem": "aplusb",
-            "language": "PY3",
-            "source": "src",
-        }
-        judges.judges.add(bad)
-        judges.judges.add(good)
-        judges.submission_map[1] = bad
+        judges.register(bad)
+        judges.judge(1, "aplusb", "PY3", "src", None, 2, user_id=99)
+        judges.register(good)
 
         with patch("judge.bridge.judge_list.logger.exception"):
             judges.disconnect("bad")
@@ -425,7 +414,7 @@ class BridgeApiTests(TestCase):
     def test_cancelling_extraction_preserves_regular_validation(self):
         self.assertTrue(validate_testcases("aplusb", "regular"))
         identity = extraction_request_id(7, uuid4())
-        self.judges.validate(identity, "aplusb", review=True)
+        self.judges.extract_statistics(identity, "aplusb", {})
         self.assertEqual(bridge_status()["queued-validations"], 2)
         cancel_extractions([identity])
         self.assertEqual(

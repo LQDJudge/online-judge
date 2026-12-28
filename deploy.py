@@ -72,25 +72,27 @@ def connected(data):
     }
 
 
-def can_stop(name, expected):
+def check_capacity(expected):
     data = status()
     require(expected <= connected(data), "Judge capacity dropped, stopping rollout")
-    if name == "bridge":
-        active = data["active-submissions"]
-        queued = data["queued-submissions"]
-        validating = data["active-validations"]
-        pending = data["queued-validations"]
-        if not (active or queued or validating or pending):
-            return True
-        print(
-            f"Bridge busy. Submissions {active} active, {queued} queued. "
-            f"Validations {validating} active, {pending} queued.",
-            flush=True,
-        )
-        return False
-    # Submissions requeue on disconnect. Avoid interrupting validations.
-    worker = next(j for j in data["judges-detail"] if j["name"] == name)
-    return worker["current-validation"] is None
+    return data
+
+
+def bridge_idle(expected):
+    # Restarting the bridge itself would discard its in-memory work queue.
+    data = check_capacity(expected)
+    active = data["active-submissions"]
+    queued = data["queued-submissions"]
+    validating = data["active-validations"]
+    pending = data["queued-validations"]
+    if not (active or queued or validating or pending):
+        return True
+    print(
+        f"Bridge busy. Submissions {active} active, {queued} queued. "
+        f"Validations {validating} active, {pending} queued.",
+        flush=True,
+    )
+    return False
 
 
 def inspect(container, field):
@@ -241,11 +243,13 @@ def replace(name, expected, policy, *spec, prior="running", update=True):
     new = read("docker create --network=host", *spec)
     try:
         if active:
-            wait_for(
-                f"{name} to be safe to stop",
-                lambda: can_stop(name, expected),
-                timeout=600 if name == "bridge" else 180,
-            )
+            if name == "bridge":
+                wait_for(
+                    "bridge to be idle", lambda: bridge_idle(expected), timeout=600
+                )
+            else:
+                # The live bridge requeues interrupted jobs on disconnect.
+                check_capacity(expected)
             run("docker stop -t 25", old)
             if name != "bridge":
                 # Don't count an old heartbeat as proof that the new worker is ready.
