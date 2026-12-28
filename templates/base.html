@@ -195,6 +195,17 @@
         </ul>
 
         <div class="nav-actions">
+          {% if recap_available() %}
+            <a class="recap-gift navbar-icon" href="{{ url('recap') }}" data-force_new_page="1"
+               title="{{ _('LQDOJ Year in Review') }}" aria-label="{{ _('LQDOJ Year in Review') }}">
+              <svg aria-hidden="true" width="26" height="26" viewBox="0 0 28 28">
+                <path class="bow" d="M14 10C1 10 6 -4 14 10C22 -4 27 10 14 10Z"/>
+                <rect x="4" y="12" width="20" height="14" rx="2"/>
+                <rect class="lid" x="2" y="9" width="24" height="6" rx="1.5"/>
+                <path class="ribbon" d="M12 9h4v17h-4z"/>
+              </svg>
+            </a>
+          {% endif %}
           {% if christmas_season %}
             {% include "christmas-tree.html" %}
           {% endif %}

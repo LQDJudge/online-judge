@@ -1,0 +1,54 @@
+<svg viewBox="0 0 350 498" aria-hidden="true" fill="none">
+  <defs>
+    <radialGradient id="aurora">
+      <stop stop-color="var(--lilac)"/>
+      <stop offset=".48" stop-color="var(--sky)"/>
+      <stop offset="1" stop-color="var(--night)"/>
+    </radialGradient>
+    <linearGradient id="foil" x2=".42" y2="1">
+      <stop stop-color="var(--orange)"/>
+      <stop offset=".3" stop-color="var(--lemon)"/>
+      <stop offset=".55" stop-color="var(--gold)"/>
+      <stop offset=".8" stop-color="var(--orange)"/>
+      <stop offset="1" stop-color="var(--lemon)"/>
+    </linearGradient>
+    <pattern id="constellation" width="64" height="88" patternUnits="userSpaceOnUse">
+      <path d="M32 0 64 44 32 88 0 44Z" stroke="var(--ice)" opacity=".14"/>
+      <circle cx="32" cy="43" r="1" fill="var(--ice)"/>
+      <path d="M0 41 3 44 0 47M64 41 61 44 64 47" stroke="var(--gold)"/>
+    </pattern>
+    <g id="ornament" stroke="url(#foil)" stroke-width="1.7">
+      <path d="M21 132V53L53 21H140M21 81 47 55V35H69L87 17M17 87 35 69V47H55L81 21"/>
+      <path d="M22 22 33 26 26 33Z" fill="var(--gold)"/>
+    </g>
+    <path id="spark" d="M0-12Q1-1 8 0Q1 1 0 12Q-1 1-8 0Q-1-1 0-12" fill="var(--lemon)"/>
+  </defs>
+  <rect width="350" height="498" fill="url(#aurora)"/>
+  <rect x="12" y="12" width="326" height="474" rx="9" fill="url(#constellation)" stroke="url(#foil)" stroke-width="2"/>
+  <rect x="5" y="5" width="340" height="488" rx="12" stroke="var(--lemon)"/>
+  <use href="#ornament"/><use href="#ornament" transform="translate(350 0) scale(-1 1)"/>
+  <use href="#ornament" transform="translate(0 498) scale(1 -1)"/><use href="#ornament" transform="translate(350 498) scale(-1)"/>
+  <g transform="translate(175 249)">
+    <path d="M0-169 128 0 0 169-128 0Z" stroke="var(--gold)"/>
+    <circle r="127" stroke="var(--ice)" stroke-dasharray="1 5" stroke-width="5"/>
+    <circle r="117" stroke="url(#foil)" stroke-width="2"/>
+    <circle r="102" stroke="var(--mint)" opacity=".6"/>
+    {% for angle in range(0, 360, 45) %}
+      <g transform="rotate({{ angle }})">
+        <path d="M-31-59 0-{{ 144 if angle % 90 == 0 else 107 }} 31-59Z" fill="var(--mid)" stroke="var(--gold)" stroke-width="2"/>
+        <path d="M0-60V-{{ 144 if angle % 90 == 0 else 107 }}L30-59Z" fill="url(#foil)"/>
+        <path d="M0-83 6-97 0-111-6-97Z" fill="var(--mint)" stroke="var(--night)"/>
+      </g>
+    {% endfor %}
+    <circle r="75" fill="var(--night)" stroke="url(#foil)" stroke-width="5"/>
+    <circle r="65" stroke="var(--lilac)" stroke-width="2"/>
+    <path d="M-24-16-43 0-24 16M24-16 43 0 24 16M9-30-9 30" stroke="var(--mint)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <use href="#spark" y="-169"/><use href="#spark" y="169"/>
+    <use href="#spark" x="-116" y="-112"/><use href="#spark" x="116" y="112"/>
+    <use href="#spark" x="116" y="-112"/><use href="#spark" x="-116" y="112"/>
+  </g>
+  <g fill="var(--lemon)" text-anchor="middle" font-size="19" letter-spacing="5">
+    <text x="177" y="60">LQDOJ</text>
+    <text x="177" y="459">2026</text>
+  </g>
+</svg>

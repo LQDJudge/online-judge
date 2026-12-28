@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="{{ LANGUAGE_CODE }}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="robots" content="noindex">
+    <title>{{ title }}</title>
+    <link rel="icon" href="{{ static('icons/icon.svg') }}">
+    {% block media %}
+      <link rel="stylesheet" href="{{ static('ranks.css') }}">
+      <link rel="stylesheet" href="{{ static('recap.css') }}">
+      <link rel="preload" href="{{ media('backgrounds/mix-1.webp') }}" as="image">
+    {% endblock %}
+  </head>
+  <body class="recap">
+    <div class="landscape" aria-hidden="true"></div>
+    <canvas id="skyshow" hidden aria-hidden="true"></canvas>
+    <div class="snow" aria-hidden="true"></div>
+    <audio id="soundtrack" preload="none" src="{{ media('audio/moonlit-smooth.mp3') }}"></audio>
+    <header>
+      <a href="{{ url('home') }}"><img src="{{ static('icons/icon.svg') }}" alt="">LQDOJ <b>WRAPPED</b></a>
+      <div class="actions">
+        <button id="music" aria-label="{{ _('Background music') }}" title="{{ _('Background music') }}" aria-pressed="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 9H7L12 5V19L7 15H3Z"/>
+            <path class="waves" d="M16 9Q19 12 16 15M19 6Q25 12 19 18"/>
+            <path class="muted" d="M16 10L21 15M21 10L16 15"/>
+          </svg>
+        </button>
+        <button id="motion" aria-label="{{ _('Snow and animation') }}" aria-pressed="true">❄</button>
+        <button id="menu" aria-label="{{ _('All slides') }}" aria-haspopup="dialog">☰</button>
+        <a href="{{ url('home') }}" aria-label="{{ _('Close') }}">×</a>
+      </div>
+    </header>
+    {% macro detail(text, href) -%}
+      <a class="detail" href="{{ href }}" target="_blank" rel="noopener noreferrer">{{ text }}</a>
+    {%- endmacro %}
+    <main aria-live="polite">
+      {% for slide in slides %}
+        {% set topic = slide.topic %}
+        {% set rows = slide.rows %}
+        <section data-topic="{{ topic }}" data-scene="{{ slide.scene }}" data-image="{{ media('backgrounds/' + slide.scene + '.webp') }}"
+                 {% if topic == 'days' %}
+                   data-year="{{ slide.year }}" data-through="{{ slide.through }}"
+                   data-less="{{ _('Less') }}" data-more="{{ _('More') }}" data-unit="{{ _('Submissions') }}"
+                   data-weekdays="{{ [_('Mon'), _('Wed'), _('Fri')]|tojson|forceescape }}"
+                 {% endif %}
+                 data-series="{{ slide.series|default([])|tojson|forceescape }}" {% if not loop.first %}hidden{% endif %}>
+          <div class="story">
+            <div class="copy">
+              <p class="chapter" data-label="{{ slide.chapter }}">✦　{{ "LQDOJ Wrapped 2026" if topic == "farewell" and not slide.card else slide.chapter }}　✦</p>
+              {% if topic == "welcome" %}
+                <h1>2026</h1>
+                <h2>{{ slide.title }}</h2>
+                {% if slide.tenure %}<p>{{ slide.tenure }}</p>{% endif %}
+                <small>{{ slide.cutoff }}</small>
+                <button class="primary" id="start">▶　{{ _("Start watching") }}</button>
+              {% elif topic == "character" %}
+                <div id="mystery">
+                  <h2>{{ _("Which character are you?") }}</h2>
+                  <p>{{ _("Tap the card to find out.") }}</p>
+                </div>
+                <div id="identity" hidden>
+                  <h2>{{ slide.card.title }}</h2>
+                  <p>{{ slide.note or slide.card.passive }}</p>
+                </div>
+              {% elif topic == "farewell" %}
+                <h2>{{ slide.title }}</h2>
+                {% if slide.card %}
+                  <p>{{ _("A little keepsake from 2026. Save it or share it with friends.") }}</p>
+                  <div class="buttons">
+                    <button class="primary" id="download">{{ _("Download image") }}</button>
+                    <button id="copy-card" hidden aria-live="polite" data-success="{{ _('Copied!') }}"
+                            data-error="{{ _('Could not copy. Try downloading the image.') }}">{{ _("Copy image") }}</button>
+                    <button id="share" hidden>{{ _("Share") }}</button>
+                  </div>
+                  <p id="notice" hidden>{{ _("Could not save the image. Please try again.") }}</p>
+                {% else %}
+                  <p>{{ _("Here's to a new year full of joy and plenty of ACs!") }}</p>
+                {% endif %}
+                <button id="replay">↻　{{ _("Replay") }}</button>
+              {% else %}
+                <h2>{{ detail(slide.title, url('contest_view', slide.contest_key)) if topic == 'featured' and slide.contest_key else slide.title }}</h2>
+                {% if slide.choices %}
+                  <div id="quiz">
+                    {% for choice in slide.choices %}<button data-correct="{{ 1 if choice == rows[0][0] else 0 }}">{{ choice }}</button>{% endfor %}
+                    <button id="skip">{{ _("Results") }} →</button>
+                  </div>
+                {% endif %}
+                {% if slide.choices %}
+                  <p id="correct" hidden>{{ _("You got it!") }}</p>
+                  <p id="miss" hidden>{{ _("Here’s when you hit Submit the most.") }}</p>
+                {% endif %}
+                <div class="facts" {% if slide.choices %}hidden{% endif %}>
+                  {% if topic == "announcements" %}
+                    <div class="course-dates">
+                      {% for day, title, slug in slide.courses %}
+                        <div><time>{{ day }}</time>{{ detail(title, url('course_detail', slug)) if slug else title }}</div>
+                      {% endfor %}
+                    </div>
+                  {% elif topic == "groups" %}
+                    <strong class="hero phrase"><span data-number="{{ rows[0][1] }}">{{ rows[0][1] }}</span> {{ rows[0][0] }}</strong>
+                  {% elif topic == "grandmaster" %}
+                    {% if slide.honors %}
+                      <p>{{ _("Congratulations on reaching Grandmaster for the first time!") }}</p>
+                    {% else %}
+                      <strong class="hero" data-number="{{ rows[0][1] }}">{{ rows[0][1] }}</strong>
+                      <p>{{ rows[0][0] }}</p>
+                    {% endif %}
+                  {% elif topic in ('persistence', 'return') %}
+                    <strong class="hero {{ 'phrase' if topic == 'return' else '' }}">{{ rows[0][1] }}</strong>
+                    {% set problem = detail(rows[0][0], url('problem_detail', slide.problem_code)) %}
+                    <p>{{ slide.caption|e % dict(problem=problem, tries=rows[0][1], start=slide.start, end=slide.end) }}</p>
+                    {% for label, value in rows[2:] %}<small>{{ label }} · {{ value }}</small>{% endfor %}
+                  {% elif rows|length > 1 and topic in ('problems', 'contests', 'rating', 'quizzes', 'authored', 'hosted', 'writing', 'community', 'rated') %}
+                    <div class="totals">
+                      {% for label, value in rows %}
+                        <div><b {% if value is number or topic == "rating" %}data-number="{{ value }}"{% endif %}>{{ value }}</b><small>{{ label }}</small></div>
+                      {% endfor %}
+                    </div>
+                    {% if slide.quiz %}
+                      {% set quiz = detail(slide.quiz[0], url('quiz_detail', slide.quiz[1])) %}
+                      <p>{{ slide.caption|e % dict(quiz=quiz, days=slide.days) }}</p>
+                    {% endif %}
+                  {% else %}
+                    {% set is_name = topic in ('languages','tags','months','period') %}
+                    <strong class="hero {% if is_name or rows[0][1] is string %}phrase{% endif %}" {% if not is_name and rows[0][1] is number %}data-number="{{ rows[0][1] }}"{% endif %}>{{ rows|map(attribute=0)|join(' · ') if topic == 'period' else rows[0][0] if is_name else rows[0][1] }}</strong>
+                    {% if slide.first_problem %}
+                      <p>{{ detail(slide.first_problem[0], url('problem_detail', slide.first_problem[1])) }}</p>
+                    {% elif slide.problem_code %}
+                      <p>{{ detail(rows[0][0], url('problem_detail', slide.problem_code)) }}</p>
+                    {% elif topic == "finish" %}
+                      <p>{{ detail(rows[0][0], url('contest_view', slide.contest_key)) }}</p>
+                    {% elif not is_name and topic not in ('first','milestone') %}
+                      <p>{{ rows[0][0] }}</p>
+                      {% if slide.thanks %}<p>{{ slide.thanks }}</p>{% endif %}
+                    {% endif %}
+                    {% if topic in ('languages','tags','months','period') %}
+                      <p>{{ rows[0][1] }} · {{ _("Active days") if topic == "period" else _("Problems solved") if topic == "tags" else _("Submissions") }}</p>
+                    {% endif %}
+                    {% if topic not in ('languages','tags','months','period') %}
+                      <div class="more">
+                        {% if topic == 'streak' %}
+                          <div><b>{{ slide.dates|join(' – ') }}</b></div>
+                        {% endif %}
+                        {% for label, value in rows[1:] %}<div><b>{{ value }}</b><small>{{ label }}</small></div>{% endfor %}
+                      </div>
+                    {% endif %}
+                  {% endif %}
+                  {% if slide.note %}<p>{{ slide.note }}</p>{% endif %}
+                </div>
+              {% endif %}
+            </div>
+            {% if topic == "grandmaster" and slide.honors %}
+              <div class="honors">
+                {% for name, peak in slide.honors %}
+                  <div>
+                    {% include "recap/crest.html" %}
+                    <strong>{{ name }}</strong>
+                    <small>{{ _("Peak this year") }}</small><b>{{ peak }}</b>
+                  </div>
+                {% endfor %}
+              </div>
+            {% elif slide.card %}
+              <article class="portrait">
+                {% if topic == "character" %}
+                  <img id="card-frame" {% if slide.card.username %}class="{{ request.profile.css_class }}"{% endif %} src="{{ media('characters/' + slide.portrait + '.webp') }}" crossorigin="anonymous"
+                       data-card="{{ slide.card|tojson|forceescape }}" alt="" hidden>
+                {% endif %}
+                <div class="faces">
+                  {% if topic == "character" %}
+                    <button type="button" id="flip" aria-controls="identity" aria-label="{{ _('Reveal my card') }}">
+                      {% include "recap/card-back.html" %}
+                    </button>
+                  {% endif %}
+                  <canvas width="1051" height="1496" role="img" {% if topic == "character" %}aria-hidden="true"{% endif %}
+                          aria-label="{% if slide.card.username %}{{ slide.card.username }} · {% endif %}{{ slide.card.title }} · {{ slide.card.second }} · {{ slide.card.ability }} · {{ slide.card.passive }}{% for label, value in slide.card.stats %} · {{ value }} {{ label }}{% endfor %}"></canvas>
+                </div>
+                <button class="enlarge" hidden aria-label="{{ _('View full-size card') }}" aria-haspopup="dialog">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="10" cy="10" r="7"/><path d="M15 15l6 6M6 10h8M10 6v8"/>
+                  </svg>
+                </button>
+              </article>
+            {% elif topic not in ('welcome','farewell','milestone','announcements','featured','grandmaster') %}
+              <div class="art">
+                {% if topic in ('courses','first','finish','quizzes','contests') %}
+                  <img src="{{ static('recap/' + topic + '.svg') }}" alt="">
+                {% elif topic in ('languages','tags') %}
+                  <div class="bars">
+                    {% for label, value in rows %}
+                      <div><span>{{ label }}</span><b>{{ value }}</b><progress data-total="{{ value }}" max="{{ rows[0][1] }}" value="{{ value }}"></progress></div>
+                    {% endfor %}
+                  </div>
+                {% elif topic == "persistence" %}
+                  <div class="trail">{% for number, verdict in slide.verdicts %}<span><small>#{{ number }}</small>{{ verdict }}</span>{% endfor %}</div>
+                {% endif %}
+              </div>
+            {% endif %}
+          </div>
+        </section>
+      {% endfor %}
+    </main>
+    <footer>
+      <div id="track" aria-hidden="true">{% for slide in slides %}<span><i></i></span>{% endfor %}</div>
+      <nav>
+        <span id="label"></span>
+        <div class="buttons">
+          <button id="prev" aria-label="{{ _('Previous') }}">←</button>
+          <button id="play" aria-label="{{ _('Play') }}" data-play="{{ _('Play') }}" data-pause="{{ _('Pause') }}">▶</button>
+          <button id="next" aria-label="{{ _('Next') }}">→</button>
+        </div>
+        <span id="position"></span>
+      </nav>
+    </footer>
+    <dialog aria-labelledby="chapters">
+      <form method="dialog"><h2 id="chapters">{{ _("All slides") }}</h2><button aria-label="{{ _('Close') }}">×</button></form>
+      {% for slide in slides %}
+        {% if loop.changed(slide.chapter) %}<h3>{{ slide.chapter }}</h3>{% endif %}
+        <button class="jump">{{ loop.index }}　{{ slide.title }}</button>
+      {% endfor %}
+    </dialog>
+    {% if slides[-1].card %}
+      <dialog id="card-preview" aria-label="{{ _('View full-size card') }}">
+        <form method="dialog"><button aria-label="{{ _('Close') }}" autofocus>×</button></form>
+        <img alt="{{ slides[-1].card.title }}">
+      </dialog>
+    {% endif %}
+    {% block js_media %}
+      <script src="{{ static('recap/fireworks.js') }}" defer></script>
+      <script src="{{ static('recap/player.js') }}" defer></script>
+    {% endblock %}
+  </body>
+</html>

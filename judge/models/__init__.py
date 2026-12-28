@@ -89,6 +89,7 @@ from judge.models.course import (
     CourseLessonPrerequisite,
     CourseLessonProgress,
 )
+from judge.models.recap import RecapEdition, RecapSnapshot
 from judge.models.quiz import (
     QuizQuestion,
     QuizQuestionType,

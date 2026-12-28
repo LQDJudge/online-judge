@@ -22478,3 +22478,860 @@ msgstr "Xem bài nộp đầy đủ"
 #: templates/contest/ai-source-dialog.html
 msgid "Could not load the source code."
 msgstr "Không tải được mã nguồn."
+
+msgid "Algorithm Wizard"
+msgstr "Phù thủy thuật toán"
+
+msgid "AC Sniper"
+msgstr "Siêu xạ thủ"
+
+msgid "Dragon Slayer"
+msgstr "Dũng sĩ diệt rồng"
+
+msgid "The Unbreakable"
+msgstr "Chiến binh bất khuất"
+
+msgid "AC Machine"
+msgstr "Cỗ máy AC"
+
+msgid "Full Score Hunter"
+msgstr "Thợ săn điểm tuyệt đối"
+
+msgid "Contest Warrior"
+msgstr "Chiến binh contest"
+
+msgid "Rising Star"
+msgstr "Ngôi sao đang lên"
+
+msgid "Phoenix Reborn"
+msgstr "Phượng hoàng tái sinh"
+
+msgid "Final Boss"
+msgstr "Trùm cuối"
+
+msgid "Deadline Hunter"
+msgstr "Thợ săn deadline"
+
+msgid "The Marathoner"
+msgstr "Chiến binh bền bỉ"
+
+msgid "The Speedrunner"
+msgstr "Cao thủ tốc độ"
+
+msgid "Night Owl"
+msgstr "Cú đêm"
+
+msgid "Early Bird"
+msgstr "Chim sâu dậy sớm"
+
+msgid "The Explorer"
+msgstr "Nhà thám hiểm"
+
+msgid "Language Master"
+msgstr "Bậc thầy ngôn ngữ"
+
+msgid "Knowledge Seeker"
+msgstr "Nhà khám phá tri thức"
+
+msgid "Problem Architect"
+msgstr "Nghệ nhân ra đề"
+
+msgid "Contest Director"
+msgstr "Nhạc trưởng kỳ thi"
+
+msgid "Code Mentor"
+msgstr "Người truyền lửa"
+
+msgid "New Adventurer"
+msgstr "Tân binh"
+
+msgid "Hidden Gem"
+msgstr "Tài năng ẩn giấu"
+
+msgid "Look how far you’ve come"
+msgstr "Nhìn lại chặng đường bạn đã đi qua"
+
+msgid "Date"
+msgstr "Ngày"
+
+msgid "Live contests"
+msgstr "Kỳ thi bạn tham gia trực tiếp"
+
+msgid "Rated contests"
+msgstr "Kỳ thi tính rating"
+
+msgid "Virtual contests"
+msgstr "Kỳ thi ảo"
+
+msgid "Your best finish"
+msgstr "Thứ hạng ấn tượng nhất của bạn"
+
+msgid "Your rating journey"
+msgstr "Hành trình rating"
+
+msgid "First rating"
+msgstr "Rating đầu tiên"
+
+msgid "Starting rating"
+msgstr "Rating đầu năm"
+
+msgid "Latest rating"
+msgstr "Rating gần nhất"
+
+msgid "Rating change"
+msgstr "Thay đổi rating"
+
+msgid "Peak this year"
+msgstr "Rating cao nhất trong năm"
+
+msgid "Quizzes completed"
+msgstr "Quiz đã làm"
+
+msgid "Public problems"
+msgstr "Bài tập công khai"
+
+msgid "Problem authors"
+msgstr "Tác giả ra đề"
+
+msgid "Rated participants"
+msgstr "Thí sinh được tính rating"
+
+msgid "Contest authors"
+msgstr "Người tổ chức kỳ thi"
+
+msgid "New Grandmasters"
+msgstr "Những Grandmaster mới"
+
+msgid "New Grandmasters of 2026"
+msgstr "Tân Grandmaster 2026"
+
+msgid "Congratulations on reaching Grandmaster for the first time!"
+msgstr "Chúc mừng lần đầu lên Grandmaster!"
+
+msgid "Teachers’ Day Contest"
+msgstr "Contest tri ân 20/11"
+
+msgid "You were one of them! To our teachers, thank you for being by our side as we learned to code!"
+msgstr "Bạn cũng góp mặt trong số đó! Cảm ơn thầy cô đã đồng hành cùng chúng em trên hành trình học lập trình!"
+
+msgid "To our teachers, thank you for being by our side as we learned to code!"
+msgstr "Cảm ơn thầy cô đã đồng hành cùng chúng em trên hành trình học lập trình!"
+
+msgid "Bronze"
+msgstr "Rank Đồng"
+
+msgid "Iron"
+msgstr "Rank Sắt"
+
+msgid "Silver"
+msgstr "Rank Bạc"
+
+msgid "Gold"
+msgstr "Rank Vàng"
+
+msgid "Submission number"
+msgstr "Bài nộp thứ"
+
+msgid "Your coding personality"
+msgstr "Bạn thuộc hệ coder nào?"
+
+msgid "Active days"
+msgstr "Số ngày có bài nộp"
+
+msgid "Your longest streak"
+msgstr "Chuỗi ngày dài nhất của bạn"
+
+msgid "Consecutive days"
+msgstr "ngày liên tiếp"
+
+msgid "Morning"
+msgstr "Buổi sáng"
+
+msgid "Afternoon"
+msgstr "Buổi chiều"
+
+msgid "Evening"
+msgstr "Buổi tối"
+
+msgid "Night"
+msgstr "Đêm khuya"
+
+msgid "Problem solving"
+msgstr "Giải bài"
+
+msgid "Problems attempted"
+msgstr "Bài đã thử sức"
+
+msgid "Problems solved"
+msgstr "Bài đã giải"
+
+msgid "First-time solves"
+msgstr "Bài lần đầu giải được"
+
+msgid "Solved on the first try"
+msgstr "Bài giải được ngay lần nộp đầu"
+
+msgid "Your highest-rated solve"
+msgstr "Bài có điểm cao nhất bạn đã giải"
+
+#, python-format
+msgid "%(points)d points"
+msgstr "%(points)d điểm"
+
+msgid "Problem points"
+msgstr "Điểm độ khó"
+
+msgid "You kept going"
+msgstr "Không bỏ cuộc"
+
+msgid "Verdicts"
+msgstr "Kết quả từng lần nộp"
+
+msgid "First attempt without full credit"
+msgstr "Lần đầu chưa trọn điểm"
+
+msgid "Solved on"
+msgstr "Ngày giải được"
+
+msgid "A comeback worth remembering"
+msgstr "Một lần trở lại đáng nhớ"
+
+#, python-format
+msgid "%(days)d days later"
+msgstr "%(days)d ngày sau"
+
+msgid "One-Punch AC"
+msgstr "Một đấm AC"
+
+msgid "Problems authored"
+msgstr "Số bài bạn ra đề"
+
+msgid "Site-wide problems"
+msgstr "Bài công khai toàn trang"
+
+msgid "Quizzes you created"
+msgstr "Quiz do bạn biên soạn"
+
+msgid "Sharing what you know"
+msgstr "Chia sẻ kiến thức"
+
+msgid "Blog posts"
+msgstr "Bài viết"
+
+msgid "Groups you contributed to"
+msgstr "Số nhóm bạn đóng góp"
+
+msgid "Participants"
+msgstr "Người tham gia"
+
+msgid "LQDOJ Year in Review"
+msgstr "Nhìn lại một năm cùng LQDOJ"
+
+msgid "Replay"
+msgstr "Xem lại"
+
+msgid "The first spark"
+msgstr "Khởi đầu"
+
+msgid "Your coding rhythm"
+msgstr "Nhịp code"
+
+msgid "The final reveal"
+msgstr "Lật mở thẻ nhân vật"
+
+msgid "Snow and animation"
+msgstr "Tuyết và hiệu ứng"
+
+msgid "All slides"
+msgstr "Tất cả các slide"
+
+msgid "Start watching"
+msgstr "Bắt đầu"
+
+msgid "Download image"
+msgstr "Tải ảnh"
+
+msgid "Could not save the image. Please try again."
+msgstr "Chưa lưu được ảnh. Bạn thử lại nhé."
+
+msgid "Play"
+msgstr "Phát"
+
+msgid "You got it!"
+msgstr "Chuẩn luôn!"
+
+msgid "Endless Spellbook"
+msgstr "Kho phép vô tận"
+
+msgid "A spell for every problem."
+msgstr "Gặp dạng bài nào cũng có phép để dùng."
+
+msgid "Bullseye"
+msgstr "Một phát trúng đích"
+
+msgid "One shot. One AC."
+msgstr "Ngắm chuẩn, nộp một lần là AC."
+
+msgid "Giant Slayer"
+msgstr "Săn rồng"
+
+msgid "The bigger the challenge, the harder you hit."
+msgstr "Thử thách càng lớn, sát thương càng cao."
+
+msgid "Iron Will"
+msgstr "Ý chí thép"
+
+msgid "Another WA? Time for another try."
+msgstr "WA lần nữa? Sửa tiếp chứ sao!"
+
+msgid "Perpetual Motion"
+msgstr "Động cơ vĩnh cửu"
+
+msgid "Another AC! What’s next?"
+msgstr "AC rồi! Bài tiếp theo đâu?"
+
+msgid "Clean Sweep"
+msgstr "Không bỏ sót"
+
+msgid "Even the last point is worth coming back for."
+msgstr "Còn thiếu một điểm cũng quay lại lấy."
+
+msgid "Call to Battle"
+msgstr "Lời hiệu triệu"
+
+msgid "A new contest? Count me in!"
+msgstr "Có contest mới à? Cho mình một suất!"
+
+msgid "Momentum"
+msgstr "Đà bứt phá"
+
+msgid "Today’s record is tomorrow’s starting line."
+msgstr "Kỷ lục mới hôm nay, cột mốc cũ ngày mai."
+
+msgid "Rise from the Ashes"
+msgstr "Trỗi dậy từ tro tàn"
+
+msgid "A dip in rating set the stage for a comeback."
+msgstr "Tụt rating một nhịp, trở lại còn lợi hại hơn."
+
+msgid "Boss Mode"
+msgstr "Uy lực áp đảo"
+
+msgid "Your name keeps turning up near the top."
+msgstr "Cứ nhìn đầu bảng là thấy tên bạn."
+
+msgid "Clutch Time"
+msgstr "Giờ vàng"
+
+msgid "A few seconds can change everything."
+msgstr "Còn vài giây là còn kịp lật kèo."
+
+msgid "Steady Stride"
+msgstr "Đường dài"
+
+msgid "One day at a time, the miles add up."
+msgstr "Mỗi ngày một chút, nhìn lại đã đi xa."
+
+msgid "Overdrive"
+msgstr "Tăng tốc"
+
+msgid "Once you hit your stride, the ACs roll in."
+msgstr "Vào guồng rồi là AC tới tấp!"
+
+msgid "Night Vision"
+msgstr "Tầm nhìn ban đêm"
+
+msgid "The city lights up, and so does your editor."
+msgstr "Phố lên đèn, màn hình bạn cũng sáng."
+
+msgid "First Light"
+msgstr "Đón bình minh"
+
+msgid "You start the day with a submission."
+msgstr "Ngày mới bắt đầu bằng một lần Submit."
+
+msgid "Uncharted Territory"
+msgstr "Mở rộng bản đồ"
+
+msgid "There’s always more of LQDOJ to explore."
+msgstr "Góc nào của LQDOJ bạn cũng muốn ghé qua."
+
+msgid "Quick Switch"
+msgstr "Biến hóa"
+
+msgid "Different language, same AC."
+msgstr "Đổi ngôn ngữ, vẫn AC."
+
+msgid "Endless Curiosity"
+msgstr "Tò mò vô tận"
+
+msgid "The more you learn, the more you want to know."
+msgstr "Càng học, càng muốn biết thêm."
+
+msgid "Blueprint"
+msgstr "Bản thiết kế"
+
+msgid "Your ideas become someone’s next challenge."
+msgstr "Ý tưởng của bạn thành thử thách cho mọi người."
+
+msgid "Opening Cue"
+msgstr "Bắt nhịp"
+
+msgid "You give the cue and the coding begins."
+msgstr "Bạn ra hiệu, cả phòng thi bắt đầu code."
+
+msgid "Guiding Light"
+msgstr "Thắp sáng"
+
+msgid "Your explanations light the way for others."
+msgstr "Một lời giải của bạn mở lối cho bao người."
+
+msgid "First Steps"
+msgstr "Bước chân đầu tiên"
+
+msgid "Your LQDOJ adventure has just begun."
+msgstr "Hành trình trên LQDOJ của bạn vừa bắt đầu."
+
+msgid "Inner Spark"
+msgstr "Ánh sáng riêng"
+
+msgid "Some gems shine quietly."
+msgstr "Có những viên ngọc cứ lặng lẽ tỏa sáng."
+
+msgid "problems solved"
+msgstr "bài đã giải"
+
+msgid "live contests"
+msgstr "kỳ thi đã tham gia"
+
+msgid "problems authored"
+msgstr "bài đã ra đề"
+
+msgid "active days"
+msgstr "ngày có bài nộp"
+
+msgid "days in a row"
+msgstr "ngày liên tiếp"
+
+msgid "problems attempted"
+msgstr "bài đã thử sức"
+
+msgid "new problems solved"
+msgstr "bài mới giải được"
+
+msgid "algorithm families"
+msgstr "nhóm thuật toán"
+
+msgid "first-try solves"
+msgstr "bài trọn điểm lần đầu"
+
+msgid "solves at 2800+"
+msgstr "bài từ 2800 điểm"
+
+msgid "toughest solve"
+msgstr "điểm bài khó nhất"
+
+msgid "solves in 5+ tries"
+msgstr "bài giải sau 5+ lần nộp"
+
+msgid "tries for one solve"
+msgstr "lần nộp mới giải được"
+
+msgid "solves in a day"
+msgstr "bài trong một ngày"
+
+msgid "full-score comebacks"
+msgstr "bài gỡ trọn điểm"
+
+msgid "converted to full"
+msgstr "tỉ lệ gỡ trọn điểm"
+
+msgid "coding languages"
+msgstr "ngôn ngữ đã dùng"
+
+msgid "nights coding"
+msgstr "đêm có bài nộp"
+
+msgid "mornings coding"
+msgstr "sáng có bài nộp"
+
+msgid "night submissions"
+msgstr "bài nộp ban đêm"
+
+msgid "morning submissions"
+msgstr "bài nộp buổi sáng"
+
+msgid "rated contests"
+msgstr "kỳ thi tính rating"
+
+msgid "top 10% finishes"
+msgstr "lần vào top 10%"
+
+msgid "best relative finish"
+msgstr "hạng ở kỳ thi nổi bật"
+
+msgid "late-scoring contests"
+msgstr "kỳ thi ghi điểm muộn"
+
+msgid "rating gains"
+msgstr "lần tăng rating"
+
+msgid "rating recovered"
+msgstr "điểm rating đã gỡ"
+
+msgid "peak rating"
+msgstr "rating cao nhất"
+
+msgid "contests hosted"
+msgstr "kỳ thi tổ chức"
+
+msgid "participants"
+msgstr "thí sinh"
+
+msgid "editorials"
+msgstr "lời giải"
+
+msgid "quizzes authored"
+msgstr "quiz đã biên soạn"
+
+#, python-format
+msgid "Passive · %(ability)s"
+msgstr "Nội tại · %(ability)s"
+
+msgid "people who tried"
+msgstr "người thử sức"
+
+#, python-format
+msgid ""
+"You used %(n)d algorithm families to solve problems worth 1,800 points or "
+"more."
+msgstr ""
+"Bạn đã vận dụng %(n)d nhóm thuật toán để giải các bài từ 1800 điểm trở lên."
+
+#, python-format
+msgid "You nailed %(n)d problems on your very first try."
+msgstr "%(n)d bài AC ngay lần nộp đầu tiên. Ngắm chuẩn thật đấy!"
+
+#, python-format
+msgid "You took down %(n)d problems worth at least 2,800 points each."
+msgstr "Bạn đã hạ gục %(n)d bài từ 2800 điểm trở lên."
+
+#, python-format
+msgid "You solved %(n)d problems that took five tries or more."
+msgstr "Có %(n)d bài phải nộp ít nhất 5 lần, bạn vẫn theo đến cùng!"
+
+#, python-format
+msgid "You added %(n)d new solves to your collection."
+msgstr "Bạn vừa có thêm %(n)d bài trong bộ sưu tập bài đã giải."
+
+#, python-format
+msgid "You turned partial credit into full marks on %(n)d problems."
+msgstr ""
+"Từ điểm thành phần đến điểm tuyệt đối, bạn đã làm được điều đó ở %(n)d bài."
+
+#, python-format
+msgid "You competed live in %(n)d contests this year."
+msgstr "Năm nay bạn đã góp mặt trong %(n)d kỳ thi chính thức."
+
+#, python-format
+msgid ""
+"Your rating went up %(n)d times on the way to your best finish this year."
+msgstr ""
+"Sau %(n)d lần tăng rating, bạn khép lại năm ở mức cao nhất của mình trong "
+"năm nay."
+
+#, python-format
+msgid "You bounced back from a %(n)d-point drop."
+msgstr "Từng tụt %(n)d điểm, bạn đã lấy lại được tất cả!"
+
+#, python-format
+msgid "You finished in the top 10%% in %(n)d contests."
+msgstr "Bạn đã lọt vào top 10%% ở %(n)d kỳ thi."
+
+#, python-format
+msgid "You squeezed in a last-minute AC in %(n)d contests."
+msgstr "Có đến %(n)d kỳ thi bạn kịp AC ngay trước khi hết giờ!"
+
+#, python-format
+msgid "You made time to code on %(n)d different days."
+msgstr "Năm nay bạn đã dành %(n)d ngày để code."
+
+#, python-format
+msgid "On your best day, you solved %(n)d new problems."
+msgstr "Có hôm bạn giải được tới %(n)d bài mới!"
+
+#, python-format
+msgid "You stayed up coding on %(n)d nights."
+msgstr "Có %(n)d đêm bạn vẫn miệt mài code."
+
+#, python-format
+msgid "You were already coding before 8 AM on %(n)d mornings."
+msgstr "Có %(n)d hôm chưa tới 8 giờ sáng bạn đã ngồi code rồi!"
+
+#, python-format
+msgid "You solved problems in %(n)d programming languages."
+msgstr "Bạn đã giải bài bằng %(n)d ngôn ngữ lập trình."
+
+#, python-format
+msgid "You helped create %(n)d problems for others to tackle."
+msgstr "Bạn đã góp sức ra %(n)d bài để mọi người thử tài."
+
+#, python-format
+msgid "You brought competitors together for %(n)d contests."
+msgstr "Bạn đã góp sức tổ chức %(n)d kỳ thi."
+
+#, python-format
+msgid "Courses studied · %(courses)d   Quizzes completed · %(quizzes)d"
+msgstr "Bạn đã học %(courses)d khóa và hoàn thành %(quizzes)d quiz."
+
+#, python-format
+msgid "You put your knowledge to the test with %(n)d quizzes."
+msgstr "Bạn đã thử sức với %(n)d quiz."
+
+msgid "Problem setting"
+msgstr "Ra đề"
+
+msgid "Contest hosting"
+msgstr "Tổ chức kỳ thi"
+
+#, python-format
+msgid "Your year on LQDOJ began on %(date)s."
+msgstr "Hành trình năm nay của bạn trên LQDOJ bắt đầu từ %(date)s."
+
+msgid "You started the year by creating a quiz"
+msgstr "Bạn mở màn năm mới bằng một quiz do mình biên soạn"
+
+msgid "You started the year by creating a course"
+msgstr "Bạn mở màn năm mới bằng một khóa học do mình tạo"
+
+msgid "You opened the year as a problem setter"
+msgstr "Bạn khởi đầu năm mới với vai trò người ra đề"
+
+msgid "You opened the year as a contest organizer"
+msgstr "Bạn khởi đầu năm mới với vai trò người tổ chức kỳ thi"
+
+msgid "Your first blog post this year"
+msgstr "Bài viết đầu tiên của bạn trong năm"
+
+msgid "Your first editorial this year"
+msgstr "Hướng dẫn giải đầu tiên của bạn trong năm"
+
+msgid "Contests hosted"
+msgstr "Tổ chức kỳ thi"
+
+msgid "Quizzes created"
+msgstr "Biên soạn quiz"
+
+#, python-format
+msgid "You reached %(rank)s for the first time!"
+msgstr "Lần đầu tiên bạn chạm mốc %(rank)s!"
+
+#, python-format
+msgid "%(peak)d is your new personal best!"
+msgstr "%(peak)d điểm. Kỷ lục mới của bạn!"
+
+#, python-format
+msgid "You dropped %(points)d points and earned them all back!"
+msgstr "Từng tụt %(points)d điểm, bạn đã lấy lại được tất cả!"
+
+#, python-format
+msgid "Your first rating came on %(date)s."
+msgstr "Bạn nhận rating đầu tiên vào ngày %(date)s."
+
+#, python-format
+msgid "You used %(language)s for %(percent)d%% of your submissions."
+msgstr "Bạn dùng %(language)s trong %(percent)d%% số bài nộp."
+
+msgid "People who solved them"
+msgstr "Số người giải được bài"
+
+#, python-format
+msgid "Through %(date)s"
+msgstr "Tính đến %(date)s"
+
+msgid "Your first quiz this year"
+msgstr "Quiz đầu tiên bạn làm trong năm"
+
+#, python-format
+msgid "Courses studied · %(courses)d"
+msgstr "Số khóa bạn đã học · %(courses)d"
+
+msgid "setting problems"
+msgstr "ra đề"
+
+msgid "hosting contests"
+msgstr "tổ chức kỳ thi"
+
+msgid "creating quizzes"
+msgstr "biên soạn quiz"
+
+msgid "writing blog posts"
+msgstr "viết bài"
+
+msgid "writing editorials"
+msgstr "viết hướng dẫn giải"
+
+#, python-format
+msgid "You contributed by %(actions)s."
+msgstr "Bạn đã góp sức bằng cách %(actions)s."
+
+msgid "and"
+msgstr "và"
+
+msgid "group"
+msgstr "nhóm"
+
+msgid "groups"
+msgstr "nhóm"
+
+msgid "Which character are you?"
+msgstr "Bạn là nhân vật nào?"
+
+msgid "Tap the card to find out."
+msgstr "Chạm vào thẻ để khám phá nhé!"
+
+msgid "Reveal my card"
+msgstr "Lật thẻ của bạn"
+
+msgid "Copy image"
+msgstr "Sao chép ảnh"
+
+msgid "Could not copy. Try downloading the image."
+msgstr "Không sao chép được ảnh. Bạn thử tải ảnh về nhé!"
+
+msgid "View full-size card"
+msgstr "Xem thẻ cỡ lớn"
+
+msgid "Background music"
+msgstr "Nhạc nền"
+
+msgid "A whole year together on LQDOJ!"
+msgstr "Bạn đã gắn bó với LQDOJ được 1 năm rồi!"
+
+#, python-format
+msgid "%(years)d years together on LQDOJ already!"
+msgstr "Bạn đã gắn bó với LQDOJ được %(years)d năm rồi!"
+
+msgid "It’s been a month since you joined us!"
+msgstr "Bạn đã gắn bó với LQDOJ được 1 tháng rồi!"
+
+#, python-format
+msgid "It’s been %(months)d months since you joined us!"
+msgstr "Bạn đã gắn bó với LQDOJ được %(months)d tháng rồi!"
+
+msgid "Where your year began"
+msgstr "Bạn khởi động năm mới từ hôm nào?"
+
+msgid "Our year together on LQDOJ"
+msgstr "Một năm trên LQDOJ"
+
+msgid "One submission at a time"
+msgstr "Một năm miệt mài code"
+
+msgid "The days you made time to code"
+msgstr "Những ngày bạn ngồi code"
+
+msgid "The languages you wrote in"
+msgstr "Ngôn ngữ bạn dùng"
+
+msgid "Your favorite time to code"
+msgstr "Khung giờ code yêu thích"
+
+msgid "Every solve starts with a try"
+msgstr "Cứ thử sức đã!"
+
+#, python-format
+msgid "It took %(tries)s tries, but you got full marks on %(problem)s!"
+msgstr ""
+"Đến lần Submit thứ %(tries)s, cuối cùng bạn cũng đạt trọn điểm bài "
+"%(problem)s!"
+
+msgid "When the clock started ticking"
+msgstr "Những ngày đi thi"
+
+msgid "What you explored this year"
+msgstr "Năm nay bạn học gì?"
+
+msgid "Courses you worked on"
+msgstr "Khóa học bạn đã học"
+
+msgid "Time for a quiz!"
+msgstr "Đến giờ làm quiz!"
+
+#, python-format
+msgid "You gave %(quiz)s a go on %(days)d different days."
+msgstr "Bạn đã làm quiz %(quiz)s vào %(days)d ngày khác nhau."
+
+msgid "Your communities"
+msgstr "Cộng đồng của bạn"
+
+msgid "What we did together"
+msgstr "Những điều chúng ta cùng làm được"
+
+msgid "New courses we announced this year"
+msgstr "Những khóa học LQDOJ đã giới thiệu năm nay"
+
+msgid "Together, we hit 10 million submissions!"
+msgstr "Chúng ta đã cùng nhau chạm mốc 10 triệu bài nộp!"
+
+msgid "See you in the new year!"
+msgstr "Hẹn gặp lại bạn năm sau!"
+
+msgid "A little time to learn"
+msgstr "Góc học tập"
+
+msgid "The mark you made"
+msgstr "Dấu ấn của bạn"
+
+msgid "Our year together"
+msgstr "Dấu ấn LQDOJ"
+
+msgid "A little keepsake from 2026. Save it or share it with friends."
+msgstr "Một chút kỷ niệm của năm 2026. Lưu thẻ lại hoặc khoe với bạn bè nhé!"
+
+msgid "Here’s when you hit Submit the most."
+msgstr "Đây mới là tháng bạn Submit nhiều nhất."
+
+msgid "The first time you hit Submit this year"
+msgstr "Lần Submit đầu tiên trong năm"
+
+msgid "The contests you brought to life"
+msgstr "Những kỳ thi bạn tổ chức"
+
+#, python-format
+msgid ""
+"On %(start)s, you gave %(problem)s a try. On %(end)s, you came back and "
+"solved it!"
+msgstr ""
+"Ngày %(start)s, bạn chưa đạt trọn điểm bài %(problem)s. Đến %(end)s, bạn đã "
+"làm được!"
+
+msgid "Topics you kept coming back to"
+msgstr "Chủ đề bạn hay gặp"
+
+msgid "When you became the problem setter"
+msgstr "Những bài bạn đã ra đề"
+
+msgid "Can you guess your busiest month?"
+msgstr "Tháng nào bạn code nhiều nhất?"
+
+msgid "Your busiest months"
+msgstr "Những tháng bạn code nhiều nhất"
+
+msgid "quizzes completed"
+msgstr "quiz đã làm"
+
+msgid "courses studied"
+msgstr "khóa học đã tham gia"
+
+msgid "Until Next Year"
+msgstr "Lời chào cuối năm"
+
+msgid "Here's to a new year full of joy and plenty of ACs!"
+msgstr "Chúc bạn một năm mới thật nhiều niềm vui và những lần AC!"
+
+msgid "🎁 A little gift from LQDOJ! Take a look back at your 2026 journey."
+msgstr "🎁 LQDOJ có một món quà dành cho bạn! Cùng nhìn lại hành trình năm 2026 của bạn nhé!"
+
+msgid "LQDOJ Wrapped 2026 has ended."
+msgstr "LQDOJ Wrapped 2026 đã khép lại."
