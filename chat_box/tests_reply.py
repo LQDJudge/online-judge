@@ -5,6 +5,7 @@ from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils.translation import override
 from django.contrib.auth.models import User
 
 from judge.models import Language, Profile
@@ -54,8 +55,17 @@ class ReplySnippetTest(TestCase):
     def test_collapses_whitespace(self):
         self.assertEqual(build_reply_snippet("hello\n\n  world"), "hello world")
 
+    @override("en")
     def test_image_only_shows_marker(self):
-        self.assertEqual(build_reply_snippet("![](/media/pasted/x.png)"), "[image]")
+        self.assertEqual(build_reply_snippet("![](/media/pasted/x.png)"), "[Image]")
+
+    @override("vi")
+    def test_image_urls_are_replaced_before_truncation(self):
+        image = "![](/media/" + "a" * 100 + ".png)"
+        self.assertEqual(
+            build_reply_snippet(f"Trước {image} sau {image}"),
+            "Trước [Hình ảnh] sau [Hình ảnh]",
+        )
 
     def test_short_text_kept_verbatim(self):
         self.assertEqual(build_reply_snippet("thanks!"), "thanks!")

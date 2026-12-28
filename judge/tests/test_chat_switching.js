@@ -36,7 +36,7 @@ function setup() {
         if (name !== 'markRoomRead') app.UI[name] = () => {};
     }
     app.Utils.postProcessMessages = app.Utils.mergeConsecutiveMessages = () => {};
-    app.Drafts.saveCurrent = app.Drafts.setInputValue = app.Drafts.restoreCurrent = () => {};
+    app.Drafts.saveCurrent = app.Drafts.detachCurrent = app.Drafts.restoreCurrent = () => {};
     app.Messages.clearReplyBanner = () => {};
     app.API.getRoomState = app.API.getOrCreateRoom = () => {
         const xhr = request();
@@ -133,4 +133,32 @@ test('replacing a room shares one relative-time clock and stops it after the las
     nodes = [];
     [...timers][0].fn();
     assert.equal(timers.size, 0);
+});
+
+test('retry keeps successful images and sends pending files to the original room in pairs', async () => {
+    const window = {};
+    const requests = [];
+    const context = {
+        window, ChatConfig: {room: {}, urls: {uploadImage: '/chat/image/'}},
+        FormData: class { append(key, value) { this[key] = value; } },
+        $: {ajax({data}) {
+            return new Promise((resolve, reject) => requests.push({data, resolve, reject}));
+        }},
+    };
+    vm.runInNewContext(resource('chat-composer.js'), context);
+    const draft = new window.ChatComposer({addEventListener() {}}, '42');
+    const chips = ['a', 'b', 'c'].map(file => ({file, classList: {add() {}, remove() {}}}));
+    draft.body = () => chips.map(chip => chip.uploaded).join(',');
+    const first = draft.upload(chips);
+    assert.equal(requests.length, 2);
+    requests[1].reject(new Error('offline'));
+    requests[0].resolve({url: 'A'});
+    await assert.rejects(first, /offline/);
+    context.ChatConfig.room.id = '99';
+    const retry = draft.upload(chips);
+    assert.deepEqual(requests.map(r => r.data.image), ['a', 'b', 'b', 'c']);
+    assert.ok(requests.every(r => r.data.room === '42'));
+    requests[3].resolve({url: 'C'});
+    requests[2].resolve({url: 'B'});
+    assert.equal(await retry, 'A,B,C');
 });

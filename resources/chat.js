@@ -167,12 +167,11 @@
         .toggleClass('group-start', !isGrouped);
     },
 
-    insertAtCursor: function(element, text) {
-      var start = element.selectionStart;
-      var end = element.selectionEnd;
-      var value = element.value;
-      element.value = value.slice(0, start) + text + value.slice(end);
-      element.selectionStart = element.selectionEnd = start + text.length;
+    messagePreview: function($message, limit) {
+      const body = $message.find('.message-text').first().clone();
+      body.find('img').replaceWith(() => document.createTextNode('[' + ChatConfig.i18n.image + ']'));
+      const text = body.text().trim();
+      return text.length > limit ? text.substring(0, limit) + '…' : text;
     },
 
     resizeEmoji: function(element) {
@@ -819,14 +818,18 @@
 
     setMutedState: function(isMuted) {
       ChatConfig.user.isMuted = isMuted;
-      var isDisabled = ChatUtils.isChatDisabled();
+      var busy = ChatDrafts.current && ChatDrafts.current.busy;
+      var isDisabled = ChatUtils.isChatDisabled() || busy;
       var disabledMessage = ChatUtils.disabledChatMessage();
 
       ChatElements.chatInput
-        .prop('disabled', isDisabled)
+        .attr('contenteditable', isDisabled ? 'false' : 'true')
         .attr('placeholder', isDisabled ? disabledMessage : ChatConfig.i18n.enterMessage);
       ChatElements.chatInputContainer.toggleClass('is-muted', isDisabled);
-      ChatElements.chatSubmitButton.toggleClass('is-disabled', isDisabled);
+      $('#chat-pick').prop('disabled', isDisabled);
+      ChatElements.chatSubmitButton.prop('disabled', isDisabled).toggleClass('is-disabled', isDisabled)
+        .attr('aria-busy', String(!!busy)).find('i')
+        .toggleClass('fa-paper-plane', !busy).toggleClass('fa-spinner fa-spin', !!busy);
       ChatElements.emojiButton
         .toggleClass('is-disabled', isDisabled)
         .attr('title', isDisabled ? disabledMessage : ChatConfig.i18n.emoji);
@@ -865,36 +868,43 @@
   // Draft Handling
   // ============================================
   var ChatDrafts = {
-    getCurrentKey: function() {
-      return ChatState.roomId ? 'room:' + ChatState.roomId : 'lobby';
-    },
-
-    setInputValue: function(value) {
-      ChatElements.chatInput.val(value);
-      ChatElements.chatInput.trigger('input');
-    },
+    current: null,
 
     saveCurrent: function() {
-      if (!ChatState.roomReady) return;
-      if (!ChatElements.chatInput || !ChatElements.chatInput.length) return;
+      const draft = this.current;
+      if (!draft) return;
+      if (draft.busy || draft.editor.textContent) ChatState.drafts[draft.room] = draft;
+      else delete ChatState.drafts[draft.room];
+    },
 
-      var key = this.getCurrentKey();
-      var value = ChatElements.chatInput.val();
-      if (value) {
-        ChatState.drafts[key] = value;
-      } else {
-        delete ChatState.drafts[key];
-      }
+    // Detach the whole editor so that undo, selection, files and pending
+    // callbacks can never edit another room's draft.
+    detachCurrent: function() {
+      const blank = ChatElements.chatInput[0].cloneNode(false);
+      ChatElements.chatInput[0].replaceWith(blank);
+      ChatElements.chatInput = $(blank);
+      this.current = null;
+      const dialog = document.getElementById('chat-image-preview');
+      if (dialog.open) dialog.close();
     },
 
     restoreCurrent: function() {
-      var value = ChatState.drafts[this.getCurrentKey()] || '';
-      this.setInputValue(value);
+      const room = ChatState.roomId;
+      const draft = ChatState.drafts[room];
+      if (draft) {
+        ChatElements.chatInput[0].replaceWith(draft.editor);
+        ChatElements.chatInput = $(draft.editor);
+        delete ChatState.drafts[room];
+      }
+      this.current = draft || new window.ChatComposer(ChatElements.chatInput[0], room, () => ChatMessages.submit());
+      this.current.setError(this.current.error);
+      ChatUI.applyMutedState();
     },
 
     clearCurrent: function() {
-      delete ChatState.drafts[this.getCurrentKey()];
-      this.setInputValue('');
+      this.current.editor.replaceChildren();
+      this.current.cursor = null;
+      this.current.setError('');
     }
   };
 
@@ -925,25 +935,24 @@
 
     addFromTemplate: function(body, tmpId, replyToId) {
       if (ChatState.roomId) {
-        $('#last_msg-' + ChatState.roomId).html(body);
+        $('#last_msg-' + ChatState.roomId).text(body);
       }
       var html = ChatConfig.messageTemplate;
-      html = html.replace(/\$body/g, body).replace(/\$id/g, tmpId);
+      html = html.replace(/\$id/g, tmpId).replace(/\$body/g, () => $('<span>').text(body).html());
       var $html = $(html);
       $html.find('.time-with-rel').attr('data-iso', (new Date()).toISOString());
       if (replyToId) {
         var $parent = $('#message-' + replyToId);
         if ($parent.length) {
           var author = $parent.find('.message-header a').first().text().trim();
-          var text = $parent.find('.message-text').first().text().trim();
-          if (text.length > 60) text = text.substring(0, 60) + '…';
+          var text = ChatUtils.messagePreview($parent, 60);
           var $quote = $(
             '<div class="message-reply-quote" role="button" tabindex="0" data-reply-target="' +
             replyToId + '"><span class="message-reply-quote-author"></span>' +
             '<span class="message-reply-quote-text"></span></div>'
           );
           $quote.find('.message-reply-quote-author').text(author);
-          $quote.find('.message-reply-quote-text').text(text || '[image]');
+          $quote.find('.message-reply-quote-text').text(text || ChatConfig.i18n.image);
           // Insert ABOVE the bubble row (matches the server template layout).
           $html.find('.message-bubble-wrapper').before($quote);
         }
@@ -985,7 +994,18 @@
     submit: function() {
       if (ChatUtils.isChatDisabled()) return;
 
-      var body = ChatElements.chatInput.val().trim();
+      const draft = ChatDrafts.current;
+      if (!draft || draft.busy) return;
+      var body = draft.body();
+      if (Array.from(body).length > draft.maxText) {
+        draft.setError(ChatConfig.i18n.textLimit[draft.maxText]);
+        return;
+      }
+      const chips = draft.chips();
+      if (chips.length) {
+        this.sendImages(draft, chips, ChatState.replyToId);
+        return;
+      }
       if (!body) return;
 
       var tmpId = Date.now();
@@ -1015,6 +1035,37 @@
               response.responseJSON.error : ChatConfig.i18n.unableSend
           );
         });
+    },
+
+    sendImages: async function(draft, chips, replyTo) {
+      const room = draft.room;
+      draft.busy = true;
+      draft.setError('');
+      ChatUI.applyMutedState();
+      try {
+        const body = await draft.upload(chips);
+        RoomPreviews.remove(room);
+        const response = await ChatAPI.postMessage(body, room, '', replyTo);
+        if (!response.message_id) throw new Error();
+        if (ChatDrafts.current === draft) {
+          ChatDrafts.clearCurrent();
+          if (ChatState.replyToId === replyTo) this.clearReplyBanner();
+        } else {
+          delete ChatState.drafts[room];
+        }
+        // The WebSocket event can arrive before or after this response.
+        const id = response.message_id;
+        if (!ChatState.pushedMessages.has(id)) {
+          ChatState.pushedMessages.add(id);
+          this.addNewMessage(id, room, true, {room});
+        }
+      } catch (err) {
+        const reason = err.responseJSON && err.responseJSON.error;
+        draft.setError((reason || ChatConfig.i18n.unableSend) + ' ' + ChatConfig.i18n.sendAgain);
+      } finally {
+        draft.busy = false;
+        if (ChatDrafts.current === draft) ChatUI.applyMutedState();
+      }
     },
 
     loadNextPage: function(lastId, refreshHtml) {
@@ -1110,10 +1161,7 @@
               // Update sidebar: last message preview + move to top
               if (wsMessage && wsMessage.room) {
                 var $msg = $(data);
-                var msgText = $msg.find('.message-text').text().trim();
-                if (msgText.length > 50) {
-                  msgText = msgText.substring(0, 50) + '...';
-                }
+                var msgText = ChatUtils.messagePreview($msg, 50);
                 ChatUI.setLastMessagePreview(wsMessage.room, msgText || ChatConfig.i18n.newMessage);
                 ChatUI.moveRoomToTop(wsMessage.room);
               }
@@ -1163,10 +1211,7 @@
             ChatMessages.addNewMessage(messageId, room, true);
           }
           if (room) {
-            var msgText = $newMessage.find('.message-text').text().trim();
-            if (msgText.length > 50) {
-              msgText = msgText.substring(0, 50) + '...';
-            }
+            var msgText = ChatUtils.messagePreview($newMessage, 50);
             ChatUI.setLastMessagePreview(room, msgText || ChatConfig.i18n.newMessage);
           }
           ChatUI.moveRoomToTop(room);
@@ -1226,34 +1271,28 @@
       this.bindSettingsMenu();
       this.bindRoomManagement();
       this.initSelect2Search();
-      this.bindInputAutoResize();
       this.startStatusPolling();
     },
 
     bindMessageInput: function() {
-      ChatElements.chatInput.on('keydown', function(e) {
-        if (e.keyCode === 13) {
-          if (e.ctrlKey || e.shiftKey) {
-            ChatUtils.insertAtCursor(this, '\n');
-            $(this).trigger('input');
-          } else {
-            e.preventDefault();
-            ChatMessages.submit();
-          }
-          return false;
-        }
-        return true;
+      const picker = document.getElementById('chat-image-picker');
+      let target;
+      $('#chat-pick, #emoji-button').on('pointerdown', function() {
+        if (ChatDrafts.current) ChatDrafts.current.rememberCursor();
       });
-
+      $('#chat-pick').on('click', function() {
+        if (ChatUtils.isChatDisabled()) return;
+        target = ChatDrafts.current;
+        picker.click();
+      });
+      picker.addEventListener('change', function() {
+        if (target && target === ChatDrafts.current) target.attach([...picker.files]);
+        picker.value = '';
+        target = null;
+      });
       $('#chat-submit-button').on('click', function() {
         ChatMessages.submit();
       });
-
-      if (typeof register_copy_clipboard === 'function') {
-        register_copy_clipboard(ChatElements.chatInput, function() {
-          ChatElements.chatInput.trigger('input');
-        });
-      }
     },
 
     bindReply: function() {
@@ -1263,9 +1302,8 @@
         var messageId = $(this).data('id');
         var $msg = $('#message-' + messageId);
         var author = $msg.find('.message-header a').first().text().trim();
-        var text = $msg.find('.message-text').first().text().trim();
-        if (text.length > 60) text = text.substring(0, 60) + '…';
-        ChatMessages.showReplyBanner(messageId, author, text || '[image]');
+        var text = ChatUtils.messagePreview($msg, 60);
+        ChatMessages.showReplyBanner(messageId, author, text || ChatConfig.i18n.image);
       });
 
       $(document).on('click', '.chat-reply-banner-cancel', function(e) {
@@ -1324,14 +1362,6 @@
         if (key !== 'Enter' && key !== ' ' && key !== 'Spacebar' && key !== 13 && key !== 32) return;
         e.preventDefault();
         jumpToReplyQuoteParent(this, e);
-      });
-    },
-
-    bindInputAutoResize: function() {
-      ChatElements.chatInput.on('input', function() {
-        this.style.height = 'auto';
-        this.style.height = this.scrollHeight + 'px';
-        ChatDrafts.saveCurrent();
       });
     },
 
@@ -1752,7 +1782,7 @@
       ChatUI.hideLoader();
       ChatUI.highlightSelectedRoom();
       ChatUI.showRightPanel();
-      ChatDrafts.setInputValue('');
+      ChatDrafts.detachCurrent();
       ChatUI.renderHeaderFromStatusRow($row);
       ChatUI.applyMutedState();
 
@@ -1813,7 +1843,6 @@
         ChatConfig.user.canInteractRoom = data.user.can_interact_room;
         ChatConfig.user.canModerateChat = data.user.can_moderate_chat;
         ChatConfig.messageTemplate = data.message_template;
-        ChatElements.chatInput.attr('maxlength', ChatConfig.room.maxLength);
         ChatState.roomReady = true;
         history.replaceState(null, '', ChatConfig.urls.chat + ChatState.roomId);
         ChatUI.highlightSelectedRoom();
@@ -1826,7 +1855,6 @@
         ChatState.hasNext = parseInt(ChatElements.chatLog.find('.has_next').attr('value'), 10) || 0;
         ChatUtils.postProcessMessages(ChatElements.chatLog);
         ChatUI.scrollToBottom();
-        ChatUI.applyMutedState();
         ChatDrafts.restoreCurrent();
         self.pendingEvents.splice(0).forEach(function(message) {
           ChatWebSocket.handleMessage(message);
@@ -3166,9 +3194,7 @@
 
       $('emoji-picker').on('emoji-click', function(e) {
         if (ChatUtils.isChatDisabled()) return;
-        var chatInput = ChatElements.chatInput.get(0);
-        ChatUtils.insertAtCursor(chatInput, e.detail.unicode);
-        chatInput.focus();
+        ChatDrafts.current.insertText(e.detail.unicode);
       });
 
       $(document).on('keydown', function(e) {
@@ -3541,10 +3567,12 @@
 
       var room = String(message.room);
 
-      if (message.author_id === ChatConfig.user.id) {
+      // Only optimistic text bubbles need to be replaced after confirmation.
+      const own = message.author_id === ChatConfig.user.id;
+      if (own && message.tmp_id) {
         ChatMessages.checkNewMessage(message.message, message.tmp_id, room);
       } else {
-        ChatMessages.addNewMessage(message.message, room, false, message);
+        ChatMessages.addNewMessage(message.message, room, own, message);
       }
     }
   };
@@ -3559,7 +3587,7 @@
     RoomPreviews.save(ChatState.roomId, ChatElements.chatLog.html());
     ChatUI.hideLoader();
     ChatUI.highlightSelectedRoom();
-    ChatUI.applyMutedState();
+    ChatDrafts.restoreCurrent();
     ChatUtils.postProcessMessages();
 
     ChatState.hasNext = parseInt($('.has_next').attr('value')) || 0;

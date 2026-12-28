@@ -490,6 +490,7 @@ body:has(.chat-page) {
   // Sidebar - User List
   // ============================================
   .chat-sidebar {
+    border-radius: 0;
     border-right: 1px solid $border_gray;
     padding-bottom: 0 !important;
     border-bottom: 0;
@@ -2516,7 +2517,113 @@ body:has(.chat-page) {
     padding: 12px;
   }
 
-  // Input wrapper: textarea + emoji button together
+  #chat-pick {
+    flex: none;
+    width: 34px;
+    height: 36px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: $chat-brand;
+    cursor: pointer;
+    font-size: 1.25rem;
+    padding: 0;
+
+    &:hover, &:focus-visible {
+      background: rgba($chat-brand, 0.1);
+    }
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  }
+
+  #chat-input {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    min-height: 1.4em;
+    &:empty::before {
+      content: attr(placeholder);
+      color: $text-muted;
+      pointer-events: none;
+    }
+  }
+
+  .chat-chip {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    border-radius: 1em;
+    margin: 1px 3px;
+    color: $chat-brand;
+    background: rgba($chat-brand, 0.1);
+    box-shadow: inset 0 0 0 1px rgba($chat-brand, 0.25);
+    font-weight: 600;
+    white-space: nowrap;
+    user-select: none;
+
+    button {
+      padding: 0 8px;
+      line-height: 26px;
+      font: inherit;
+      font-size: 0.9em;
+      height: 28px;
+      color: inherit;
+      background: transparent;
+      border: 0;
+      border-radius: inherit;
+      cursor: pointer;
+      &:hover, &:focus-visible {
+        background: rgba($chat-brand, 0.12);
+      }
+    }
+    .chat-open-image {
+      padding-right: 4px;
+      i { margin-right: 3px; }
+    }
+    .chat-remove-image {
+      font-size: 1.1em;
+      font-weight: normal;
+    }
+    &.uploading { opacity: 0.6; }
+    &.failed {
+      color: $announcement_red;
+      box-shadow: inset 0 0 0 1px $announcement_red;
+    }
+  }
+
+  #chat-image-preview {
+    padding: 0;
+    border: none;
+    border-radius: 12px;
+    background: $surface-primary;
+    color: $widget_black;
+    max-width: 94vw;
+    max-height: 90vh;
+    &::backdrop { background: rgba($widget_black, 0.7); }
+    img {
+      display: block;
+      max-width: 94vw;
+      max-height: 88vh;
+      object-fit: contain;
+    }
+    button {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      background: $surface-primary;
+      color: $widget_black;
+      border-radius: 50%;
+      border: 1px solid $border_gray;
+      font-size: 1.4rem;
+      cursor: pointer;
+    }
+  }
+
+  // Composer and emoji button
   .chat-input-wrapper {
     flex: 1;
     display: flex;
@@ -2533,7 +2640,7 @@ body:has(.chat-page) {
     }
   }
 
-  // Textarea: no border since wrapper handles it
+  // The wrapper handles the composer border.
   .chat-input,
   #chat-input {
     flex: 1;
@@ -2555,9 +2662,6 @@ body:has(.chat-page) {
       box-shadow: none;
     }
 
-    &::placeholder {
-      color: #65676b;
-    }
   }
 
   // Emoji button: inside the input wrapper

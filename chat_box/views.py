@@ -1,5 +1,4 @@
 import math
-import re
 from functools import wraps
 
 from django.contrib.auth.decorators import login_required
@@ -33,6 +32,7 @@ from judge.markdown import prefetch_markdown
 from judge.models.notification import Notification, NotificationCategory
 from judge.models.profile import Organization, get_profile_public_identity
 from judge.utils.community import can_use_community_features
+from judge.utils.ratelimit import ratelimit
 from judge.utils.views import generic_message
 from chat_box.exceptions import RoomError, RoomPermissionDenied
 from chat_box.models import (
@@ -64,6 +64,7 @@ from chat_box.selectors import (
     get_room_page,
     unread_counts_for_memberships,
 )
+from chat_box.services.images import preview_images, save_image, validate_body
 from chat_box.services.events import (
     broadcast_room_event,
     chat_event_channels,
@@ -762,16 +763,9 @@ def mute_message(request):
     return JsonResponse(ret)
 
 
-def check_valid_message(request, room, membership):
+def check_post_permission(request, room, membership):
     if request.contest_chat_locked:
         raise RoomPermissionDenied(_("Chat is disabled during this contest."))
-
-    body = request.POST["body"].strip()
-    if room.channel_kind == Room.ChannelKind.LOBBY and len(body) > 200:
-        raise RoomError(
-            _("Lobby messages may contain at most 200 characters."),
-            code="message_too_long",
-        )
 
     policy = RoomPolicy(request.user, request.profile, room, membership)
     if not policy.can_post():
@@ -788,6 +782,29 @@ def check_valid_message(request, room, membership):
             _("Solve a problem before using chat."),
             code="community_access_required",
         )
+
+
+@login_required
+@require_POST
+@ratelimit(key="user", rate="30/m")
+def upload_chat_image(request):
+    try:
+        room_id = request.POST.get("room")
+        room = Room.objects.get(pk=room_id) if room_id else get_lobby()
+        check_post_permission(request, room, get_membership(room, request.profile))
+        return JsonResponse({"url": save_image(request.FILES.get("image"))})
+    except (Room.DoesNotExist, ValueError):
+        return HttpResponseBadRequest()
+    except RoomError as error:
+        return JsonResponse(
+            {"error": error.message, "code": error.code}, status=error.status
+        )
+
+
+def check_valid_message(request, room, membership):
+    check_post_permission(request, room, membership)
+    body = request.POST["body"].strip()
+    validate_body(body, room.channel_kind == Room.ChannelKind.LOBBY)
 
     last_msg = (
         Message.objects.filter(room=room, kind=Message.Kind.USER)
@@ -862,7 +879,7 @@ def post_message(request):
     if request.method != "POST":
         return HttpResponseBadRequest()
     body = request.POST.get("body", "")
-    if len(body) > 5000 or not body.strip():
+    if len(body) > Message._meta.get_field("body").max_length or not body.strip():
         return JsonResponse(
             {
                 "error": _("Messages must contain between 1 and 5,000 characters."),
@@ -945,6 +962,7 @@ def post_message(request):
         return JsonResponse(payload, status=error.status)
     Room.dirty_cache(room.id)
     get_first_msg_id.dirty(room.id)
+    ret["message_id"] = new_message.pk
 
     return JsonResponse(ret)
 
@@ -1150,20 +1168,11 @@ def get_reaction_image_urls():
 
 
 REPLY_SNIPPET_LIMIT = 60
-# A body that is ONLY a markdown image (optionally surrounded by whitespace).
-_IMAGE_ONLY_RE = re.compile(r"^\s*!\[[^\]]*\]\([^)]*\)\s*$")
 
 
 def build_reply_snippet(body):
-    """Plain-text ~60-char preview of a parent message for the reply quote.
-
-    Text only (never markdown-rendered) so the quote can't inject HTML. An
-    image-only body has no text to show, so it collapses to an "[image]" marker.
-    """
-    body = body or ""
-    if _IMAGE_ONLY_RE.match(body):
-        return "[image]"
-    text = " ".join(body.split())
+    """Plain text with image labels, truncated after replacing Markdown."""
+    text = " ".join(preview_images(body or "").split())
     if len(text) > REPLY_SNIPPET_LIMIT:
         return text[:REPLY_SNIPPET_LIMIT] + "…"
     return text
@@ -1477,7 +1486,7 @@ def get_status_context(profile, include_ignored=False, section=None):
                 "channel_kind": room.channel_kind,
                 "name": room.name,
                 "avatar_url": room.get_avatar_url(),
-                "last_msg": room.get_last_message(),
+                "last_msg": preview_images(room.get_last_message()),
                 "unread_count": unread_counts.get(room.id, 0),
                 "actions": RoomPolicy(
                     profile.user, profile, room, membership

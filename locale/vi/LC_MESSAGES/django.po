@@ -23335,3 +23335,35 @@ msgstr "🎁 LQDOJ có một món quà dành cho bạn! Cùng nhìn lại hành 
 
 msgid "LQDOJ Wrapped 2026 has ended."
 msgstr "LQDOJ Wrapped 2026 đã khép lại."
+
+msgid "Choose a still image up to 20 megapixels."
+msgstr "Hãy chọn ảnh tĩnh có độ phân giải tối đa 20 megapixel."
+
+msgid "Choose a valid JPEG, PNG or WebP image."
+msgstr "Hãy chọn ảnh JPEG, PNG hoặc WebP hợp lệ."
+
+#, python-format
+msgid "You can send up to %(count)d images per message."
+msgstr "Mỗi tin nhắn gửi được tối đa %(count)d ảnh."
+
+msgid "Choose a JPEG, PNG or WebP image up to 5 MB."
+msgstr "Hãy chọn ảnh JPEG, PNG hoặc WebP tối đa 5 MB."
+
+#, python-format
+msgid "Your message can contain up to %(count)d characters."
+msgstr "Mỗi tin nhắn được dài tối đa %(count)d ký tự."
+
+msgid "Check your draft and press Send to retry."
+msgstr "Kiểm tra lại tin nhắn rồi nhấn Gửi để thử lại."
+
+msgid "Insert image"
+msgstr "Chèn ảnh"
+
+msgid "Send"
+msgstr "Gửi"
+
+msgid "Preview image"
+msgstr "Xem trước ảnh"
+
+msgid "Remove image"
+msgstr "Bỏ ảnh"

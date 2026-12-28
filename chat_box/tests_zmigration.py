@@ -17,9 +17,10 @@ class GeneralizedRoomMigrationTests(TransactionTestCase):
     migrate_to = ("chat_box", "0029_finalize_generalized_rooms")
 
     def _post_teardown(self):
-        # A setup/assertion failure can leave the schema at migrate_from. Restore
-        # it before Django flushes using the current model definitions.
-        MigrationExecutor(connection).migrate([self.migrate_to])
+        # migrate_to only covers the backfill. Later tests and Django's flush
+        # use current models, including migrations added after the backfill.
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
         super()._post_teardown()
         # TransactionTestCase flushes data after the schema test. Restore the
         # singleton expected by later tests and by Profile creation signals.
