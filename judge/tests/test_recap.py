@@ -824,6 +824,10 @@ class RecapTests(TestCase):
         self.assertEqual(card["username"], "solver")
         self.assertContains(page, 'width="1051" height="1496"', count=2)
         self.assertContains(page, 'id="flip"', count=1)
+        # Center the opening slide even before the deferred player runs.
+        self.assertContains(
+            page, '<body class="recap" data-topic="welcome" data-scene="mix-1">'
+        )
         self.assertContains(page, 'id="card-preview"', count=1)
         self.assertContains(page, 'class="enlarge"', count=2)
         self.assertContains(page, 'id="copy-card"', count=1)

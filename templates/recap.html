@@ -12,7 +12,7 @@
       <link rel="preload" href="{{ media('backgrounds/mix-1.webp') }}" as="image">
     {% endblock %}
   </head>
-  <body class="recap">
+  <body class="recap" data-topic="{{ slides[0].topic }}" data-scene="{{ slides[0].scene }}">
     <div class="landscape" aria-hidden="true"></div>
     <canvas id="skyshow" hidden aria-hidden="true"></canvas>
     <div class="snow" aria-hidden="true"></div>
