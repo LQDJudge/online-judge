@@ -30,6 +30,8 @@ Run focused bridge tests:
 ```bash
 python3 manage.py test judge.tests.test_judge_list
 python3 manage.py test judge.tests.test_bridge_reliability
+python3 manage.py test judge.tests.test_bridge_validation_queue judge.tests.test_test_statistics_bridge
+python3 manage.py test judge.tests.test_manual_deploy
 python3 manage.py check
 ```
 
@@ -305,6 +307,8 @@ deterministic with live processes.
 | Judge process killed and restarted with same id | crash loop or deploy restart | Kill `judge1` during stress, then run `dmoj -c judge.yml localhost` again | Old judge is removed, same-name replacement is registered, owned work is not lost |
 | Duplicate same-name judge overlaps old connection | reconnect before old socket cleanup finishes | Start two `dmoj -c judge.yml localhost` processes | Only one `judge1` remains dispatchable; stale connection cannot receive new work |
 | Stale packet arrives after reassignment | old socket emits late completion after bridge requeued work | Unit test: old judge completes submission now owned by new judge | Bridge ignores stale completion and preserves new owner |
+| Judge disconnects during validation | Worker restart after at least one case | Disconnect the first worker and let a second worker finish the same validation ID | Partial results are cleared, each case appears once, and late packets from the first worker are ignored |
+| Judge disconnects during problem review | Worker restart during test statistics extraction | Connect a compatible worker while the original attempt is still active | The job retains its attempt token and request. Expired and cancelled attempts do not restart |
 | Validation disconnect overlaps submission id `1` | validation uses boolean working sentinel, `True == 1` in Python | Unit test: submission id `1` active on judge A, validation active on judge B, remove B | Submission id `1` remains mapped to judge A |
 | Manual admin disconnect hits broken socket | admin/API disconnect request while judge pipe is already broken | Make fake judge disconnect raise in unit test; optionally close proxied judge then call `disconnect_judge` | Dead judge is removed/requeued instead of leaving stale memory state |
 | Problem update broadcast hits broken socket | admin updates problem data while a judge connection is stale | With proxied judge broken, call `python3 manage.py shell -c "from judge.judgeapi import notify_problem_update; notify_problem_update()"` | Broken judge is removed; broadcast does not wedge bridge |
@@ -353,6 +357,8 @@ Run at minimum:
 ```bash
 python3 manage.py test judge.tests.test_judge_list
 python3 manage.py test judge.tests.test_bridge_reliability
+python3 manage.py test judge.tests.test_bridge_validation_queue judge.tests.test_test_statistics_bridge
+python3 manage.py test judge.tests.test_manual_deploy
 python3 manage.py check
 python3 manage.py bridge_status
 python3 manage.py stress_bridge --count 50 --concurrency 10

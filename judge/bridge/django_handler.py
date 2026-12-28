@@ -95,8 +95,8 @@ class DjangoHandler(ZlibPacketHandler):
             or not 0 < len(request["helper_source"].encode("utf8")) <= 256 * 1024
         ):
             return {"name": "test-statistics-failed", "request-id": identity}
-        success = self.judges.validate(
-            identity, request["problem_code"], review=True, protocol=1, request=request
+        success = self.judges.extract_statistics(
+            identity, request["problem_code"], request, protocol=1
         )
         return {
             "name": "test-statistics-received" if success else "test-statistics-failed",

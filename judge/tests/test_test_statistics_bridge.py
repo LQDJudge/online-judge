@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 from judge.bridge.django_handler import DjangoHandler
 from judge.bridge.judge_handler import JudgeHandler
 from judge.bridge.judge_list import JudgeList
+from judge.tests.test_bridge_reliability import FakeJudge
 from judge.auto_review.test_statistics import (
     dispatch_extraction,
     extraction_request_id,
@@ -111,7 +112,7 @@ class TestStatisticsBridgeTests(TestCase):
                     {"request-id": self.identity, "request": request}
                 )
             self.assertEqual(result["name"], "test-statistics-failed")
-        handler.judges.validate.assert_not_called()
+        handler.judges.extract_statistics.assert_not_called()
 
     def handler(self):
         handler = object.__new__(JudgeHandler)
@@ -169,41 +170,72 @@ class TestStatisticsBridgeTests(TestCase):
         complete.delay.assert_not_called()
         handler._free_self_validation.assert_called_once()
 
-    def test_disconnect_fails_only_the_owned_active_attempt(self):
-        for owned in (True, False):
-            handler = self.handler()
-            handler._stop_ping = Mock()
-            handler._no_response_job = None
-            handler.name = None
-            handler.client_address = ("127.0.0.1", 1)
-            handler._make_json_log = Mock(return_value={})
-            handler.judges.remove = Mock(return_value=(None, {}))
-            if not owned:
-                handler.judges.validate_map[self.identity] = object()
-            with (
-                patch("judge.bridge.judge_handler._ensure_connection"),
-                patch(
-                    "judge.bridge.judge_handler.active_extraction",
-                    return_value=self.stage,
-                ),
-                patch("judge.bridge.judge_handler.complete_extraction") as complete,
-            ):
-                handler.on_disconnect()
-            if owned:
-                self.assertEqual(
-                    complete.delay.call_args.args[2]["status"], "infrastructure_error"
-                )
-            else:
-                complete.delay.assert_not_called()
+    def worker(self, name, protocol=1):
+        judge = FakeJudge(name, problems=("example",))
+        judge.statistics_protocol = protocol
+        judge.submit_statistics = JudgeHandler.submit_statistics.__get__(judge)
+        return judge
+
+    def test_disconnect_replays_original_request_only_on_compatible_judge(self):
+        pool = JudgeList()
+        old, legacy, new = (
+            self.worker("old"),
+            self.worker("legacy", 0),
+            self.worker("new"),
+        )
+        with patch(
+            "judge.bridge.judge_handler.active_extraction", return_value=self.stage
+        ):
+            pool.register(old)
+            pool.extract_statistics(self.identity, "example", self.request)
+            pool.register(legacy)
+            pool.remove(old)
+            self.assertIn(self.identity, pool.node_map)
+            self.assertFalse(legacy.sent)
+            pool.register(new)
+            pool.remove(old)
+        self.assertEqual(new.sent, old.sent)
+        self.assertEqual(len(new.sent), 1)
+        self.assertEqual(new.sent[0]["request"], self.request)
+        self.assertIs(pool.validate_map[self.identity], new)
+
+    def test_cancelled_statistics_do_not_restart_after_disconnect(self):
+        pool = JudgeList()
+        old = self.worker("old")
+        pool.register(old)
+        with patch(
+            "judge.bridge.judge_handler.active_extraction", return_value=self.stage
+        ):
+            pool.extract_statistics(self.identity, "example", self.request)
+        pool.cancel_statistics([self.identity])
+        pool.remove(old)
+        self.assertFalse(pool.node_map)
+        self.assertFalse(pool.validate_map)
 
     def test_queue_deduplicates_and_cancellation_drops_pending_request(self):
         pool = JudgeList()
         for _ in range(2):
             self.assertTrue(
-                pool.validate(
-                    self.identity, "example", review=True, request=self.request
-                )
+                pool.extract_statistics(self.identity, "example", self.request)
             )
         self.assertEqual(len(pool.node_map), 1)
         pool.cancel_statistics([self.identity])
+        self.assertFalse(pool.node_map)
+
+    def test_expired_attempt_is_released_without_sending_on_retry(self):
+        pool = JudgeList()
+        old, new = self.worker("old"), self.worker("new")
+        new.judges = pool
+        new._free_self_validation = JudgeHandler._free_self_validation.__get__(new)
+        pool.register(old)
+        with patch(
+            "judge.bridge.judge_handler.active_extraction",
+            side_effect=[self.stage, None],
+        ):
+            pool.extract_statistics(self.identity, "example", self.request)
+            pool.register(new)
+            pool.remove(old)
+        self.assertFalse(new.sent)
+        self.assertFalse(new.working)
+        self.assertFalse(pool.validate_map)
         self.assertFalse(pool.node_map)

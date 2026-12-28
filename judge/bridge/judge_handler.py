@@ -283,7 +283,6 @@ class JudgeHandler(ZlibPacketHandler):
             "test-statistics-result": self.on_test_statistics_result,
         }
         self._working = False
-        self._working_data = {}
         self._validating = None
         self._validating_problem = None
         self._no_response_job = None
@@ -320,11 +319,7 @@ class JudgeHandler(ZlibPacketHandler):
             self._no_response_job.cancel()
             self._no_response_job = None
 
-        owns_validation = (
-            self._validating and self.judges.validate_map.get(self._validating) is self
-        )
-        # remove() atomically cleans submission_map/validate_map and returns orphaned work
-        sub, working_data = self.judges.remove(self)
+        self.judges.remove(self)
 
         if self.name is not None:
             try:
@@ -338,45 +333,6 @@ class JudgeHandler(ZlibPacketHandler):
         json_log.info(
             self._make_json_log(action="disconnect", info="judge disconnected")
         )
-        if owns_validation:
-            logger.info("Judge disconnected during validation %s", self._validating)
-            try:
-                _ensure_connection()
-                if self._validating.startswith("stats_"):
-                    stage_id, token = parse_extraction_request_id(self._validating)
-                    if active_extraction(stage_id, token) is not None:
-                        complete_extraction.delay(
-                            stage_id,
-                            str(token),
-                            {
-                                "protocol": 1,
-                                "phase_id": stage_id,
-                                "attempt_token": str(token),
-                                "status": "infrastructure_error",
-                                "error": "Judge disconnected",
-                            },
-                        )
-                else:
-                    ProblemValidation.objects.filter(
-                        validate_id=self._validating
-                    ).update(status="E", error="Judge disconnected")
-            except Exception:
-                logger.exception(
-                    "Failed to mark validation %s as error on disconnect",
-                    self._validating,
-                )
-        if sub is not None and working_data:
-            logger.info(
-                "Requeueing submission %d from disconnected judge %s", sub, self.name
-            )
-            self.judges.judge(
-                sub,
-                working_data["problem"],
-                working_data["language"],
-                working_data["source"],
-                None,
-                0,
-            )
 
     def _authenticate(self, id, key):
         try:
@@ -626,12 +582,6 @@ class JudgeHandler(ZlibPacketHandler):
         if not data:
             self._update_internal_error_submission(id, "Submission vanished")
             raise VanishedSubmission()
-        self._working = id
-        self._working_data = {
-            "problem": problem,
-            "language": language,
-            "source": source,
-        }
         self._no_response_job = threading.Timer(20, self._kill_if_no_response)
         self._no_response_job.start()
         self.send(
@@ -653,19 +603,16 @@ class JudgeHandler(ZlibPacketHandler):
             }
         )
 
-    def submit_validate(self, validate_id, problem_id, statistics_request=None):
-        self._working = True
-        self._validating = validate_id
-        self._validating_problem = problem_id
-        if statistics_request is None:
-            self.send(
-                {
-                    "name": "validate-request",
-                    "validate-id": validate_id,
-                    "problem-id": problem_id,
-                }
-            )
-            return
+    def submit_validate(self, validate_id, problem_id):
+        self.send(
+            {
+                "name": "validate-request",
+                "validate-id": validate_id,
+                "problem-id": problem_id,
+            }
+        )
+
+    def submit_statistics(self, validate_id, problem_id, statistics_request):
         stage_id, token = parse_extraction_request_id(validate_id)
         stage = active_extraction(stage_id, token)
         if stage is None or stage.problem_run.problem.code != problem_id:
@@ -1428,12 +1375,29 @@ class JudgeHandler(ZlibPacketHandler):
             )
             self._post_update_submission(id, state="test-case")
 
+    def _locked_validation(self, identity):
+        # A same-name replacement can take ownership while this socket is
+        # processing a packet. Serialize its reset with the old case writes.
+        if self._validating != identity:
+            return None
+        row = (
+            ProblemValidation.objects.select_for_update()
+            .filter(validate_id=identity, status__in=("P", "V"))
+            .first()
+        )
+        if self.judges.validate_map.get(identity) is self:
+            return row
+
     def on_validate_begin(self, packet):
         _ensure_connection()
         validate_id = packet["validate-id"]
-        ProblemValidation.objects.filter(validate_id=validate_id).update(
-            status="V", total_cases=packet["total-cases"]
-        )
+        with transaction.atomic():
+            row = self._locked_validation(validate_id)
+            if row is None:
+                return
+            ProblemValidation.objects.filter(pk=row.pk).update(
+                status="V", total_cases=packet["total-cases"]
+            )
         event.post(
             f"validate_{validate_id}",
             {
@@ -1445,8 +1409,10 @@ class JudgeHandler(ZlibPacketHandler):
     def on_validate_case(self, packet):
         _ensure_connection()
         validate_id = packet["validate-id"]
-        try:
-            validation = ProblemValidation.objects.get(validate_id=validate_id)
+        with transaction.atomic():
+            validation = self._locked_validation(validate_id)
+            if validation is None:
+                return
             ProblemValidationResult.objects.create(
                 validation=validation,
                 case=packet["case"],
@@ -1454,8 +1420,6 @@ class JudgeHandler(ZlibPacketHandler):
                 status=packet["status"],
                 feedback=packet["feedback"],
             )
-        except ProblemValidation.DoesNotExist:
-            logger.warning("Unknown validation: %s", validate_id)
         event.post(
             f"validate_{validate_id}",
             {
@@ -1468,16 +1432,18 @@ class JudgeHandler(ZlibPacketHandler):
     def on_validate_end(self, packet):
         _ensure_connection()
         validate_id = packet["validate-id"]
-        ProblemValidation.objects.filter(validate_id=validate_id).update(
-            status="D",
-            passed=packet["passed"],
-            failed_count=packet["failed"],
-        )
-        problem_id = (
-            ProblemValidation.objects.filter(validate_id=validate_id)
-            .values_list("problem_id", flat=True)
-            .first()
-        )
+        with transaction.atomic():
+            row = self._locked_validation(validate_id)
+            if row is not None:
+                ProblemValidation.objects.filter(pk=row.pk).update(
+                    status="D",
+                    passed=packet["passed"],
+                    failed_count=packet["failed"],
+                )
+        if row is None:
+            self.judges.on_judge_free_validation(self, validate_id)
+            return
+        problem_id = row.problem_id
         if problem_id:
             try:
                 refresh_review_freshness.delay(problem_id)
@@ -1499,9 +1465,15 @@ class JudgeHandler(ZlibPacketHandler):
     def on_validate_error(self, packet):
         _ensure_connection()
         validate_id = packet["validate-id"]
-        ProblemValidation.objects.filter(validate_id=validate_id).update(
-            status="E", error=packet["error"]
-        )
+        with transaction.atomic():
+            row = self._locked_validation(validate_id)
+            if row is not None:
+                ProblemValidation.objects.filter(pk=row.pk).update(
+                    status="E", error=packet["error"]
+                )
+        if row is None:
+            self.judges.on_judge_free_validation(self, validate_id)
+            return
         event.post(
             f"validate_{validate_id}",
             {
@@ -1513,11 +1485,7 @@ class JudgeHandler(ZlibPacketHandler):
 
     def _free_self_validation(self):
         """Release judge after validation completes."""
-        validate_id = self._validating
-        self._validating = None
-        self._validating_problem = None
-        self._working = False
-        self.judges.on_judge_free_validation(self, validate_id)
+        self.judges.on_judge_free_validation(self, self._validating)
 
     def on_malformed(self, packet):
         logger.error("%s: Malformed packet: %s", self.name, packet)

@@ -7,6 +7,7 @@ and admin-tier (rejudge) exemption from the cap.
 
 from unittest import TestCase
 
+from judge.bridge.jobs import SubmissionItem
 from judge.bridge.judge_list import JudgeList
 
 
@@ -17,11 +18,14 @@ class FakeJudge:
         self.name = name
         self.problems = set(problems)
         self.languages = set(languages)
-        self.working = False
+        self._working = False
         self.load = 0
-        self._working_data = {}
         self._validating = None
         self.submitted = []
+
+    @property
+    def working(self):
+        return bool(self._working)
 
     def can_judge(self, problem, language, judge_id):
         if judge_id and judge_id != self.name:
@@ -29,11 +33,9 @@ class FakeJudge:
         return problem in self.problems and language in self.languages
 
     def submit(self, id, problem, language, source):
-        self.working = True
         self.submitted.append((id, problem, language))
 
-    def submit_validate(self, validate_id, problem_id, statistics_request=None):
-        self.working = True
+    def submit_statistics(self, validate_id, problem_id, statistics_request):
         self._validating = validate_id
 
     def get_current_submission(self):
@@ -58,8 +60,8 @@ def queued_ids_by_tier(jl):
         val = node.value
         if hasattr(val, "priority"):  # PriorityMarker
             current_tier = val.priority + 1
-        elif isinstance(val, tuple) and len(val) == 7:
-            result[current_tier].append(val[0])
+        elif isinstance(val, SubmissionItem):
+            result[current_tier].append(val.id)
         node = node.next
     return result
 
@@ -70,14 +72,14 @@ class JudgeListFairnessTests(TestCase):
 
     def _make_judge(self, name="j", busy=False):
         j = FakeJudge(name=name)
-        j.working = busy
+        j._working = busy
         self.jl.judges.add(j)
         return j
 
     def test_statistics_waits_for_compatible_worker(self):
         old = self._make_judge("old")
         old.statistics_protocol = 0
-        self.jl.validate("profile-job", "p1", review=True, protocol=1, request={})
+        self.jl.extract_statistics("profile-job", "p1", {}, protocol=1)
         self.assertIn("profile-job", self.jl.node_map)
         self.assertFalse(old.working)
         new = self._make_judge("new")
@@ -217,7 +219,7 @@ class JudgeListFairnessTests(TestCase):
         # Sub 1 from user 10: no free judge, user not running → queued at pri 0.
         self.jl.judge(1, "p1", "PY3", "src", None, 0, user_id=10)
         # Free j1, then queue another: sub 1 dispatched.
-        j1.working = False
+        j1._working = False
         self.jl._handle_free_judge(j1)
         self.assertEqual(self.jl.submission_map.get(1), j1)
         # Now sub 1 is running. A second submission from user 10 arrives while

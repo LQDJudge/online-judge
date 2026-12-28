@@ -97,12 +97,22 @@ class JudgeRolloutTests(TestCase):
         )
         self.assertEqual(self.hooks.read.call_count, 1)
 
-    def test_does_not_stop_when_capacity_drops_or_validation_is_active(self):
+    @patch("deploy.time.sleep")
+    def test_rolls_during_validation_without_waiting(self, sleep):
         self.online["judges-detail"][0]["current-validation"] = "test"
-        self.hooks.status.side_effect = [self.online, fleet("judge1")]
-        self.assertFalse(deploy.can_stop("judge1", set(self.names)))
-        with self.assertRaises(RuntimeError):
-            deploy.can_stop("judge1", set(self.names))
+        self.hooks.status.side_effect = [
+            self.online,
+            fleet("judge2", "judge10"),
+            self.online,
+        ]
+        deploy.replace("judge1", set(self.names), "always", "image")
+        sleep.assert_not_called()
+        self.hooks.run.assert_any_call("docker stop -t 25", "old-judge1")
+
+    def test_does_not_stop_when_capacity_drops(self):
+        self.hooks.status.return_value = fleet("judge1")
+        with self.assertRaisesRegex(RuntimeError, "capacity dropped"):
+            deploy.check_capacity(set(self.names))
 
     @patch("builtins.print")
     def test_bridge_reports_work_and_requires_all_queues_idle(self, output):
@@ -113,17 +123,17 @@ class JudgeRolloutTests(TestCase):
             "queued-validations": 0,
         }
         self.hooks.status.return_value = {**self.online, **counts}
-        self.assertTrue(deploy.can_stop("bridge", set(self.names)))
+        self.assertTrue(deploy.bridge_idle(set(self.names)))
         output.assert_not_called()
         for key in counts:
             with self.subTest(key=key):
                 self.hooks.status.return_value = {**self.online, **counts, key: 1}
-                self.assertFalse(deploy.can_stop("bridge", set(self.names)))
+                self.assertFalse(deploy.bridge_idle(set(self.names)))
         self.hooks.status.return_value = {
             **self.online,
             **dict(zip(counts, [1, 2, 3, 4])),
         }
-        self.assertFalse(deploy.can_stop("bridge", set(self.names)))
+        self.assertFalse(deploy.bridge_idle(set(self.names)))
         output.assert_called_with(
             "Bridge busy. Submissions 1 active, 2 queued. Validations 3 active, 4 queued.",
             flush=True,
