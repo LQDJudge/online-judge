@@ -20,6 +20,25 @@
     $(function () {
       // Presentation still needs initialization when editing is disabled.
       window.initProblemDataVisibility(document);
+      const signatureExtensions = {{ signature_extensions|tojson }};
+      const $graders = $('#signature-grader-table tr[data-grader]');
+      function updateGraderRows() {
+        let blankShown = false;
+        $graders.each(function () {
+          const $row = $(this);
+          const language = $row.find('select').val();
+          const blank = !language && !$row.find('.errorlist').length && !$row.find('input[type=hidden]').val();
+          $row.toggle(!blank || !blankShown);
+          if (blank) blankShown = true;
+          $row.find('.grader-header > [data-default-file-name]').toggle(language === 'c' || !!$row.find('.grader-header .errorlist').length);
+          const $editor = $row.find('.grader-handler [data-default-file-name]');
+          if (!$row.find('.grader-handler a').length && signatureExtensions[language]) {
+            $editor.data('file-name', 'grader.' + signatureExtensions[language]);
+          }
+        });
+      }
+      $graders.find('select').on('change', updateGraderRows);
+      updateGraderRows();
       {% if problem.is_locked and not request.user.is_superuser %}
         $('.problem-data-form a.action-btn, #add-generator-script, #edit-generator-script').hide();
         return;
@@ -102,8 +121,6 @@
       toggle_custom();
 
       $("#id_problem-data-checker").select2();
-      $("#id_problem-data-signature_language").select2();
-
       // Type column has 3 fixed options (S/C/E). For small problems we Select2
       // it for visual consistency with the rest of the form; for big problems
       // (hundreds of rows) we keep it as a native <select> since hundreds of
@@ -1690,17 +1707,17 @@
                   </td>
                 </tr>
               {% endif %}
-              <tr>
+              <tr data-grader>
                 <td>
                   {{ form.id }}
                   {{ form.language.errors }}
                   {{ form.language }}
                 </td>
-                <td>
+                <td class="grader-handler">
                   {{ form.handler.errors }}
                   {{ form.handler }}
                 </td>
-                <td>
+                <td class="grader-header">
                   {{ form.header.errors }}
                   {{ form.header }}
                 </td>

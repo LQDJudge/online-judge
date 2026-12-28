@@ -323,6 +323,29 @@ class ProblemSignatureGraderForm(ModelForm):
         self.fields["handler"].widget = FileEditWidget(default_file_name="grader.cpp")
         self.fields["header"].widget = FileEditWidget(default_file_name="task.h")
 
+    def clean(self):
+        data = super().clean()
+        language, handler = data.get("language"), data.get("handler")
+        # Preserve older inline handlers stored under the old grader.cpp default.
+        if (
+            language
+            and handler
+            and ("language" in self.changed_data or "handler" in self.changed_data)
+        ):
+            label, extensions = ProblemSignatureGrader.HANDLERS[language]
+            if Path(handler.name).suffix.lower()[1:] not in extensions:
+                self.add_error(
+                    "handler",
+                    _(
+                        "The %(language)s handler must use one of these extensions %(extensions)s."
+                    )
+                    % {
+                        "language": label,
+                        "extensions": ", ".join("." + ext for ext in extensions),
+                    },
+                )
+        return data
+
 
 class ProblemSignatureGraderFormSet(BaseModelFormSet):
     def clean(self):
@@ -584,14 +607,6 @@ def _prepare_test_data(problem, data, cases, graders, files):
         raise ProblemDataError(
             _("Communication problems require a manager and a process count.")
         )
-    if (
-        data.use_ioi_signature
-        and communication
-        and not any(g.language == "c" for g in graders)
-    ):
-        raise ProblemDataError(
-            _("Communication problems with a signature require a C/C++ grader.")
-        )
     if data.use_ioi_signature and not graders:
         raise ProblemDataError(_("Add at least one signature grader."))
     if data.use_ioi_signature and any(
@@ -677,15 +692,15 @@ class ProblemDataView(TitleMixin, ProblemManagerMixin):
 
     def get_signature_grader_formset(self, post=False):
         queryset = ProblemSignatureGrader.objects.filter(problem=self.object)
-        existing_count = queryset.count()
-        extra_forms = max(3 - existing_count, 0)
+        family_count = len(ProblemSignatureGrader.HANDLERS)
 
         return modelformset_factory(
             ProblemSignatureGrader,
             form=ProblemSignatureGraderForm,
             formset=ProblemSignatureGraderFormSet,
-            extra=extra_forms,
-            max_num=3,
+            extra=family_count,
+            max_num=family_count,
+            validate_max=True,
             can_delete=True,
         )(
             queryset=queryset,
@@ -718,6 +733,10 @@ class ProblemDataView(TitleMixin, ProblemManagerMixin):
             context["signature_grader_formset"] = self.get_signature_grader_formset()
 
         data = context["data_form"].instance
+        context["signature_extensions"] = {
+            key: extensions[0]
+            for key, (_, extensions) in ProblemSignatureGrader.HANDLERS.items()
+        }
         context["generator_static_case_count"] = (
             ProblemTestCase.objects.filter(
                 dataset=self.object, type="C", generator_args__gt=""

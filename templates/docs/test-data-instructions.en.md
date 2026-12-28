@@ -346,8 +346,8 @@ int main() {
 
 **Student submission:**
 ```cpp
-int solve(int n) {
-    return  n * 2;
+long long solve(long long n) {
+    return n * 2;
 }
 ```
 
@@ -402,13 +402,40 @@ public class Solution {
 }
 ```
 
+### More languages {#ioi-signature-other}
+
+Add a handler for each language you enable. The handler owns the main program. Each student submits one implementation file. For communication tasks, each handler exchanges messages with the same C++ manager. Flush each reply before reading the next message.
+
+| Language | Handler | In the handler | Student implementation |
+| --- | --- | --- | --- |
+| Go | `grader.go` | `package main` | `package main` + `func solve(n int) int { return 2 * n }` |
+| JavaScript (Node.js) | `grader.js` | `const { solve } = require('./solution')` | `exports.solve = n => 2 * n` |
+| C# (Mono) | `grader.cs` | `Solution.Solve(n)` | `class Solution { public static int Solve(int n) => 2 * n; }` |
+| Kotlin | `grader.kt` | `solve(n)` | `fun solve(n: Int) = 2 * n` |
+| Rust | `grader.rs` | `mod solution;` + `solution::solve(n)` | `pub fn solve(n: i32) -> i32 { 2 * n }` |
+| Pascal | `grader.pas` | `uses solution;` | `unit solution;` |
+
+The judge saves the Pascal submission as `solution.pas`. Declare the function in the unit interface and implement it below.
+
+```pascal
+unit solution;
+interface
+function Solve(n: LongInt): LongInt;
+implementation
+function Solve(n: LongInt): LongInt;
+begin
+  Solve := 2 * n;
+end;
+end.
+```
+
 ### Importing IOI tasks {#importing-ioi-tasks}
 
 LQDOJ supports IOI-style tasks end-to-end: signature graders, subtask batching with all-or-nothing scoring, and interactive / multi-process tasks.
 
 1. **Test data** — upload the test ZIP under "Data zip file".
 2. **Checker** — set **Checker** to **Testlib (CMS / IOI)** and upload the task's `checker.cpp`. **Before uploading, change `#include "testlib.h"` to `#include "testlib_ioi.h"`** — IOI uses a customized testlib fork shipped on the judge as `testlib_ioi.h`.
-3. **Signature grader** — tick **Is IOI signature**, then add one row per language with `grader.cpp` + the task header (e.g. `festival.h`) — same UI as the basic signature graders above.
+3. **Signature grader** — tick **Is IOI signature**, then add one row per language with its handler. Only C/C++ needs a header such as `festival.h`.
 4. **Interactive tasks** — if the IOI package ships a `manager.cpp` (the task is interactive), tick **Is communication**, upload `manager.cpp` after the same `testlib.h` → `testlib_ioi.h` edit, and set **Num processes** to `1` for a normal interactive task or `2` for a two-phase encode/decode task.
 5. **Subtask batching** — in **Autofill testcases**, pick mode **ICPC**, one batch per subtask with the batch's total points. ICPC mode gives all-or-nothing scoring per batch — the standard IOI shape.
 

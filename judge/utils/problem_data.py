@@ -359,11 +359,8 @@ class ProblemDataCompiler(object):
                 "language": lang,
             }
 
-        # Communication tasks (IOI-style separate manager process) take
-        # precedence over the plain signature_grader emit: the user binary is
-        # still compiled with stub.cpp + <task>.h (provided by the C signature
-        # grader rows), but the judge launches `num_processes` copies of it
-        # alongside a sandboxed manager binary, talking over FIFOs.
+        # The manager is always a separate program. Its contestant-side
+        # stubs use the same language-specific interfaces as batch tasks.
         if (
             self.data.communication_manager
             and (self.data.communication_num_processes or 0) >= 1
@@ -381,29 +378,9 @@ class ProblemDataCompiler(object):
                 # other managers signal pass/fail via exit code.
                 "type": "cms" if self.data.checker == "testlibcms" else "default",
             }
-            # Reuse the C/C++ signature grader as the stub + header.
-            if self.data.use_ioi_signature:
-                signature = {}
-                for grader in self.signature_graders():
-                    handler_path = split_path_first(grader.handler.name)
-                    if len(handler_path) != 2:
-                        continue
-                    if grader.language == "c":
-                        header_path = split_path_first(grader.header.name)
-                        if len(header_path) != 2:
-                            continue
-                        signature.update(
-                            {
-                                "entry": handler_path[1],
-                                "header": header_path[1],
-                            }
-                        )
-                    else:
-                        signature[grader.language] = {"entry": handler_path[1]}
-                if "entry" in signature and "header" in signature:
-                    communication["signature"] = signature
             init["communication"] = communication
-        elif self.data.use_ioi_signature:
+
+        if self.data.use_ioi_signature:
             signature_graders = {}
             for grader in self.signature_graders():
                 handler_path = split_path_first(grader.handler.name)
@@ -423,7 +400,10 @@ class ProblemDataCompiler(object):
                 else:
                     signature_graders[grader.language] = grader_info
 
-            init["signature_grader"] = signature_graders
+            if "communication" in init:
+                init["communication"]["signature"] = signature_graders
+            else:
+                init["signature_grader"] = signature_graders
 
         return init
 

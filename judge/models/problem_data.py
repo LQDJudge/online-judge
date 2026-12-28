@@ -379,6 +379,19 @@ class ProblemTestCase(models.Model):
 
 
 class ProblemSignatureGrader(models.Model):
+    # First extension is also the default filename in the inline editor.
+    HANDLERS = {
+        "c": ("C/C++", ("cpp", "c")),
+        "java": ("Java", ("java",)),
+        "python": ("Python", ("py",)),
+        "go": ("Go", ("go",)),
+        "javascript": ("JavaScript (Node.js)", ("js",)),
+        "csharp": ("C#", ("cs",)),
+        "kotlin": ("Kotlin", ("kt",)),
+        "rust": ("Rust", ("rs",)),
+        "pascal": ("Pascal", ("pas",)),
+    }
+
     problem = models.ForeignKey(
         "Problem",
         related_name="signature_graders",
@@ -386,11 +399,7 @@ class ProblemSignatureGrader(models.Model):
     )
     language = models.CharField(
         max_length=10,
-        choices=(
-            ("c", "C/C++"),
-            ("java", "Java"),
-            ("python", "Python"),
-        ),
+        choices=[(key, label) for key, (label, _) in HANDLERS.items()],
         verbose_name=_("signature language"),
     )
     handler = models.FileField(
@@ -398,7 +407,11 @@ class ProblemSignatureGrader(models.Model):
         storage=problem_data_storage,
         upload_to=problem_directory_file,
         validators=[
-            FileExtensionValidator(allowed_extensions=["cpp", "c", "java", "py"])
+            FileExtensionValidator(
+                allowed_extensions=[
+                    ext for _, extensions in HANDLERS.values() for ext in extensions
+                ]
+            )
         ],
     )
     header = models.FileField(
