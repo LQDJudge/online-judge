@@ -30,6 +30,12 @@ SIGNATURE_RUNTIMES = {
         ("JAVA", "JAVA8", "JAVA9", "JAVA10", "JAVA11", "JAVA15", "JAVA17")
     ),
     "python": frozenset(("PY2", "PY3", "PYPY", "PYPY3")),
+    "go": frozenset(("GO",)),
+    "javascript": frozenset(("NODEJS",)),
+    "csharp": frozenset(("MONOCS",)),
+    "kotlin": frozenset(("KOTLIN",)),
+    "rust": frozenset(("RUST",)),
+    "pascal": frozenset(("PAS", "PASTHEMIS")),
 }
 
 
@@ -63,7 +69,7 @@ def relevant_signature_config(config, runtime_keys, *, include_pretests=False):
         if "c" not in families:
             group.pop("entry", None)
             group.pop("header", None)
-        for family in ("java", "python"):
-            if family not in families:
+        for family in SIGNATURE_RUNTIMES:
+            if family != "c" and family not in families:
                 group.pop(family, None)
     return result

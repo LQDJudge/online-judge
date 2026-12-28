@@ -346,8 +346,8 @@ int main() {
 
 **Bài nộp của thí sinh:**
 ```cpp
-int solve(int n) {
-    return  n * 2;
+long long solve(long long n) {
+    return n * 2;
 }
 ```
 
@@ -402,13 +402,40 @@ public class Solution {
 }
 ```
 
+### Các ngôn ngữ khác {#ioi-signature-other}
+
+Thêm một handler cho mỗi ngôn ngữ được phép nộp bài. Handler chứa chương trình chính. Thí sinh chỉ nộp một file cài đặt hàm. Với bài Communication, các handler giao tiếp với cùng một manager viết bằng C++. Nhớ flush sau mỗi lần gửi kết quả trước khi đọc thông điệp tiếp theo.
+
+| Ngôn ngữ | Handler | Trong handler | Bài nộp của thí sinh |
+| --- | --- | --- | --- |
+| Go | `grader.go` | `package main` | `package main` + `func solve(n int) int { return 2 * n }` |
+| JavaScript (Node.js) | `grader.js` | `const { solve } = require('./solution')` | `exports.solve = n => 2 * n` |
+| C# (Mono) | `grader.cs` | `Solution.Solve(n)` | `class Solution { public static int Solve(int n) => 2 * n; }` |
+| Kotlin | `grader.kt` | `solve(n)` | `fun solve(n: Int) = 2 * n` |
+| Rust | `grader.rs` | `mod solution;` + `solution::solve(n)` | `pub fn solve(n: i32) -> i32 { 2 * n }` |
+| Pascal | `grader.pas` | `uses solution;` | `unit solution;` |
+
+Judge lưu bài nộp Pascal vào file `solution.pas`. Khai báo hàm ở phần interface và cài đặt hàm ở phần implementation.
+
+```pascal
+unit solution;
+interface
+function Solve(n: LongInt): LongInt;
+implementation
+function Solve(n: LongInt): LongInt;
+begin
+  Solve := 2 * n;
+end;
+end.
+```
+
 ### Import bài IOI {#importing-ioi-tasks}
 
 LQDOJ hỗ trợ đầy đủ các bài kiểu IOI: signature grader, chia subtask all-or-nothing, và bài tương tác / nhiều tiến trình.
 
 1. **Test data** — upload ZIP test ở mục "File zip chứa test".
 2. **Checker** — chọn **Checker** = **Testlib (CMS / IOI)** rồi upload `checker.cpp` của bài. **Trước khi upload, đổi `#include "testlib.h"` thành `#include "testlib_ioi.h"`** — IOI dùng một bản testlib tuỳ biến, trên judge đã được cài sẵn là `testlib_ioi.h`.
-3. **Signature grader** — bật **Nộp bài bằng hàm?**, thêm một dòng cho mỗi ngôn ngữ kèm `grader.cpp` + file header của bài (ví dụ `festival.h`) — cùng giao diện như phần signature grader cơ bản ở trên.
+3. **Signature grader** — bật **Nộp bài bằng hàm?**, thêm một dòng cho mỗi ngôn ngữ kèm handler tương ứng. Chỉ C/C++ cần file header (ví dụ `festival.h`).
 4. **Bài tương tác** — nếu gói IOI có kèm `manager.cpp` (bài thuộc dạng tương tác), tick **Bài Communication**, upload `manager.cpp` sau khi cũng đổi `#include "testlib.h"` thành `#include "testlib_ioi.h"`, rồi đặt **Số tiến trình** = `1` cho bài tương tác thông thường hoặc `2` cho bài hai pha encode/decode.
 5. **Chia subtask** — vào **Tự động điền test**, chọn chế độ **ICPC**, mỗi batch ứng với một subtask kèm tổng điểm. Chế độ ICPC chấm all-or-nothing cho mỗi batch — đúng kiểu IOI.
 
