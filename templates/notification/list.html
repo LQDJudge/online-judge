@@ -177,7 +177,13 @@
                   {% set notification_extra = notification.extra_data or {} %}
                   {% set notification_type = notification_extra.get("type") %}
                   {% set notification_room = notification_extra.get("room_name") %}
-                  {% if notification_type == "room_added" and notification_room %}
+                  {% if notification.category == "recap" %}
+                    {% if recap_available() %}
+                      <a href="{{ url('recap') }}" data-force_new_page="1">{{ _("🎁 A little gift from LQDOJ! Take a look back at your 2026 journey.") }}</a>
+                    {% else %}
+                      {{ _("LQDOJ Wrapped 2026 has ended.") }}
+                    {% endif %}
+                  {% elif notification_type == "room_added" and notification_room %}
                     {% set room = notification_room %}
                     <a href="{{ url('chat', notification_extra.get('room_id')) }}">{% trans %}You were added to {{ room }}.{% endtrans %}</a>
                   {% elif notification_type == "room_role_changed" and notification_room and notification_extra.get("role") %}

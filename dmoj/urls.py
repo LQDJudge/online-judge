@@ -62,6 +62,7 @@ from judge.views import (
     email,
     custom_file_upload,
     quiz,
+    recap,
     theme,
     direct_upload,
 )
@@ -679,6 +680,7 @@ urlpatterns = [
             ]
         ),
     ),
+    re_path(r"^recap/$", recap.recap, name="recap"),
     re_path(r"^user$", user.UserAboutPage.as_view(), name="user_page"),
     re_path(r"^edit/profile/$", user.edit_profile, name="user_edit_profile"),
     re_path(r"^theme/$", theme.ThemeSettingsView.as_view(), name="theme_settings"),

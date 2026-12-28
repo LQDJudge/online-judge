@@ -9,6 +9,7 @@ from statici18n.templatetags.statici18n import inlinei18n
 from django.conf import settings
 
 from judge.highlight_code import highlight_code
+from judge.models.recap import recap_available
 from judge.user_translations import gettext
 from . import (
     camo,
@@ -30,6 +31,7 @@ from . import (
 )
 from . import registry
 
+registry.function("recap_available", recap_available)
 registry.function("str", str)
 registry.filter("str", str)
 registry.filter("json", json.dumps)

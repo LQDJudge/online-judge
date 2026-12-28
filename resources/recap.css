@@ -1,0 +1,1188 @@
+@charset "UTF-8";
+:root {
+  --night: rgb(8.415, 18.0965, 42.585);
+  --ink: rgb(5.049, 10.8579, 25.551);
+  --mid: rgb(21.318, 45.6654, 90.882);
+  --sky: rgb(37.52126, 81.929278, 157.58274);
+  --lake: rgb(31.1355, 121.74295, 157.5645);
+  --pine: rgb(21.9088757396, 86.8720118343, 90.2911242604);
+  --teal: rgb(27.54, 156.06, 143.208);
+  --mint: rgb(117.453, 244.647, 212.8485);
+  --snow: #fff;
+  --frost: rgb(215.9912195122, 245.1449756098, 253.2087804878);
+  --mist: rgb(167.3229146341, 195.2750817073, 212.6270853659);
+  --ice: rgb(142.8497560976, 215.9667560976, 249.8502439024);
+  --lilac: rgb(150.999804878, 137.9736585366, 249.6263414634);
+  --gold: rgb(255, 209.1, 102);
+  --lemon: rgb(255, 232.968, 181.56);
+  --orange: rgb(229.62, 146.073, 62.52);
+  --red: rgb(247.248, 68.952, 92.7248);
+  --ruby: rgb(209.15904, 33.09696, 44.507904);
+  --rose: rgb(250.81392, 154.53408, 167.371392);
+}
+
+@font-face {
+  font-family: Wrapped;
+  src: url("recap/Lato-Black.ttf") format("truetype");
+  font-display: swap;
+}
+.recap {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--night);
+  color: var(--snow);
+  font: 18px/1.35 Wrapped, sans-serif;
+  isolation: isolate;
+  overflow: hidden;
+  color-scheme: dark;
+  --accent: var(--gold);
+}
+.recap,
+.recap * {
+  box-sizing: border-box;
+}
+.recap [hidden] {
+  display: none !important;
+}
+.recap[data-scene=mix-2], .recap[data-scene=mix-6] {
+  --accent: var(--mint);
+}
+.recap[data-scene=skymaze], .recap[data-scene=mix-5] {
+  --accent: var(--lemon);
+}
+.recap[data-scene=mix-8] {
+  --accent: var(--ice);
+}
+.recap .landscape,
+.recap .snow,
+.recap #skyshow {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: -1;
+}
+.recap .landscape {
+  z-index: -2;
+  background: center/cover no-repeat;
+}
+.recap .landscape::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgba(8, 18, 42, 0.64), transparent 24%, transparent 65%, rgba(5, 11, 26, 0.78)), linear-gradient(90deg, rgba(5, 11, 26, 0.78) 0%, rgba(5, 11, 26, 0.67) 38%, rgba(5, 11, 26, 0.1) 96%);
+}
+.recap[data-topic=welcome] .landscape::after, .recap[data-topic=milestone] .landscape::after, .recap[data-topic=farewell]:not(:has(.portrait)) .landscape::after {
+  background: linear-gradient(rgba(8, 18, 42, 0.64), transparent 50%, rgba(5, 11, 26, 0.78)), radial-gradient(ellipse at center, rgba(5, 11, 26, 0.78), rgba(8, 18, 42, 0.36) 45%, transparent 85%);
+}
+.recap[data-topic=welcome] .story, .recap[data-topic=milestone] .story, .recap[data-topic=farewell]:not(:has(.portrait)) .story {
+  display: flex;
+  justify-content: center;
+  text-align: center;
+}
+.recap[data-topic=welcome] .chapter, .recap[data-topic=milestone] .chapter, .recap[data-topic=farewell]:not(:has(.portrait)) .chapter {
+  color: var(--snow);
+}
+.recap .snow i {
+  position: absolute;
+  top: -12px;
+  height: 4px;
+  width: 4px;
+  border-radius: 50%;
+  background: var(--snow);
+  opacity: 0.66;
+  animation: drift 12s linear infinite;
+}
+.recap[data-still] .snow {
+  display: none;
+}
+.recap[data-paused] :is(.snow i, .art img, .art svg) {
+  animation-play-state: paused !important;
+}
+.recap[data-still] * {
+  animation: none !important;
+  transition: none !important;
+}
+.recap button,
+.recap a {
+  color: inherit;
+  text-decoration: none;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.recap button,
+.recap .actions a {
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 40px;
+  background: rgba(8, 18, 42, 0.64);
+  min-width: 44px;
+  min-height: 44px;
+  padding: 7px 14px;
+}
+.recap button:hover,
+.recap .actions a:hover {
+  border-color: var(--snow);
+  background: var(--night);
+}
+.recap button:disabled,
+.recap .actions a:disabled {
+  opacity: 0.34;
+  cursor: default;
+}
+.recap button[aria-pressed=false],
+.recap .actions a[aria-pressed=false] {
+  opacity: 0.62;
+}
+.recap :focus-visible {
+  outline: 3px solid var(--mint);
+  outline-offset: 3px;
+}
+.recap header,
+.recap footer {
+  padding: clamp(14px, 3vh, 32px) clamp(16px, 4vw, 90px);
+}
+.recap header,
+.recap nav,
+.recap header a,
+.recap .buttons,
+.recap .actions,
+.recap form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.recap header,
+.recap form {
+  justify-content: space-between;
+}
+.recap header {
+  font-size: 16px;
+  letter-spacing: 0.1em;
+  text-shadow: 0 1px 7px rgba(5, 11, 26, 0.78);
+  padding-top: max(2.6vh, env(safe-area-inset-top));
+}
+.recap header img {
+  width: 36px;
+  height: 36px;
+}
+.recap header b {
+  color: var(--gold);
+}
+.recap .actions > *,
+.recap nav button {
+  padding: 0;
+  font-size: 23px;
+}
+.recap #music[aria-pressed=true] .muted,
+.recap #music[aria-pressed=false] .waves {
+  display: none;
+}
+.recap .actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  align-items: stretch;
+  gap: 8px;
+}
+.recap .actions a {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  color: var(--frost);
+  font-size: 19px;
+  letter-spacing: normal;
+}
+.recap main {
+  container-type: size;
+  overflow: auto;
+  -ms-scroll-chaining: none;
+      overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.recap section {
+  display: grid;
+  min-height: 100%;
+  align-items: center;
+}
+.recap .story {
+  margin: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 4vw;
+  width: min(86%, 1160px);
+  padding: 12px 0;
+  text-shadow: 0 2px 18px rgba(5, 11, 26, 0.78);
+}
+.recap h1,
+.recap h2,
+.recap h3,
+.recap p {
+  margin: 0;
+}
+.recap h1 {
+  font-size: min(22vw, 30vh, 256px);
+  line-height: 1;
+  letter-spacing: -0.055em;
+  color: var(--gold);
+  text-shadow: 0 5px 0 var(--night), 0 0 45px rgba(8, 18, 42, 0.64);
+}
+.recap h2 {
+  font-size: clamp(32px, min(4.2vw, 7vh), 72px);
+  line-height: 1.13;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.recap .copy {
+  min-width: 0;
+  animation: enter 0.6s ease backwards;
+}
+.recap .chapter {
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
+  color: var(--accent);
+  font-size: clamp(13px, 1.25vw, 20px);
+  margin-bottom: 16px;
+}
+.recap .copy p:not(.chapter) {
+  font: 600 clamp(17px, 1.65vw, 26px)/1.5 system-ui, sans-serif;
+  color: var(--frost);
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.recap .detail {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+.recap .detail:hover, .recap .detail:focus-visible {
+  color: var(--accent);
+}
+.recap .course-dates {
+  display: grid;
+  margin-top: clamp(12px, 3vh, 28px);
+  gap: clamp(6px, 1.6vh, 16px);
+  font-size: clamp(17px, min(2.3vw, 4.6vh), 30px);
+  color: var(--frost);
+}
+.recap .course-dates > div {
+  display: grid;
+  grid-template-columns: 8em auto;
+  text-align: left;
+}
+.recap .course-dates > div time {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.recap [data-topic=rated] .totals {
+  text-align: center;
+  text-wrap: balance;
+}
+.recap [data-topic=grandmaster] .story:has(.honors) {
+  grid-template-columns: 4fr 5fr;
+  gap: 2vw;
+}
+.recap .honors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(8px, 1.6vw, 26px);
+  text-align: center;
+}
+.recap .honors > div {
+  padding: 0 5% min(3vh, 24px);
+  background: linear-gradient(var(--night), rgba(5, 11, 26, 0.78));
+  border: 1px solid var(--gold);
+  border-radius: 50% 50% 14px 14px/15% 15% 14px 14px;
+  box-shadow: 0 8px 24px rgba(5, 11, 26, 0.78);
+  animation: spotlight 0.85s ease-out backwards;
+}
+.recap .honors > div:nth-child(2) {
+  animation-delay: 0.25s;
+}
+.recap .honors svg {
+  display: block;
+  width: 94%;
+  max-height: 20vh;
+  margin: -8% auto 4%;
+}
+.recap .honors strong {
+  display: block;
+  font-size: clamp(18px, min(2.4vw, 5vh), 38px);
+  color: var(--rose);
+  text-shadow: 0 0 20px var(--ruby);
+  overflow-wrap: anywhere;
+}
+.recap .honors small {
+  font-size: clamp(12px, 1.1vw, 18px);
+  margin-top: 0.6em;
+}
+.recap .honors b {
+  font-size: clamp(26px, min(3vw, 7vh), 46px);
+  color: var(--gold);
+}
+.recap .honors > div:only-child {
+  grid-column: 1/-1;
+  width: 55%;
+  justify-self: center;
+}
+.recap [data-topic=welcome] h1 {
+  animation: spotlight 1.7s ease-out backwards;
+}
+.recap [data-topic=welcome] .copy p:not(.chapter) {
+  font-size: clamp(16px, min(1.9vw, 3.4vh), 30px);
+  text-wrap: balance;
+}
+.recap [data-topic=welcome] .copy small {
+  margin-top: 6px;
+  font-size: clamp(13px, min(1.2vw, 2.2vh), 19px);
+  font-weight: 500;
+}
+.recap [data-topic=first] .hero {
+  transform-origin: top;
+  animation: turn-page 0.9s ease-out backwards;
+}
+.recap [data-topic=finish] .hero {
+  animation: climb 1.05s ease-out backwards;
+}
+.recap [data-topic=character] .portrait {
+  perspective: 1100px;
+  overflow: visible;
+}
+.recap [data-topic=character] .faces {
+  position: relative;
+  transform-style: preserve-3d;
+}
+.recap [data-topic=character] .faces canvas, .recap [data-topic=character] .faces button {
+  -webkit-backface-visibility: hidden;
+          backface-visibility: hidden;
+  border-radius: 3%;
+}
+.recap [data-topic=character] .faces canvas {
+  transform: rotateY(180deg);
+}
+.recap [data-topic=character] .faces:has(:disabled) {
+  transform: rotateY(180deg);
+  animation: reveal-card 0.9s ease-in-out;
+}
+.recap #flip {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  opacity: 1;
+  background: var(--night);
+  transition: box-shadow 0.25s;
+}
+.recap #flip:hover, .recap #flip:focus-visible {
+  box-shadow: 0 0 32px var(--lilac);
+}
+.recap #flip svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.recap #flip::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 38%, rgba(255, 255, 255, 0.28), transparent 62%);
+  animation: gleam 3s infinite ease-in-out;
+}
+.recap[data-paused] #flip::after {
+  animation-play-state: paused;
+}
+.recap[data-still] #flip::after {
+  display: none;
+}
+.recap #identity {
+  animation: enter 0.5s 0.36s backwards;
+}
+.recap [data-topic=character] .portrait:has(:disabled)::after {
+  content: "✦";
+  pointer-events: none;
+  position: absolute;
+  top: 12%;
+  left: 9%;
+  color: var(--lemon);
+  font-size: clamp(16px, 3vh, 30px);
+  text-shadow: 0 0 12px var(--gold), 9em 1em var(--gold), 2em 8em var(--snow), 7em 7em var(--gold);
+  opacity: 0;
+  animation: shimmer 1.6s ease-out 0.55s;
+}
+.recap [data-topic=farewell] .portrait {
+  animation: float 5s ease-in-out infinite;
+}
+.recap .totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(12px, 2.5vh, 26px) 12px;
+  margin-top: clamp(12px, 3vh, 30px);
+  font-variant-numeric: tabular-nums;
+}
+.recap .totals b {
+  display: block;
+  font-size: clamp(25px, min(4.4vw, 8vh), 62px);
+  color: var(--accent);
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+}
+.recap .totals small {
+  margin-top: 4px;
+  font-size: clamp(14px, 1.18vw, 20px);
+}
+.recap .totals:where(:has(> :last-child:nth-child(3))) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.recap [data-topic=authored] .totals > :nth-child(5):last-child {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.recap [data-topic=community] .totals {
+  grid-template-columns: -webkit-max-content minmax(0, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: clamp(6px, 1.6vh, 16px) 16px;
+}
+.recap [data-topic=community] .totals > div {
+  display: contents;
+}
+.recap [data-topic=community] .totals b {
+  font-size: clamp(22px, min(3.4vw, 6.5vh), 48px);
+  text-align: right;
+}
+.recap [data-topic=community] .totals small {
+  text-align: left;
+}
+.recap .hero {
+  display: block;
+  margin-top: 20px;
+  font-size: min(9vw, 15vh, 144px);
+  line-height: 1.02;
+  color: var(--accent);
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+.recap .phrase {
+  font-size: clamp(28px, 5vw, 82px);
+}
+.recap .more {
+  display: flex;
+  gap: 24px;
+  margin-top: 22px;
+}
+.recap .more b {
+  font-size: 1.65em;
+  color: var(--accent);
+}
+.recap small {
+  display: block;
+  font: 600 0.86em/1.45 system-ui, sans-serif;
+  color: var(--frost);
+  overflow-wrap: anywhere;
+}
+.recap #start,
+.recap .primary,
+.recap #play {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--night);
+  text-shadow: none;
+}
+.recap #start {
+  margin-top: 4vh;
+  padding: 16px 32px;
+  font-size: 1.12em;
+}
+.recap .primary:hover,
+.recap #play:hover,
+.recap #start:hover {
+  background: var(--lemon);
+}
+.recap #quiz {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 24px;
+}
+.recap #quiz button {
+  font-size: 0.9em;
+}
+.recap #skip {
+  color: var(--gold);
+}
+.recap .art,
+.recap .portrait {
+  justify-self: center;
+  animation: enter 0.6s ease backwards;
+}
+.recap .art {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  -webkit-filter: drop-shadow(0 8px 19px rgba(8, 18, 42, 0.64));
+          filter: drop-shadow(0 8px 19px rgba(8, 18, 42, 0.64));
+}
+.recap .art img,
+.recap .art svg {
+  display: block;
+  max-height: 54vh;
+  width: 100%;
+  -o-object-fit: contain;
+     object-fit: contain;
+  animation: float 5s ease-in-out infinite;
+}
+.recap .bars,
+.recap .trail,
+.recap .chart {
+  padding: 1.4em;
+  background: rgba(5, 11, 26, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 22px;
+  width: 100%;
+}
+.recap .bars:has(> :nth-child(5)) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+}
+.recap .bars:has(> :nth-child(5)) div {
+  margin: 0;
+}
+.recap .bars div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.recap .bars div + div {
+  margin-top: 16px;
+}
+.recap progress {
+  -webkit-appearance: none;
+          appearance: none;
+  grid-column: 1/-1;
+  width: 100%;
+  height: 10px;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--sky);
+  accent-color: var(--mint);
+}
+.recap progress::-webkit-progress-bar {
+  background: var(--sky);
+}
+.recap progress::-webkit-progress-value {
+  background: var(--mint);
+}
+.recap .trail {
+  display: flex;
+  justify-content: space-around;
+  text-align: center;
+  gap: 5px;
+  color: var(--rose);
+}
+.recap .trail span:last-child {
+  color: var(--mint);
+}
+.recap .portrait {
+  position: relative;
+  width: min(100%, 47vh, 510px);
+  overflow: hidden;
+  border-radius: 3%;
+  box-shadow: 0 8px 50px rgba(5, 11, 26, 0.78);
+}
+.recap .portrait .enlarge {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 3%;
+  background: transparent;
+  cursor: zoom-in;
+  place-items: start end;
+  padding: 8px;
+}
+.recap .portrait .enlarge svg {
+  width: 30px;
+  padding: 5px;
+  border-radius: 50%;
+  background: rgba(5, 11, 26, 0.78);
+  opacity: 0;
+}
+.recap .portrait .enlarge:hover svg, .recap .portrait .enlarge:focus-visible svg {
+  opacity: 1;
+}
+.recap .portrait:has(#flip:enabled) .enlarge {
+  display: none;
+}
+.recap .portrait canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.recap [data-topic=farewell]:not(:has(.portrait)) .copy p {
+  text-wrap: balance;
+}
+.recap [data-topic=farewell]:not(:has(.portrait)) #replay {
+  margin-top: clamp(22px, 4vh, 42px);
+}
+.recap [data-topic=farewell] .buttons {
+  margin: 18px 0;
+  flex-wrap: wrap;
+}
+.recap [data-topic=milestone] .hero {
+  font-size: min(14vw, 23vh);
+  color: var(--gold);
+}
+.recap :is([data-topic=grandmaster], [data-topic=featured], [data-topic=announcements]) .story {
+  grid-template-columns: 3fr 2fr;
+}
+.recap nav, .recap .actions {
+  transition: opacity 0.3s;
+}
+.recap #track {
+  transition: transform 0.3s;
+}
+.recap[data-idle]:not(:has(nav :focus-visible, .actions :focus-visible)) nav, .recap[data-idle]:not(:has(nav :focus-visible, .actions :focus-visible)) .actions {
+  opacity: 0;
+  pointer-events: none;
+}
+.recap[data-idle]:not(:has(nav :focus-visible, .actions :focus-visible)) #track {
+  transform: translateY(clamp(40px, 7vh, 60px));
+}
+.recap footer {
+  padding-bottom: max(2.6vh, env(safe-area-inset-bottom));
+  text-shadow: 0 2px 10px rgba(5, 11, 26, 0.78);
+}
+.recap #track {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+.recap #track span {
+  flex: 1;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.recap #track i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  transform: scaleX(0);
+}
+.recap nav {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  font-size: 15px;
+}
+.recap #position {
+  text-align: right;
+  letter-spacing: 0.12em;
+}
+.recap #play {
+  width: 50px;
+  height: 50px;
+  font-size: 18px;
+}
+.recap dialog {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 22px;
+  background: var(--night);
+  color: var(--snow);
+  max-height: 80dvh;
+  width: min(90vw, 530px);
+  padding: 0 20px 20px;
+}
+.recap #card-preview {
+  max-width: 100vw;
+  max-height: 100dvh;
+  width: -webkit-fit-content;
+  width: fit-content;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+}
+.recap #card-preview img {
+  display: block;
+  max-width: 98vw;
+  max-height: calc(100dvh - 70px);
+  margin: auto;
+  border-radius: 3%;
+}
+.recap #card-preview form {
+  justify-content: flex-end;
+  padding: 7px;
+  background: transparent;
+}
+.recap dialog::-ms-backdrop {
+  background: rgba(5, 11, 26, 0.78);
+}
+.recap dialog::backdrop {
+  background: rgba(5, 11, 26, 0.78);
+}
+.recap form {
+  position: -webkit-sticky;
+  position: sticky;
+  top: 0;
+  background: var(--night);
+  padding: 16px 0;
+}
+.recap dialog h2 {
+  font-size: 24px;
+}
+.recap h3 {
+  font-size: 15px;
+  color: var(--mint);
+  margin: 18px 0 6px;
+}
+.recap .jump {
+  display: block;
+  text-align: left;
+  width: 100%;
+  border: 0;
+  background: none;
+  border-radius: 10px;
+  font: 600 16px system-ui;
+}
+.recap .jump:hover,
+.recap .jump[aria-current] {
+  background: var(--mid);
+  color: var(--gold);
+}
+
+@keyframes reveal-card {
+  from {
+    transform: rotateY(0);
+  }
+  45% {
+    transform: translateZ(56px) rotateY(82deg) rotateZ(-4deg);
+  }
+  82% {
+    transform: rotateY(187deg);
+  }
+}
+@keyframes gleam {
+  0%, 15% {
+    transform: translateX(-100%);
+  }
+  75%, 100% {
+    transform: translateX(100%);
+  }
+}
+@keyframes shimmer {
+  0% {
+    transform: translateY(1em);
+  }
+  45% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-1.5em);
+  }
+}
+@keyframes spotlight {
+  from {
+    opacity: 0;
+    transform: scale(0.84);
+    -webkit-filter: brightness(1.8);
+            filter: brightness(1.8);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+@keyframes turn-page {
+  from {
+    opacity: 0;
+    transform: perspective(500px) rotateX(-80deg);
+  }
+}
+@keyframes climb {
+  from {
+    opacity: 0;
+    transform: translateY(0.7em);
+  }
+  75% {
+    transform: translateY(-0.08em);
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0.15;
+    transform: var(--recap-entry, translateY(16px));
+  }
+}
+@keyframes drift {
+  to {
+    transform: translate(6vw, 105vh);
+  }
+}
+@keyframes float {
+  50% {
+    transform: translateY(-8px);
+  }
+}
+@media (max-width: 700px) and (orientation: portrait), (max-aspect-ratio: 4/5) {
+  .recap {
+    font-size: 16px;
+  }
+  .recap header {
+    font-size: 12px;
+    letter-spacing: 0.05em;
+  }
+  .recap header a {
+    gap: 5px;
+  }
+  .recap header img {
+    width: 27px;
+    height: 27px;
+  }
+  .recap .actions {
+    gap: 5px;
+  }
+  .recap .actions > * {
+    min-width: 37px;
+    min-height: 37px;
+    font-size: 19px;
+  }
+  .recap .landscape::after {
+    background: linear-gradient(rgba(8, 18, 42, 0.64), rgba(5, 11, 26, 0.78) 30%, rgba(5, 11, 26, 0.18) 72%, rgba(5, 11, 26, 0.78));
+  }
+  .recap .story,
+  .recap :is([data-topic=grandmaster], [data-topic=featured], [data-topic=announcements]) .story {
+    width: 90%;
+    grid-template-columns: 100%;
+    text-align: center;
+    padding-block: 6px;
+    gap: 3cqh;
+  }
+  .recap .chapter {
+    font-size: 12px;
+    margin-bottom: 10px;
+  }
+  .recap h1 {
+    font-size: 33vw;
+  }
+  .recap h2 {
+    font-size: clamp(23px, min(7.8vw, 6cqh), 45px);
+  }
+  .recap .course-dates {
+    width: -webkit-fit-content;
+    width: fit-content;
+    margin-inline: auto;
+  }
+  .recap .totals b {
+    font-size: min(9vw, 5.5vh);
+  }
+  .recap .totals small {
+    font-size: clamp(12px, 3.5vw, 16px);
+  }
+  .recap [data-topic=community] .totals {
+    width: -webkit-fit-content;
+    width: fit-content;
+    max-width: 100%;
+    margin-inline: auto;
+  }
+  .recap .hero {
+    font-size: min(18vw, 10vh);
+    margin-top: 12px;
+  }
+  .recap .phrase {
+    font-size: min(10vw, 6vh);
+  }
+  .recap .copy p:not(.chapter) {
+    font-size: 16px;
+    line-height: 1.35;
+    margin-top: 7px;
+  }
+  .recap .more,
+  .recap .buttons,
+  .recap #quiz {
+    justify-content: center;
+    gap: 8px;
+  }
+  .recap .more {
+    margin-top: 12px;
+  }
+  .recap .more div {
+    flex: 1;
+  }
+  .recap .art {
+    max-width: min(100%, 50cqh);
+  }
+  .recap .art:has(.bars, .trail) {
+    max-width: 350px;
+  }
+  .recap .more b {
+    font-size: clamp(18px, 5.8vw, 24px);
+  }
+  .recap .art img,
+  .recap .art svg {
+    max-height: 38cqh;
+  }
+  .recap .chart {
+    padding: 12px;
+  }
+  .recap #quiz button {
+    font-size: 13px;
+    min-height: 34px;
+    padding: 4px 9px;
+  }
+  .recap #quiz {
+    margin-top: 10px;
+  }
+  .recap [data-topic=grandmaster] .story:has(.honors) {
+    grid-template-columns: 100%;
+    gap: 5vh;
+  }
+  .recap [data-topic=character] .story {
+    padding-block: 0;
+    gap: 1.5vh;
+  }
+  .recap [data-topic=authored] .totals > :last-child {
+    justify-content: center;
+  }
+  .recap .portrait {
+    width: min(95%, 40dvh, 48cqh);
+    grid-row: 1;
+  }
+  .recap [data-topic=farewell]:has(.portrait) .chapter,
+  .recap [data-topic=farewell]:has(.portrait) .copy p:not(#notice) {
+    display: none;
+  }
+  .recap [data-topic=farewell]:has(.portrait) .buttons {
+    gap: 6px;
+    margin: 10px 0;
+  }
+  .recap [data-topic=farewell]:has(.portrait) .buttons button {
+    padding-inline: 9px;
+    font-size: 14px;
+  }
+  .recap [data-topic=farewell]:has(.portrait) h2 {
+    font-size: 23px;
+  }
+  .recap nav {
+    font-size: 12px;
+  }
+  .recap #label {
+    overflow-wrap: anywhere;
+  }
+  .recap #track {
+    margin-bottom: 10px;
+    gap: 2px;
+  }
+  .recap #play {
+    width: 44px;
+    height: 44px;
+  }
+}
+@media (max-width: 700px), (max-height: 550px), (max-aspect-ratio: 4/5) {
+  .recap {
+    --recap-entry: scale(.96);
+  }
+  .recap .bars, .recap .trail {
+    padding: clamp(8px, 2cqh, 14px) 14px;
+    border-radius: 16px;
+    font-size: clamp(14px, 3cqh, 16px);
+  }
+  .recap .bars div {
+    gap: 3px 8px;
+  }
+  .recap .bars div + div {
+    margin-top: clamp(6px, 1.6cqh, 12px);
+  }
+  .recap .bars progress {
+    height: 7px;
+  }
+  .recap .trail {
+    justify-content: space-evenly;
+    flex-wrap: wrap;
+  }
+}
+@media (max-height: 600px) {
+  .recap header,
+  .recap footer {
+    padding-block: 7px;
+  }
+  .recap #track {
+    margin-bottom: 5px;
+  }
+  .recap button,
+  .recap .actions > * {
+    min-height: 34px;
+    min-width: 34px;
+    font-size: 15px;
+  }
+  .recap #play {
+    width: 36px;
+    height: 36px;
+  }
+  .recap .chapter {
+    font-size: 11px;
+    margin-bottom: 6px;
+  }
+  .recap .copy p:not(.chapter),
+  .recap .more {
+    font-size: 14px;
+    margin-top: 5px;
+  }
+}
+@media (max-height: 850px) and (orientation: portrait) {
+  .recap :is([data-topic=authored], [data-topic=rating]) .totals {
+    row-gap: 6px;
+    margin-top: 6px;
+  }
+  .recap :is([data-topic=authored], [data-topic=rating]) .story {
+    padding-block: 0;
+  }
+  .recap [data-topic=farewell]:has(.portrait) .buttons {
+    margin: 4px;
+  }
+  .recap [data-topic=farewell]:has(.portrait) .story {
+    gap: 8px;
+    padding: 0;
+  }
+}
+@media (max-width: 375px) and (orientation: portrait) {
+  .recap header {
+    padding-inline: 10px;
+    gap: 4px;
+    letter-spacing: 0;
+    font-size: 11px;
+  }
+  .recap header .actions {
+    gap: 3px;
+  }
+}
+@media (max-width: 360px) and (orientation: portrait) {
+  .recap [data-topic=farewell] .buttons button {
+    font-size: 13px;
+    padding-inline: 6px;
+  }
+}
+@media (max-height: 740px) and (orientation: portrait) {
+  .recap [data-topic=character] .portrait {
+    width: min(95%, 36dvh, 46cqh);
+  }
+  .recap [data-topic=farewell]:has(.portrait) h2 {
+    display: none;
+  }
+}
+@media (max-height: 660px) and (orientation: landscape) {
+  .recap [data-topic=authored] .totals {
+    row-gap: 6px;
+    margin-top: 6px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .recap header {
+    padding-block: 4px;
+  }
+  .recap .story {
+    padding: 0;
+    width: 92%;
+    gap: 3vw;
+  }
+  .recap .chapter {
+    margin-bottom: 2px;
+  }
+  .recap h1 {
+    font-size: 21vh;
+  }
+  .recap h2 {
+    font-size: min(6vh, 4vw);
+  }
+  .recap #start {
+    padding: 8px 20px;
+    margin-top: 10px;
+  }
+  .recap #quiz {
+    margin-top: 8px;
+    gap: 5px;
+  }
+  .recap #quiz button {
+    padding: 3px 8px;
+    min-height: 29px;
+    font-size: 12px;
+  }
+  .recap .hero {
+    font-size: 12vh;
+    margin-top: 8px;
+  }
+  .recap .phrase {
+    font-size: 8vh;
+  }
+  .recap .totals {
+    margin-top: 6px;
+    row-gap: 4px;
+  }
+  .recap .totals b {
+    font-size: min(4vw, 7vh);
+  }
+  .recap .totals small {
+    margin-top: 1px;
+    font-size: 12px;
+  }
+  .recap [data-topic=farewell] .buttons {
+    gap: 4px;
+    margin: 6px 0;
+  }
+  .recap [data-topic=farewell] .buttons button {
+    font-size: 13px;
+    padding: 4px 7px;
+  }
+  .recap .portrait {
+    width: min(92%, 44vh);
+  }
+}
+@media (min-width: 701px) and (min-aspect-ratio: 1/1) {
+  .recap .story:has(.art, .portrait) {
+    width: min(84%, 1000px, 182vh);
+    gap: min(2vw, 32px);
+  }
+  .recap .portrait,
+  .recap .art {
+    justify-self: start;
+  }
+  .recap .art:has(img, svg:not(.chart)) {
+    max-width: 84vh;
+  }
+  .recap .art img,
+  .recap .art svg:not(.chart) {
+    max-height: 61vh;
+  }
+}
+@media (min-width: 1100px) and (min-height: 660px) {
+  .recap .art svg:not(.chart) {
+    scale: 1.18;
+  }
+}
+.recap .art svg.calendar {
+  padding: min(1.2vw, 14px);
+  animation: none;
+  cursor: default;
+}
+
+/*# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VzIjpbIi4uL3Nhc3NfcHJvY2Vzc2VkL3JlY2FwLmNzcyIsIi4uL3Jlc291cmNlcy9yZWNhcC5zY3NzIl0sIm5hbWVzIjpbXSwibWFwcGluZ3MiOiJBQUFBLGdCQUFnQjtBQ0FoQjtFQUNJLG9DQUFBO0VBQ0Esa0NBQUE7RUFDQSxtQ0FBQTtFQUNBLDBDQUFBO0VBQ0EseUNBQUE7RUFDQSx3REFBQTtFQUNBLG1DQUFBO0VBQ0EsdUNBQUE7RUFDQSxZQUFBO0VBQ0EsNERBQUE7RUFDQSwyREFBQTtFQUNBLDBEQUFBO0VBQ0EsMkRBQUE7RUFDQSw0QkFBQTtFQUNBLGtDQUFBO0VBQ0EscUNBQUE7RUFDQSxvQ0FBQTtFQUNBLDJDQUFBO0VBQ0EsNkNBQUE7QURFSjs7QUNDQTtFQUNJLG9CQUFBO0VBQ0EsbURBQUE7RUFDQSxrQkFBQTtBREVKO0FDU0E7RUFDSSxTQUFBO0VBQ0EsYUFBQTtFQUNBLGNBQUE7RUFDQSxhQUFBO0VBQ0EsNENBQUE7RUFDQSx3QkFkSTtFQWVKLGtCQWRJO0VBZUosbUNBQ0E7RUFFQSxrQkFBQTtFQUNBLGdCQUFBO0VBQ0Esa0JBQUE7RUFDQSxxQkFBQTtBRFRKO0FDVUk7O0VBRUksc0JBQUE7QURSUjtBQ1VJO0VBQ0ksd0JBQUE7QURSUjtBQ1dJO0VBRUkscUJBQUE7QURWUjtBQ1lJO0VBRUksc0JBQUE7QURYUjtBQ2FJO0VBQ0ksb0JBQUE7QURYUjtBQ2FJOzs7RUFHSSxlQUFBO0VBQ0EsUUFBQTtFQUNBLFdBQUE7RUFDQSxZQUFBO0VBQ0Esb0JBQUE7RUFDQSxXQUFBO0FEWFI7QUNhSTtFQUNJLFdBQUE7RUFDQSxrQ0FBQTtBRFhSO0FDWVE7RUFDSSxXQUFBO0VBQ0Esa0JBQUE7RUFDQSxRQUFBO0VBQ0Esa05BQ0E7QURYWjtBQzRCUTtFQUNJLGlNQUNBO0FEM0JaO0FDbUNRO0VBQ0ksYUFBQTtFQUNBLHVCQUFBO0VBQ0Esa0JBQUE7QURqQ1o7QUNtQ1E7RUFDSSxrQkE1Rko7QUQyRFI7QUNvQ0k7RUFDSSxrQkFBQTtFQUNBLFVBQUE7RUFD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 */

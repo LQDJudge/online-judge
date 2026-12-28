@@ -2077,6 +2077,52 @@ body:has(.soft-listing-page) {
     }
 }
 
+#nav-container .recap-gift {
+    $gift-red: #dc2649;
+    $gift-gold: #ffbc28;
+    display: grid;
+    place-items: center;
+    flex: none;
+    min-height: 36px;
+
+    svg {
+        fill: $gift-red;
+        transform-origin: 50% 85%;
+    }
+
+    .lid {
+        fill: color.adjust($gift-red, $lightness: 9%);
+    }
+
+    .bow {
+        fill: none;
+        stroke: $gift-gold;
+        stroke-width: 2.5;
+        stroke-linejoin: round;
+    }
+
+    .ribbon {
+        fill: $gift-gold;
+    }
+
+    &:focus-visible {
+        outline: 2px solid $theme_color;
+        outline-offset: 2px;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        &:hover svg, &:focus-visible svg {
+            animation: recap-gift-wiggle 540ms ease-in-out;
+        }
+    }
+}
+
+@keyframes recap-gift-wiggle {
+    25% { transform: translateY(-3px) rotate(-12deg); }
+    50% { transform: translateY(-3px) rotate(10deg); }
+    75% { transform: rotate(-5deg); }
+}
+
 #christmas-tree {
     display: grid;
     flex: none;

@@ -53,6 +53,7 @@ class NotificationCategory(models.TextChoices):
     REVIEW_COMMENT = "review_comment", _("New review comment")
     CHAT_MUTE = "chat_mute", _("Chat moderation")
     ROOM_MEMBERSHIP = "room_membership", _("Room membership")
+    RECAP = "recap", _("LQDOJ Year in Review")
 
 
 class NotificationManager(models.Manager):
