@@ -52,6 +52,7 @@ from chat_box.services import (
     set_member_role,
     unban_member,
 )
+from chat_box.services.images import preview_images
 from chat_box.services.lobby_sync import set_lobby_moderator
 from chat_box.services.events import (
     authorized_event_room_ids,
@@ -426,7 +427,7 @@ def room_list_view(request):
             "room_type": room.room_type,
             "channel_kind": room.channel_kind,
             "unread_count": unread.get(room.id, 0),
-            "last_message": room.get_last_message(),
+            "last_message": preview_images(room.get_last_message()),
             "last_activity_at": (
                 room.last_activity_at.isoformat() if room.last_activity_at else None
             ),
