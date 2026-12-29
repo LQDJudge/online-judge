@@ -200,7 +200,7 @@ $(function () {
         divider.querySelector('button').onclick = get('hide-editor').onclick = () => toggleEditor(false);
         get('expand-editor').onclick = () => fullscreen(!editor.classList.contains('fullscreen'));
         root.addEventListener('keydown', event => {
-            if (event.key === 'Escape' && editor.classList.contains('fullscreen')) fullscreen(false);
+            if (event.key === 'Escape' && !event.defaultPrevented && editor.classList.contains('fullscreen')) fullscreen(false);
         });
         $(editor).on('editor:submitted', (_, result, version) => {
             fullscreen(false);
