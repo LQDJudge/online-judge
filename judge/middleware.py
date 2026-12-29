@@ -11,6 +11,7 @@ from django.db import connection
 from django.http import HttpResponseRedirect
 from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
+from django.utils.cache import patch_vary_headers
 from django.utils.translation import gettext as _
 
 from judge.cache_handler import (
@@ -123,7 +124,10 @@ class ContestMiddleware(object):
         request.contest_chat_locked = (
             request.in_contest and request.participation.contest.use_clarifications
         )
-        return self.get_response(request)
+        response = self.get_response(request)
+        if request.in_contest and request.method == "GET":
+            patch_vary_headers(response, ("X-Contest-Navigation",))
+        return response
 
 
 class DarkModeMiddleware(object):

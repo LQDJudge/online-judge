@@ -1,5 +1,5 @@
 {% set participating = request.in_contest and request.participation.contest_id == contest.id %}
-<div class="left-sidebar contest-tabs" {% if participating %}data-current-contest{% endif %}
+<div class="left-sidebar contest-tabs"
      {% if contest.use_clarifications and can_view_clarifications %}data-updates="{{ url('contest_clarification_ajax', contest.key) }}"{% endif %}>
   {% if can_access %}
     {{ make_tab_item('detail', 'fa fa-info-circle', url('contest_view', contest.key), _('Info')) }}

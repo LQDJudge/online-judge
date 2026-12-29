@@ -152,6 +152,32 @@ class ContestProblemsTest(TestCase):
         self.assertIsNone(hidden.select_one('td[solved="1"]'))
         self.assertIsNotNone(hidden.select_one("#contest-problems .fa-eye-slash"))
 
+    def test_contest_navbar_persists_on_ticket_and_ranking_pages(self):
+        participation = self._join()
+        problem_url = reverse("problem_detail", args=[self.problem.code])
+        ranking_url = reverse("contest_ranking", args=[self.contest.key])
+        ticket_url = reverse("new_problem_ticket", args=[self.problem.code])
+        for url in (
+            ticket_url,
+            ranking_url,
+            reverse("contest_problems", args=[self.contest.key]),
+        ):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                page = BeautifulSoup(response.content, "html.parser")
+                bar = page.select_one("#contest-context")
+                self.assertEqual(bar.select_one(".problem-button")["href"], problem_url)
+                self.assertEqual(
+                    bar.select_one(".context-ranking")["href"], ranking_url
+                )
+                self.assertIsNone(bar.select_one(".problem-button[aria-current]"))
+
+                partial = self.client.get(url, headers={"X-Contest-Navigation": "1"})
+                self.assertContains(partial, f'data-participation="{participation.pk}"')
+                self.assertNotContains(partial, 'id="contest-context"')
+                self.assertIn("X-Contest-Navigation", partial["Vary"])
+
     def test_editor_theme_follows_dark_mode_only_for_default_profile(self):
         self._join()
         url = reverse("problem_detail", args=[self.problem.code])

@@ -272,9 +272,20 @@ $(function () {
             clearTimeout(saving);
             saving = setTimeout(saveDraft, 300);
         });
-        window.addEventListener('pagehide', () => saveDraft());
-        window.addEventListener('content:leave', () => saveDraft(), {once: true});
     });
+    const persistDraft = () => saveDraft();
+    window.addEventListener('pagehide', persistDraft);
+    window.addEventListener('content:leave', () => {
+        persistDraft();
+        window.removeEventListener('pagehide', persistDraft);
+        ++revision;
+        job = null;
+        clearTimeout(pollTimer);
+        clearTimeout(cooldownTimer);
+        clearTimeout(countdownTimer);
+        editor?.destroy();
+        if (window.ace_source === editor) window.ace_source = null;
+    }, {once: true});
     if (!pane.hidden) initialize();
 
     function countdown(next) {

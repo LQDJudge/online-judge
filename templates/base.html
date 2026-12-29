@@ -329,10 +329,12 @@
       </aside>
     {% endif %}
     <div id="loading-bar"></div>
-    {% if request.in_contest %}
+    {% set render_contest_bar = request.in_contest and not request.headers.get('X-Contest-Navigation') %}
+    {% if render_contest_bar %}
       {% include "contest/bar.html" %}
     {% endif %}
-    <div id="page-container" class="{% block page_container_class %}{% endblock %}">
+    <div id="page-container" class="{% block page_container_class %}{% endblock %}"
+         {% if request.in_contest %}data-participation="{{ request.participation.pk }}"{% endif %}>
       <div id="media">
         {% block media %}{% endblock %}
       </div>
@@ -383,7 +385,7 @@
       <div id="js_media">
         {% block js_media %}{% endblock %}
       </div>
-      {% if request.in_contest %}
+      {% if render_contest_bar %}
         <script src="{{ static('contest-bar.js') }}"></script>
       {% endif %}
 

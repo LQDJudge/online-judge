@@ -219,7 +219,10 @@ $(function () {
     }
 
     // Socket messages are invalidations only. Always render server-filtered verdicts.
-    window.addEventListener('content:leave', stopHistory, {once: true});
+    window.addEventListener('content:leave', () => {
+        mobile.onchange = null;
+        stopHistory();
+    }, {once: true});
     function stopHistory() {
         clearTimeout(timer);
         historyRequest?.abort();

@@ -89,7 +89,6 @@ from judge.utils.opengraph import generate_opengraph
 from judge.utils.problems import (
     contest_attempted_ids,
     contest_completed_ids,
-    get_contest_problems,
     user_attempted_ids,
     user_completed_ids,
     get_related_problems,
@@ -349,32 +348,6 @@ class ProblemDetail(
             context["has_clarifications"] = clarifications.count() > 0
             context["clarifications"] = clarifications.order_by("-date")
 
-    def add_problem_switcher(self, context, problem):
-        participation = self.request.participation
-        contest = participation.contest
-        if not contest.can_see_problems(self.request.user):
-            return
-        # Keep quiz positions in the label sequence, but switch only between code editors.
-        tasks = [
-            (entry.problem, contest.get_label_for_problem(index))
-            for index, entry in enumerate(get_contest_problems(contest))
-            if entry.problem_id
-        ]
-        for index, (task, _) in enumerate(tasks):
-            if task.pk == problem.pk:
-                context["switch_index"] = index
-                break
-        else:
-            return
-        Problem.prefetch_cache_i18n_name(
-            self.request.LANGUAGE_CODE, *(task.pk for task, _ in tasks)
-        )
-        context["switch_problems"] = tasks
-        context["hide_progress"] = contest.format.has_hidden_subtasks
-        context["result_hidden_problem_ids"] = hidden_result_problem_ids(
-            contest, self.request.user
-        )
-
     @cached_property
     def in_contest(self):
         return self.request.in_contest and not self.editorial
@@ -440,7 +413,7 @@ class ProblemDetail(
                 )
 
         if contest_problem and self.request.in_contest:
-            self.add_problem_switcher(context, problem)
+            context["switch_problem_id"] = problem.pk
         self.add_clarifications(context, contest_problem)
         context["available_judges"] = Judge.objects.filter(
             online=True, problems=problem

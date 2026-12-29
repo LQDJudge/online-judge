@@ -1,33 +1,25 @@
+{% set switcher = contest_switcher() %}
+{% set switch_problems = switcher.tasks %}
 {% set problem_links %}
   {% for task, label in switch_problems %}
     {% set state, icon, status = '', '', '' %}
-    {% if hide_progress or task.id in result_hidden_problem_ids %}
+    {% if task.id in switcher.hidden %}
       {% set state, icon, status = 'hidden-result', 'eye-slash', _('Results hidden') %}
-    {% elif task.id in completed_problem_ids %}
+    {% elif task.id in switcher.solved %}
       {% set state, icon, status = 'solved', 'check', _('Solved') %}
-    {% elif task.id in attempted_problems %}
+    {% elif task.id in switcher.attempted %}
       {% set state, icon, status = 'attempted', 'minus-circle', _('Attempted') %}
     {% endif %}
     {% set name = task.translated_name(LANGUAGE_CODE) %}
     {% set description = label ~ '. ' ~ name ~ (' · ' ~ status if status else '') %}
-    <a class="problem-button {{ state }}" href="{{ url('problem_detail', task.code) }}"
-       {% if loop.index0 == switch_index %}aria-current="page"{% endif %}
+    <a class="problem-button {{ state }}" href="{{ url('problem_detail', task.get_code()) }}"
+       data-problem="{{ task.pk }}" {% if task.pk == switch_problem_id %}aria-current="page"{% endif %}
        title="{{ description }}" aria-label="{{ description }}" data-name="{{ label }}. {{ name }}">
       <b>{{ label }}</b> <span class="problem-name">{{ name }}</span>
       {% if icon %}<i class="fa fa-{{ icon }}" aria-hidden="true"></i>{% endif %}
     </a>
   {% endfor %}
 {% endset %}
-
-{% macro adjacent(index, rel, icon, caption) %}
-  {% if 0 <= index < switch_problems|length %}
-    {% set task = switch_problems[index][0] %}
-    <a rel="{{ rel }}" aria-label="{{ caption }}" title="{{ task.translated_name(LANGUAGE_CODE) }}"
-       href="{{ url('problem_detail', task.code) }}"><i class="fa fa-chevron-{{ icon }}"></i></a>
-  {% else %}
-    <span aria-hidden="true"><i class="fa fa-chevron-{{ icon }}"></i></span>
-  {% endif %}
-{% endmacro %}
 
 {% with part=request.participation, active=request.participation.contest %}
   <nav id="contest-context" aria-label="{{ _('Current contest') }}"
@@ -37,43 +29,42 @@
       <strong>{{ _('Spectating') if part.spectate else _('Virtual') if part.virtual else _('In contest') }}</strong>
       <span>{{ active.name }}</span>
     </a>
-    {% if not contest or contest.id != active.id %}
-      {% if switch_index is defined %}
-        <div class="context-problems problem-slot" data-solved="{{ _('Solved') }}" data-attempted="{{ _('Attempted') }}">
-          <div class="buttons-box">
-            <div class="problem-buttons">
-              <a class="all-tasks" aria-label="{{ _('All problems') }}" title="{{ _('All problems') }}"
-                 href="{{ url('contest_problems', active.key) }}"><i class="fa fa-list"></i></a>
-              {{ problem_links }}
-            </div>
-          </div>
-          <div class="jump">
-            {{ adjacent(switch_index-1, 'prev', 'left', _('Previous problem')) }}
-            <details>
-              <summary aria-label="{{ _('Switch problem') }}">
-                <i class="fa fa-list"></i> {{ switch_problems[switch_index][1] }} / {{ switch_problems|length }}
-                <i class="fa fa-angle-down"></i>
-              </summary>
-              <div class="choices">
-                <a class="full-list" href="{{ url('contest_problems', active.key) }}">{{ _('All problems') }} <i class="fa fa-arrow-right"></i></a>
-                <div class="choices-scroll">{{ problem_links }}</div>
-              </div>
-            </details>
-            {{ adjacent(switch_index+1, 'next', 'right', _('Next problem')) }}
+    {% if switch_problems %}
+      <div class="context-problems problem-slot" data-solved="{{ _('Solved') }}" data-attempted="{{ _('Attempted') }}">
+        <div class="buttons-box">
+          <div class="problem-buttons">
+            <a class="all-tasks" aria-label="{{ _('All problems') }}" title="{{ _('All problems') }}"
+               href="{{ url('contest_problems', active.key) }}"><i class="fa fa-list"></i></a>
+            {{ problem_links }}
           </div>
         </div>
-      {% else %}
-        <a class="context-problems" href="{{ url('contest_problems', active.key) }}">{{ _('Problems') }}</a>
-      {% endif %}
-      <div class="contest-actions">
-        {% if active.use_clarifications %}
-          <a class="context-notices" aria-label="{{ _('Updates') }}" title="{{ _('Updates') }}" href="{{ url('contest_updates', active.key) }}"><i class="fa fa-bell"></i> {{ _('Updates') }}</a>
-        {% endif %}
-        {% if active.can_see_own_scoreboard(request.user) %}
-          <a class="context-ranking" aria-label="{{ _('Rankings') }}" title="{{ _('Rankings') }}" href="{{ url('contest_ranking', active.key) }}"><i class="fa fa-bar-chart"></i> {{ _('Rankings') }}</a>
-        {% endif %}
+        <div class="jump">
+          <a rel="prev" aria-label="{{ _('Previous problem') }}" hidden><i class="fa fa-chevron-left"></i></a>
+          <details>
+            <summary aria-label="{{ _('Switch problem') }}">
+              <i class="fa fa-list"></i>
+              <span>{{ _('Problems') }}</span>
+              <i class="fa fa-angle-down"></i>
+            </summary>
+            <div class="choices">
+              <a class="full-list" href="{{ url('contest_problems', active.key) }}">{{ _('All problems') }} <i class="fa fa-arrow-right"></i></a>
+              <div class="choices-scroll">{{ problem_links }}</div>
+            </div>
+          </details>
+          <a rel="next" aria-label="{{ _('Next problem') }}" hidden><i class="fa fa-chevron-right"></i></a>
+        </div>
       </div>
+    {% else %}
+      <a class="context-problems" href="{{ url('contest_problems', active.key) }}">{{ _('Problems') }}</a>
     {% endif %}
+    <div class="contest-actions">
+      {% if active.use_clarifications %}
+        <a class="context-notices" aria-label="{{ _('Updates') }}" title="{{ _('Updates') }}" href="{{ url('contest_updates', active.key) }}"><i class="fa fa-bell"></i> {{ _('Updates') }}</a>
+      {% endif %}
+      {% if active.can_see_own_scoreboard(request.user) %}
+        <a class="context-ranking" aria-label="{{ _('Rankings') }}" title="{{ _('Rankings') }}" href="{{ url('contest_ranking', active.key) }}"><i class="fa fa-bar-chart"></i> {{ _('Rankings') }}</a>
+      {% endif %}
+    </div>
     {% if part.time_remaining %}
       <time id="contest-time-remaining" datetime="{{ part.end_time.isoformat() }}" data-secs="{{ part.end_time.isoformat() }}"
             title="{{ part.end_time|date(_('F j, Y, G:i T')) }}">

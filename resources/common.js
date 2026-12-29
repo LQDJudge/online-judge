@@ -78,7 +78,7 @@ function count_down(label) {
         return s.substr(s.length - 2);
     }
 
-    var timer = setInterval(function () {
+    function tick() {
         var time = Math.max(0, Math.round((end_time - Date.now()) / 1000));
         if (time <= 0) {
             clearInterval(timer);
@@ -96,7 +96,9 @@ function count_down(label) {
         else
             label.text(pgettext('time format without day', '%h:%m:%s')
                 .replace('%h', format(h)).replace('%m', format(m)).replace('%s', format(s)));
-    }, 1000);
+    }
+    var timer = setInterval(tick, 1000);
+    tick();
 }
 
 // One clock for the page. Replacing a chat log (or a list via AJAX) must
@@ -226,40 +228,61 @@ function registerContestUpdates() {
     const target = document.querySelector('.left-sidebar[data-updates]') ||
         document.querySelector('#contest-context[data-updates]');
     const url = target?.dataset.updates;
+    if (contestPoll && contestPoll.url === url) {
+        contestPoll.showUnread();
+        return;
+    }
     if (contestPoll) clearInterval(contestPoll.timer);
     contestPoll = null;
     if (!url) return;
 
-    const poll = {};
+    const poll = {url, latest: 0, seen: 0, showUnread};
+    try { poll.seen = Number(sessionStorage.getItem(url)) || 0; } catch (_) {}
     contestPoll = poll;
+    function showUnread() {
+        // Opening Updates marks the rendered messages as read, even between polls.
+        const list = document.querySelector('.contest-clarifications');
+        if (list) {
+            for (const item of list.querySelectorAll('[data-update-id]')) {
+                poll.seen = Math.max(poll.seen, Number(item.dataset.updateId));
+            }
+            try { sessionStorage.setItem(url, poll.seen); } catch (_) {}
+        }
+        for (const nav of document.querySelectorAll('.left-sidebar[data-updates], #contest-context[data-updates]')) {
+            if (nav.dataset.updates === url) {
+                nav.querySelector('#clarifications-tab, .context-notices')?.classList.toggle('recent-notice', !list && poll.latest > poll.seen);
+            }
+        }
+    }
+    showUnread();
     async function get_clarifications() {
         if (poll.busy) return;
         poll.busy = true;
         try {
             const {latest} = await $.getJSON(url, {latest: 1});
-            if (poll !== contestPoll || !target.isConnected) return;
+            if (poll !== contestPoll) return;
+            poll.latest = latest;
             const list = document.querySelector('.contest-clarifications');
-            if (list) {
-                if (latest && !list.querySelector('[data-update-id="' + latest + '"]')) {
-                    const html = await $.get(location.href);
-                    if (poll !== contestPoll || !list.isConnected) return;
-                    const next = new DOMParser().parseFromString(html, 'text/html').querySelector('.contest-clarifications');
-                    if (!next) return;
-                    // Keep previously expanded messages open when new notices arrive.
-                    for (const item of list.querySelectorAll('[data-update-id]')) {
-                        next.querySelector('[data-update-id="' + item.dataset.updateId + '"]')?.replaceWith(item);
-                    }
-                    list.replaceWith(next);
-                    renderKatex(next);
-                    register_time($(next).find('.time-with-rel'));
+            if (list && latest && !list.querySelector('[data-update-id="' + latest + '"]')) {
+                const html = await $.get({url: location.href, headers: {'X-Contest-Navigation': '1'}});
+                if (poll !== contestPoll || !list.isConnected) return;
+                const next = new DOMParser().parseFromString(html, 'text/html').querySelector('.contest-clarifications');
+                if (!next) return;
+                // Keep previously expanded messages open when new notices arrive.
+                for (const item of list.querySelectorAll('[data-update-id]')) {
+                    next.querySelector('[data-update-id="' + item.dataset.updateId + '"]')?.replaceWith(item);
                 }
-                if (latest) sessionStorage.setItem(url, latest);
+                list.replaceWith(next);
+                renderKatex(next);
+                register_time($(next).find('.time-with-rel'));
             }
-            const unread = !list && latest > Number(sessionStorage.getItem(url));
-            target.querySelector('#clarifications-tab, .context-notices')?.classList.toggle('recent-notice', unread);
+            showUnread();
         } catch (error) {
             // A transient error can wait for the next poll.
-            if (error.status === 403) clearInterval(poll.timer);
+            if (error.status === 403 && contestPoll === poll) {
+                clearInterval(poll.timer);
+                contestPoll = null;
+            }
         } finally {
             poll.busy = false;
         }
@@ -815,8 +838,10 @@ function navigateTo(url, reload_container, force_new_page=false) {
     ];
 
     // Abort the actual jQuery request if the user changes tabs again.
+    const currentPage = document.getElementById('page-container');
     window.currentRequest = $.ajax({
         url: url,
+        headers: currentPage?.dataset.participation ? {'X-Contest-Navigation': '1'} : {},
         method: 'GET',
         dataType: 'html',
         success: function (data) {
@@ -831,7 +856,11 @@ function navigateTo(url, reload_container, force_new_page=false) {
                 // classes, just as a full document load would.
                 const nextDocument = new DOMParser().parseFromString(data, 'text/html');
                 const nextPage = nextDocument.getElementById('page-container');
-                const currentPage = document.getElementById('page-container');
+                // A join, exit or change of participation needs a fresh navbar and deadline.
+                if (currentPage?.dataset.participation !== nextPage?.dataset.participation) {
+                    window.location.href = url;
+                    return;
+                }
                 if (nextPage && currentPage) {
                     currentPage.className = nextPage.className;
                 }
@@ -845,6 +874,7 @@ function navigateTo(url, reload_container, force_new_page=false) {
                 }
 
                 $(reload_container).replaceWith(reload_content);
+                window.dispatchEvent(new Event('content:ready'));
                 $("#js_media").replaceWith($(data).find("#js_media").first());
 
                 $(document).prop('title', $(data).filter('title').text());
