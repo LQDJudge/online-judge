@@ -1,0 +1,111 @@
+{% set switcher = contest_switcher() %}
+{% set switch_problems = switcher.tasks %}
+{% set problem_links %}
+  {% for task, label in switch_problems %}
+    {% set state, icon, status = '', '', '' %}
+    {% if task.id in switcher.hidden %}
+      {% set state, icon, status = 'hidden-result', 'eye-slash', _('Results hidden') %}
+    {% elif task.id in switcher.solved %}
+      {% set state, icon, status = 'solved', 'check', _('Solved') %}
+    {% elif task.id in switcher.attempted %}
+      {% set state, icon, status = 'attempted', 'minus-circle', _('Attempted') %}
+    {% endif %}
+    {% set name = task.translated_name(LANGUAGE_CODE) %}
+    {% set description = label ~ '. ' ~ name ~ (' · ' ~ status if status else '') %}
+    <a class="problem-button {{ state }}" href="{{ url('problem_detail', task.get_code()) }}"
+       data-problem="{{ task.pk }}" {% if task.pk == switch_problem_id %}aria-current="page"{% endif %}
+       title="{{ description }}" aria-label="{{ description }}" data-name="{{ label }}. {{ name }}">
+      <b>{{ label }}</b> <span class="problem-name">{{ name }}</span>
+      {% if icon %}<i class="fa fa-{{ icon }}" aria-hidden="true"></i>{% endif %}
+    </a>
+  {% endfor %}
+{% endset %}
+
+{% with part=request.participation, active=request.participation.contest %}
+  {% set has_inbox = part.live and active.use_clarifications and switch_problems %}
+  <nav id="contest-context" aria-label="{{ _('Current contest') }}"
+       {% if active.use_clarifications %}data-updates="{{ url('contest_clarification_ajax', active.key) }}"{% endif %}>
+    <a class="active-name" href="{{ url('contest_view', active.key) }}">
+      <i class="fa fa-trophy"></i>
+      <strong>{{ _('Spectating') if part.spectate else _('Virtual') if part.virtual else _('In contest') }}</strong>
+      <span>{{ active.name }}</span>
+    </a>
+    {% if switch_problems %}
+      <div class="context-problems problem-slot" data-solved="{{ _('Solved') }}" data-attempted="{{ _('Attempted') }}">
+        <div class="buttons-box">
+          <div class="problem-buttons">
+            <a class="all-tasks" aria-label="{{ _('All problems') }}" title="{{ _('All problems') }}"
+               href="{{ url('contest_problems', active.key) }}"><i class="fa fa-list"></i></a>
+            {{ problem_links }}
+          </div>
+        </div>
+        <div class="jump">
+          <a rel="prev" aria-label="{{ _('Previous problem') }}" hidden><i class="fa fa-chevron-left"></i></a>
+          <details>
+            <summary aria-label="{{ _('Switch problem') }}">
+              <i class="fa fa-list"></i>
+              <span>{{ _('Problems') }}</span>
+              <i class="fa fa-angle-down"></i>
+            </summary>
+            <div class="choices">
+              <a class="full-list" href="{{ url('contest_problems', active.key) }}">{{ _('All problems') }} <i class="fa fa-arrow-right"></i></a>
+              <div class="choices-scroll">{{ problem_links }}</div>
+            </div>
+          </details>
+          <a rel="next" aria-label="{{ _('Next problem') }}" hidden><i class="fa fa-chevron-right"></i></a>
+        </div>
+      </div>
+    {% else %}
+      <a class="context-problems" href="{{ url('contest_problems', active.key) }}">{{ _('Problems') }}</a>
+    {% endif %}
+    <div class="contest-actions">
+      {% if active.use_clarifications %}
+        <a class="context-notices" aria-label="{{ _('Updates') }}" title="{{ _('Updates') }}" href="{{ url('contest_updates', active.key) }}"><i class="fa fa-bell"></i> {{ _('Updates') }}</a>
+      {% endif %}
+      {% if has_inbox %}
+        <button type="button" id="my-tickets" aria-haspopup="dialog" aria-controls="ticket-inbox"
+                title="{{ _('My tickets') }}" data-url="{{ url('contest_my_tickets', active.key) }}"
+                data-read="{{ url('notification_mark_read') }}">
+          <i class="fa fa-inbox" aria-hidden="true"></i> {{ _('My tickets') }}
+          <span class="ticket-count" aria-live="polite"></span>
+        </button>
+      {% endif %}
+      {% if active.can_see_own_scoreboard(request.user) %}
+        <a class="context-ranking" aria-label="{{ _('Rankings') }}" title="{{ _('Rankings') }}" href="{{ url('contest_ranking', active.key) }}"><i class="fa fa-bar-chart"></i> {{ _('Rankings') }}</a>
+      {% endif %}
+    </div>
+    {% if part.time_remaining %}
+      <time id="contest-time-remaining" datetime="{{ part.end_time.isoformat() }}" data-secs="{{ part.end_time.isoformat() }}"
+            title="{{ part.end_time|date(_('F j, Y, G:i T')) }}">
+        {% if part.time_remaining.total_seconds() <= 21600 %}
+          {{ part.time_remaining|timedelta('localized') }}
+        {% else %}
+          {{ _('Ends') }} {{ part.end_time|date(_('M j, H:i')) }}
+        {% endif %}
+      </time>
+    {% endif %}
+    {# Irreversible exits use the confirmation on the contest info page. #}
+    {% if part.spectate or (part.live and not part.requires_explicit_finish) %}
+      <form method="post" action="{{ url('contest_leave', active.key) }}">
+        {% csrf_token %}
+        <button class="action-btn outlined small">{{ _('Stop spectating') if part.spectate else _('Leave') }}</button>
+      </form>
+    {% endif %}
+  </nav>
+  {% if has_inbox %}
+    <div id="ticket-alert" role="status" hidden>
+      <button type="button" class="view-reply">
+        <i class="fa fa-inbox" aria-hidden="true"></i>
+        <span><strong>{{ _('New reply on Problem') }} <span data-label></span></strong><small></small></span>
+      </button>
+      <button type="button" data-close aria-label="{{ _('Dismiss') }}"><i class="fa fa-times"></i></button>
+    </div>
+    <dialog id="ticket-inbox" class="review-dialog" aria-label="{{ _('My tickets') }}"
+            data-loading="{{ _('Loading…') }}" data-error="{{ _('Could not load your tickets.') }}"
+            data-send-error="{{ _('Could not confirm delivery. Check your tickets before trying again.') }}">
+      <button type="button" data-close aria-label="{{ _('Close') }}"><i class="fa fa-times"></i></button>
+      <div data-inbox-content></div>
+      <div role="alert" class="red" hidden></div>
+    </dialog>
+  {% endif %}
+{% endwith %}

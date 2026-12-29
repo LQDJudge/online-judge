@@ -4,10 +4,10 @@ from itertools import chain
 
 from django import forms
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import (
     ImproperlyConfigured,
     PermissionDenied,
-    ValidationError,
 )
 from django.db.models import Max, Q
 from django.http import (
@@ -20,39 +20,39 @@ from django.http import (
 from django.shortcuts import get_object_or_404
 from django.template.defaultfilters import truncatechars
 from django.template.loader import get_template
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse
+from django.utils.decorators import method_decorator
 from django.utils.functional import cached_property
 from django.utils.html import escape, format_html, linebreaks
 from django.utils.safestring import mark_safe
-from django.utils.translation import gettext as _, gettext_lazy
+from django.utils.translation import gettext as _
 from django.views import View
+from django.views.decorators.cache import never_cache
 from django.views.generic import ListView
 from django.views.generic.detail import SingleObjectMixin
 
 from judge import event_poster as event
-from judge.models import Problem, Profile, Ticket, TicketMessage, BlogPost
+from judge.forms import TicketCommentForm, TicketForm
+from judge.models import Contest, Problem, Profile, Ticket, TicketMessage, BlogPost
 from reversion import revisions
 from reversion.models import Version
 from judge.utils.diggpaginator import DiggPaginator
-from judge.utils.tickets import filter_visible_tickets, own_ticket_filter
+from judge.utils.problems import contest_problem_labels
+from judge.utils.tickets import (
+    filter_visible_tickets,
+    own_ticket_filter,
+    participant_tickets,
+    unread_ticket_replies,
+)
 from judge.utils.views import SingleObjectFormView, TitleMixin, paginate_query_context
+from judge.views.contests import contest_navigation
 from judge.views.problem import ProblemMixin
 from judge.views.feed import HomeFeedView
-from judge.widgets import HeavyPreviewPageDownWidget, HeavySelect2MultipleWidget
+from judge.widgets import HeavySelect2MultipleWidget
 from judge.models.notification import Notification, NotificationCategory
 
-ticket_widget = (
-    forms.Textarea()
-    if HeavyPreviewPageDownWidget is None
-    else HeavyPreviewPageDownWidget(
-        preview=reverse_lazy("ticket_preview"),
-        preview_timeout=1000,
-        hide_preview_button=True,
-    )
-)
 
-
-def add_ticket_notifications(users, author, link, ticket):
+def add_ticket_notifications(users, author, link, ticket, message_id=None):
     html = f'<a href="{link}">{ticket.linked_item}</a>'
     users = set(users)
     if author in users:
@@ -62,25 +62,8 @@ def add_ticket_notifications(users, author, link, ticket):
         category=NotificationCategory.TICKET,
         html_link=html,
         author=author,
+        extra_data={"ticket_id": ticket.pk, "message_id": message_id},
     )
-
-
-class TicketForm(forms.Form):
-    title = forms.CharField(max_length=100, label=gettext_lazy("Ticket title"))
-    body = forms.CharField(widget=ticket_widget)
-
-    def __init__(self, request, *args, **kwargs):
-        self.request = request
-        super(TicketForm, self).__init__(*args, **kwargs)
-        self.fields["title"].widget.attrs.update({"placeholder": _("Ticket title")})
-        self.fields["body"].widget.attrs.update({"placeholder": _("Issue description")})
-
-    def clean(self):
-        if self.request is not None and self.request.user.is_authenticated:
-            profile = self.request.profile
-            if profile.mute:
-                raise ValidationError(_("Your part is silent, little toad."))
-        return super(TicketForm, self).clean()
 
 
 class NewTicketView(LoginRequiredMixin, SingleObjectFormView):
@@ -149,11 +132,15 @@ class NewProblemTicketView(ProblemMixin, TitleMixin, NewTicketView):
     def form_valid(self, form):
         if not self.object.is_accessible_by(self.request.user):
             raise Http404()
-        return super().form_valid(form)
+        response = super().form_valid(form)
+        if self.request.headers.get("X-Requested-With") == "TicketDialog":
+            return JsonResponse({"url": response.url}, status=201)
+        return response
 
-
-class TicketCommentForm(forms.Form):
-    body = forms.CharField(widget=ticket_widget)
+    def form_invalid(self, form):
+        if self.request.headers.get("X-Requested-With") == "TicketDialog":
+            return JsonResponse({"errors": form.errors}, status=400)
+        return super().form_invalid(form)
 
 
 class TicketMixin(object):
@@ -180,43 +167,170 @@ class TicketMixin(object):
         raise PermissionDenied()
 
 
-class TicketView(TitleMixin, LoginRequiredMixin, TicketMixin, SingleObjectFormView):
+class ContestTicketContext:
+    """Scope existing ticket access to problems in a managed contest."""
+
+    @cached_property
+    def ticket_contest(self):
+        key = self.request.GET.get("contest")
+        if not key:
+            return None
+        contest = get_object_or_404(Contest, key=key)
+        user = self.request.user
+        if not (
+            user.is_authenticated
+            and contest.use_clarifications
+            and contest.is_accessible_by(user)
+            and contest.can_manage_activity_by(user)
+            and contest.can_see_problems(user)
+        ):
+            raise PermissionDenied()
+        return contest
+
+    @cached_property
+    def problem_labels(self):
+        return contest_problem_labels(self.ticket_contest)
+
+    def get_queryset(self):
+        return self.scope_tickets(super().get_queryset())
+
+    def scope_tickets(self, queryset):
+        if self.ticket_contest:
+            queryset = queryset.filter(
+                content_type=ContentType.objects.get_for_model(Problem),
+                object_id__in=self.problem_labels,
+            )
+        return queryset
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        if self.ticket_contest:
+            context.update(contest_navigation(self.request, self.ticket_contest))
+            context["problem_labels"] = self.problem_labels
+        return context
+
+
+def post_ticket_reply(ticket, profile, body):
+    message = TicketMessage.objects.create(user=profile, body=body, ticket=ticket)
+
+    link = "%s#message-%d" % (reverse("ticket", args=[ticket.id]), message.id)
+
+    notify_list = list(chain(ticket.assignees.all(), [ticket.user]))
+    add_ticket_notifications(notify_list, message.user, link, ticket, message.pk)
+
+    if event.real:
+        event.post(
+            "tickets",
+            {
+                "type": "ticket-message",
+                "id": ticket.id,
+                "message": message.id,
+                "user": ticket.user_id,
+                "assignees": list(ticket.assignees.values_list("id", flat=True)),
+            },
+        )
+        event.post(
+            "ticket-%d" % ticket.id,
+            {
+                "type": "ticket-message",
+                "message": message.id,
+            },
+        )
+    return link
+
+
+@method_decorator(never_cache, name="dispatch")
+class ContestTicketInbox(LoginRequiredMixin, View):
+    """Private questions for the live participant, separate from the staff queue."""
+
+    @cached_property
+    def tickets(self):
+        part = self.request.participation
+        if not (
+            part
+            and part.live
+            and part.contest.key == self.kwargs["contest"]
+            and part.contest.use_clarifications
+            and part.contest.can_see_problems(self.request.user)
+        ):
+            raise PermissionDenied()
+        return participant_tickets(part)
+
+    def get_thread(self):
+        try:
+            pk = int(self.request.GET["ticket"])
+        except (KeyError, ValueError):
+            raise Http404()
+        if not 0 < pk < 2**63:
+            raise Http404()
+        return get_object_or_404(self.tickets, pk=pk)
+
+    def get(self, request, **kwargs):
+        if "ticket" in request.GET:
+            return self.render_inbox(ticket=self.get_thread())
+        tickets = list(
+            self.tickets.annotate(last_id=Max("message__id"))
+            .order_by("-last_id")
+            .prefetch_related("linked_item")
+        )
+        messages = TicketMessage.objects.in_bulk(
+            [t.last_id for t in tickets if t.last_id]
+        )
+        Problem.prefetch_cache_i18n_name(
+            request.LANGUAGE_CODE, *{ticket.object_id for ticket in tickets}
+        )
+        for ticket in tickets:
+            ticket.latest = messages.get(ticket.last_id)
+        return self.render_inbox(tickets=tickets)
+
+    def post(self, request, **kwargs):
+        ticket = self.get_thread()
+        if not ticket.is_open or request.profile.mute:
+            raise PermissionDenied()
+        form = TicketCommentForm(request.POST)
+        if not form.is_valid():
+            return JsonResponse({"errors": form.errors}, status=400)
+        post_ticket_reply(ticket, request.profile, form.cleaned_data["body"])
+        return self.render_inbox(ticket=ticket)
+
+    def render_inbox(self, *, ticket=None, tickets=None):
+        part = self.request.participation
+        replies = unread_ticket_replies(part)
+        context = {
+            "contest": part.contest,
+            "problem_labels": contest_problem_labels(part.contest),
+            "tickets": tickets,
+            "unread": {r["ticket"] for r in replies},
+            "ticket": ticket,
+            "ticket_messages": (
+                ticket.messages.select_related("user__user").order_by("pk")
+                if ticket
+                else ()
+            ),
+        }
+        html = get_template("ticket/inbox.html").render(context, self.request)
+        return JsonResponse({"html": html, "replies": replies})
+
+
+class TicketView(
+    TitleMixin,
+    LoginRequiredMixin,
+    ContestTicketContext,
+    TicketMixin,
+    SingleObjectFormView,
+):
     form_class = TicketCommentForm
     template_name = "ticket/ticket.html"
     context_object_name = "ticket"
 
     def form_valid(self, form):
-        message = TicketMessage(
-            user=self.request.profile,
-            body=form.cleaned_data["body"],
-            ticket=self.object,
+        link = post_ticket_reply(
+            self.object, self.request.profile, form.cleaned_data["body"]
         )
-        message.save()
-
-        link = "%s#message-%d" % (reverse("ticket", args=[self.object.id]), message.id)
-
-        notify_list = list(chain(self.object.assignees.all(), [self.object.user]))
-        add_ticket_notifications(notify_list, message.user, link, self.object)
-
-        if event.real:
-            event.post(
-                "tickets",
-                {
-                    "type": "ticket-message",
-                    "id": self.object.id,
-                    "message": message.id,
-                    "user": self.object.user_id,
-                    "assignees": list(
-                        self.object.assignees.values_list("id", flat=True)
-                    ),
-                },
-            )
-            event.post(
-                "ticket-%d" % self.object.id,
-                {
-                    "type": "ticket-message",
-                    "message": message.id,
-                },
+        if self.ticket_contest:
+            # Only the host's redirect carries the contest navigation.
+            return HttpResponseRedirect(
+                link.replace("#", f"?contest={self.ticket_contest.key}#", 1)
             )
         return HttpResponseRedirect(link)
 
@@ -480,7 +594,7 @@ class TicketBulkAssignView(LoginRequiredMixin, View):
         return JsonResponse({"success": True, "updated": updated})
 
 
-class TicketList(LoginRequiredMixin, ListView):
+class TicketList(LoginRequiredMixin, ContestTicketContext, ListView):
     model = Ticket
     template_name = "ticket/list.html"
     context_object_name = "tickets"
@@ -525,6 +639,8 @@ class TicketList(LoginRequiredMixin, ListView):
 
     def get_queryset(self):
         queryset = self._get_queryset()
+        if self.ticket_contest:
+            queryset = self.scope_tickets(queryset).prefetch_related("linked_item")
         if self.GET_with_session("own"):
             queryset = queryset.filter(own_ticket_filter(self.profile.id))
         elif not self.can_edit_all:
@@ -598,7 +714,7 @@ class ProblemTicketListView(TicketList):
         raise Http404()
 
 
-class TicketListDataAjax(TicketMixin, SingleObjectMixin, View):
+class TicketListDataAjax(ContestTicketContext, TicketMixin, SingleObjectMixin, View):
     def get(self, request, *args, **kwargs):
         try:
             self.kwargs["pk"] = request.GET["id"]
@@ -611,6 +727,10 @@ class TicketListDataAjax(TicketMixin, SingleObjectMixin, View):
                 "row": get_template("ticket/row.html").render(
                     {
                         "ticket": ticket,
+                        "contest": self.ticket_contest,
+                        "problem_labels": (
+                            self.problem_labels if self.ticket_contest else {}
+                        ),
                         "can_edit_all": request.user.has_perm("judge.change_ticket"),
                     },
                     request,

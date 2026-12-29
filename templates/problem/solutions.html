@@ -173,20 +173,22 @@
                   </div>
                 {% endif %}
 
-                {% for field in [form.is_public, form.publish_on, form.authors] %}
-                  <div class="problem-form-group">
-                    {{ field_label(field) }}
-                    {{ field }}
-                    {% if field.errors %}
-                      <div class="error-message">{{ field.errors }}</div>
-                    {% endif %}
-                  </div>
-                {% endfor %}
+                <div class="editorial-settings">
+                  {% for field in [form.is_public, form.publish_on, form.authors] %}
+                    <div class="problem-form-group">
+                      {{ field_label(field) }}
+                      {{ field }}
+                      {% if field.errors %}
+                        <div class="error-message">{{ field.errors }}</div>
+                      {% endif %}
+                    </div>
+                  {% endfor %}
 
-                {% include "widgets/comment_mode.html" %}
+                  {% include "widgets/comment_mode.html" %}
+                </div>
 
                 <!-- Auto Generate Solution Button (AI permission required) -->
-                {% if request.user|can_use_ai_features %}
+                {% if can_edit_problem and request.user|can_use_ai_features %}
                   <div class="problem-form-group">
                     <button type="button" id="generate-solution-btn" class="action-btn small" style="margin-right: 10px;">
                       <i class="fa fa-magic"></i> {{ _('Auto Generate Solution') }}
@@ -229,13 +231,16 @@
                 </div>
 
                 <div class="problem-form-actions">
-                  <button type="submit" class="action-btn">
-                    {% if existing_solution %}
-                      <i class="fa fa-save"></i> {{ _('Update Solution') }}
-                    {% else %}
-                      <i class="fa fa-plus"></i> {{ _('Add Solution') }}
-                    {% endif %}
-                  </button>
+                  {% if can_read_editorial %}
+                    <a href="{{ existing_solution.get_absolute_url() }}">{{ _('View editorial') }}</a>
+                  {% endif %}
+                  {% if can_edit_problem %}
+                    <button type="submit" class="action-btn small">
+                      <i class="fa fa-save"></i> {{ _('Save changes') if existing_solution else _('Save') }}
+                    </button>
+                  {% else %}
+                    <span class="gray"><i class="fa fa-lock"></i> {{ _('Read-only') }}</span>
+                  {% endif %}
                 </div>
               </form>
             </div>

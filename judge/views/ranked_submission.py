@@ -5,7 +5,7 @@ from django.utils.safestring import mark_safe
 from django.utils.translation import gettext as _
 
 from judge.utils.hidden_results import (
-    exclude_hidden_result_submissions,
+    hidden_result_submission_ids,
     get_result_data_with_hidden,
     is_problem_result_hidden,
 )
@@ -29,11 +29,15 @@ class RankedSubmissions(InfinitePaginationMixin, ProblemSubmissions):
     def get_queryset(self):
         queryset = super(RankedSubmissions, self).get_queryset()
 
-        if self.in_contest:
-            return queryset.order_by("-contest__points", "time")
-        else:
-            queryset = exclude_hidden_result_submissions(queryset, self.request.user)
-            return queryset.order_by("-case_points", "time")
+        # Ordering by private totals would disclose relative scores.
+        queryset = queryset.exclude(
+            pk__in=hidden_result_submission_ids(
+                self.request.user, include_subtasks=True
+            )
+        )
+        return queryset.order_by(
+            "-contest__points" if self.in_contest else "-case_points", "time"
+        )
 
     def get_title(self):
         return _("Best solutions for %s") % self.problem_name

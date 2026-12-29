@@ -830,59 +830,6 @@ noscript #noscript {
     border-left: 1px solid $border_gray;
 }
 
-#contest-info {
-    font-size: 1.25em;
-    z-index: 100000;
-    cursor: move;
-    position: fixed;
-    left: 20px;
-    top: 90%;
-    display: none;
-
-    a {
-        height: 1.4em;
-        padding: 0;
-        margin: 0;
-        color: white;
-        display: block;
-    }
-}
-
-#contest-info-main {
-    border-left: 5px dotted white;
-    background: rgba(0, 0, 0, 0.77);
-    padding: 10px 12px;
-    color: white;
-    display: inline;
-}
-
-#contest-info-toggle {
-    display: inline;
-    padding: 10px 12px;
-    border-radius: 0 10px 10px 0;
-    cursor: pointer;
-}
-
-.contest-info-toggle-mode-on {
-    background: rgba(0, 205, 0, 0.57);
-}
-
-.contest-info-toggle-mode-on:hover {
-    background: rgba(0, 205, 0, 0.97);
-}
-
-.contest-info-toggle-mode-off {
-    background: rgba(255, 0, 0, 0.57);
-}
-
-.contest-info-toggle-mode-off:hover {
-    background: rgba(255, 0, 0, 0.97);
-}
-
-#contest-time-remaining {
-    display: inline-block;
-}
-
 .spacer {
     display: inline-block;
     flex: 1 1 1px;
@@ -1695,8 +1642,8 @@ input::placeholder {
         max-width: 13%;
         min-width: 13%;
         position: fixed;
-        top: calc($navbar_height + 10px);
-        height: calc(100vh - $navbar_height - 20px);
+        top: calc($navbar_height + 10px + var(--contest-bar-height, 0px));
+        height: calc(100vh - $navbar_height - 20px - var(--contest-bar-height, 0px));
         overflow-y: auto;
         scrollbar-color: auto;
 

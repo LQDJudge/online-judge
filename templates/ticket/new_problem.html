@@ -1,7 +1,9 @@
 {% extends "ticket/new.html" %}
 
 {% block guideline_message %}
-  {% if not request.in_contest %}
+  {% if request.in_contest %}
+    <p>{{ _('The problem authors and authorized staff can read your ticket.') }}</p>
+  {% else %}
     <div class="alert alert-warning alert-dismissable">
       <a class="close">x</a>
       <b>{{ _('Thanks for opening a ticket!') }}</b>

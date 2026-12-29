@@ -78,18 +78,26 @@ function EventReceiver(socketUrl, channels, last_msg, onmessage, grant) {
   };
   
   // Handle page hide/show events
-  window.addEventListener('pagehide', () => {
+  const onHide = () => {
     if (socket) {
       socket.disconnect();
       socket = null;
     }
-  });
+  };
 
-  window.addEventListener('pageshow', (event) => {
+  const onShow = () => {
     if (!socket) {
       connect();
     }
-  });
+  };
+  window.addEventListener('pagehide', onHide);
+  window.addEventListener('pageshow', onShow);
+
+  this.destroy = () => {
+    window.removeEventListener('pagehide', onHide);
+    window.removeEventListener('pageshow', onShow);
+    this.disconnect();
+  };
 
   connect();
   

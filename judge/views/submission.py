@@ -1,3 +1,4 @@
+import json
 from collections import defaultdict
 from operator import attrgetter
 from urllib.parse import urlencode
@@ -8,7 +9,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.core.files.storage import default_storage
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.exceptions import PermissionDenied
-from django.db.models import Prefetch
+from django.db.models import Prefetch, prefetch_related_objects
 from django.db.models import Q
 from django.http import Http404
 from django.http import HttpResponse
@@ -53,9 +54,15 @@ from judge.utils.hidden_results import (
     get_result_data_with_hidden,
     hidden_result_submission_ids,
     is_problem_result_hidden,
+    hidden_subtask_formats,
     mark_hidden_result_submissions,
+    mark_submission_result_hidden,
 )
-from judge.utils.problems import _get_result_data
+from judge.utils.problems import (
+    _get_result_data,
+    contest_attempted_ids,
+    contest_completed_ids,
+)
 from judge.utils.raw_sql import join_sql_subquery, use_straight_join
 from judge.utils.submission_results import submission_result_url
 from judge.utils.views import DiggPaginatorMixin, paginate_query_context
@@ -63,6 +70,7 @@ from judge.utils.infinite_paginator import InfinitePaginationMixin
 from judge.utils.views import TitleMixin
 from judge.utils.timedelta import nice_repr
 from judge.views.contests import ContestMixin
+from judge.views.problem import editor_policy, editor_policy_data
 from judge.models.runtime import get_all_languages
 
 
@@ -98,6 +106,8 @@ def submission_related(queryset):
         "case_points",
         "case_total",
         "current_testcase",
+        "contest_object__format_name",
+        "contest_object__format_config",
         "contest_object__key",
         "contest_object__name",
         "contest_object__start_time",
@@ -211,18 +221,27 @@ def make_batch(batch, cases, batch_scoring=None, include_cases=True):
     return result
 
 
-def group_test_cases(submission, hidden_subtasks, include_cases=True):
-    cases = [c for c in submission.test_cases.all() if c.batch not in hidden_subtasks]
+def batch_scoring_by_problem(problem_ids):
+    # Batch numbers correspond to S rows in order within each problem.
+    scorings = defaultdict(dict)
+    for problem_id, scoring in (
+        ProblemTestCase.objects.filter(dataset_id__in=problem_ids, type="S")
+        .order_by("dataset_id", "order")
+        .values_list("dataset_id", "batch_scoring")
+    ):
+        batches = scorings[problem_id]
+        batches[len(batches) + 1] = scoring
+    return scorings
 
-    # Map batch number (1-indexed) → batch_scoring, for display hints.
-    batch_scorings = {
-        i + 1: scoring
-        for i, scoring in enumerate(
-            ProblemTestCase.objects.filter(dataset=submission.problem, type="S")
-            .order_by("order")
-            .values_list("batch_scoring", flat=True)
-        )
-    }
+
+def group_test_cases(
+    submission, hidden_subtasks, include_cases=True, batch_scorings=None
+):
+    cases = [c for c in submission.test_cases.all() if c.batch not in hidden_subtasks]
+    if batch_scorings is None:
+        batch_scorings = batch_scoring_by_problem([submission.problem_id])[
+            submission.problem_id
+        ]
 
     result = []
     buf = []
@@ -341,13 +360,28 @@ class SubmissionTestCaseQuery(SubmissionStatus):
         return super(SubmissionTestCaseQuery, self).get(request, *args, **kwargs)
 
 
-class SubmissionSourcePreview(SubmissionDetailBase):
+class SubmissionSourcePreview(SubmissionStatus):
     # Use the same access check as the full page without fetching test cases.
     queryset = SubmissionDetailBase.queryset.prefetch_related(None)
 
     def get(self, request, *args, **kwargs):
+        self.object = submission = self.get_object()
+        if request.GET.get("editor") == "1":
+            if not hasattr(submission, "source"):
+                raise Http404()
+            return JsonResponse(
+                {
+                    "source": submission.source.source,
+                    "highlighted_source": highlight_code(
+                        submission.source.source,
+                        submission.language.pygments,
+                        linenos=False,
+                    ),
+                },
+                headers={"Cache-Control": "private, no-store"},
+            )
         return JsonResponse(
-            {"highlighted_source": self.highlight_submission(self.get_object())},
+            {"highlighted_source": self.highlight_submission(submission)},
             headers={"Cache-Control": "private, no-store"},
         )
 
@@ -372,6 +406,51 @@ def abort_submission(request, submission):
     return HttpResponseRedirect(reverse("submission_status", args=(submission.id,)))
 
 
+def prepare_submission_rows(request, submissions):
+    """Apply the same viewer permissions to full lists, editor history and live rows."""
+    rows = list(submissions)
+    Profile.get_cached_instances(*[s.user_id for s in rows])
+    mark_hidden_result_submissions(rows, request.user)
+    hidden_by_contest = {}
+    partial = []
+    for sub in rows:
+        contest = sub.contest_object
+        if (
+            not contest
+            or not contest.format_class.has_hidden_subtasks
+            or getattr(sub, "_is_result_hidden", False)
+        ):
+            continue
+        if contest.pk not in hidden_by_contest:
+            hidden_by_contest[contest.pk] = (
+                None
+                if contest.can_manage_activity_by(request.user)
+                else contest.format.get_hidden_subtasks()
+            )
+        if hidden_by_contest[contest.pk] is not None:
+            mark_submission_result_hidden(sub)
+            if sub.status == "D":
+                partial.append(sub)
+
+    # Only these rows need case data. Never fall back to the private total
+    # if the contest link or the batch configuration is missing.
+    if partial:
+        prefetch_related_objects(partial, "contest", "test_cases")
+        scoring = batch_scoring_by_problem({s.problem_id for s in partial})
+        for sub in partial:
+            if not sub.contest_or_none:
+                continue
+            hidden = hidden_by_contest[sub.contest_object_id].get(
+                str(sub.contest.problem_id)
+            )
+            if hidden is None:
+                continue
+            batches = group_test_cases(sub, hidden, False, scoring[sub.problem_id])
+            sub.batches = [batch for batch in batches if batch["id"]]
+            sub.case_points = sum(batch["points"] for batch in sub.batches)
+    return rows
+
+
 class SubmissionsListBase(DiggPaginatorMixin, TitleMixin, ListView):
     model = Submission
     paginate_by = 50
@@ -383,6 +462,7 @@ class SubmissionsListBase(DiggPaginatorMixin, TitleMixin, ListView):
     template_name = "submission/list.html"
     context_object_name = "submissions"
     include_frozen = False
+    editor_history = False
     organization = None
 
     def get_result_data(self):
@@ -420,7 +500,11 @@ class SubmissionsListBase(DiggPaginatorMixin, TitleMixin, ListView):
 
     def apply_status_filter(self, queryset):
         status_filter = self.get_status_filter()
-        hidden_filter = Q(pk__in=hidden_result_submission_ids(self.request.user))
+        hidden_filter = Q(
+            pk__in=hidden_result_submission_ids(
+                self.request.user, include_subtasks=True
+            )
+        )
         visible_filter = ~hidden_filter
         show_hidden = HIDDEN_RESULT_STATUS in self.selected_statuses
         has_real_status = any(
@@ -566,18 +650,6 @@ class SubmissionsListBase(DiggPaginatorMixin, TitleMixin, ListView):
             and self.contest.can_see_full_scoreboard(self.request.user)
         )
 
-    def modify_attrs(self, submission):
-        # Used to modify submission's info in contest with hidden subtasks
-        batches = group_test_cases(
-            submission, get_hidden_subtasks(self.request, submission), False
-        )
-        setattr(submission, "case_points", sum([i.get("points", 0) for i in batches]))
-        setattr(submission, "batches", batches)
-        if submission.status in ("IE", "CE", "AB"):
-            setattr(submission, "_result_class", submission.result_class)
-        else:
-            setattr(submission, "_result_class", "TLE")
-
     def get_context_data(self, **kwargs):
         context = super(SubmissionsListBase, self).get_context_data(**kwargs)
         context["dynamic_update"] = False
@@ -597,22 +669,14 @@ class SubmissionsListBase(DiggPaginatorMixin, TitleMixin, ListView):
         context["page_type"] = self.page_type
         context["hide_contest_in_row"] = self.hide_contest_in_row()
 
-        context["in_hidden_subtasks_contest"] = self.in_hidden_subtasks_contest()
         context["can_filter_contest_friends"] = (
             self.in_contest and self.can_see_other_contest_submissions
         )
-        if context["in_hidden_subtasks_contest"]:
-            for submission in context["submissions"]:
-                self.modify_attrs(submission)
-        mark_hidden_result_submissions(context["submissions"], self.request.user)
-        context["is_in_editable_contest"] = (
-            self.in_contest and self.contest.can_manage_activity_by(self.request.user)
-        )
+        prepare_submission_rows(self.request, context["submissions"])
         # Add pagination context for parameter-based pagination
         context.update(paginate_query_context(self.request))
 
         # Prefetch data
-        Profile.get_cached_instances(*[s.user_id for s in context["submissions"]])
         Problem.prefetch_cache_i18n_name(
             self.request.LANGUAGE_CODE, *[s.problem_id for s in context["submissions"]]
         )
@@ -644,6 +708,62 @@ class SubmissionsListBase(DiggPaginatorMixin, TitleMixin, ListView):
 
         if self.in_contest and self.contest.can_manage_activity_by(self.request.user):
             self.include_frozen = True
+
+        # Use the normal list's access checks, filters and ordering. The editor
+        # only needs a short first page, without a COUNT or source blobs.
+        if self.editor_history and request.GET.get("editor") == "1":
+            last_msg = (
+                event.last()
+                if request.user.is_authenticated and "refresh" not in request.GET
+                else 0
+            )
+            queryset = self.get_queryset()
+            own = getattr(self, "is_own", False)
+            if own and "watch" in request.GET:
+                # Keep long-running attempts visible even after they leave page one.
+                ids = request.GET["watch"].split(",")
+                if len(ids) > 15 or any(
+                    not (key.isdecimal() and len(key) <= 18) for key in ids
+                ):
+                    return HttpResponseBadRequest()
+                queryset = queryset.filter(pk__in=ids)
+            submissions = prepare_submission_rows(request, queryset[:15])
+            response = render(
+                request,
+                "problem/history_rows.html",
+                {
+                    "submissions": submissions,
+                    "last_msg": last_msg,
+                },
+            )
+            # Recheck quota on the first page and on completion, not on each
+            # pending poll. An internal judge error restores a contest attempt.
+            if (
+                own
+                and request.GET.get("policy") == "1"
+                and (
+                    "watch" not in request.GET or any(s.is_graded for s in submissions)
+                )
+            ):
+                policy = editor_policy(request, self.problem)
+                data = editor_policy_data(policy)
+                # Use the same participation and full score as the problem list.
+                # A single verdict may be partial or worse than a previous attempt.
+                entry = policy["contest_problem"]
+                if (
+                    entry
+                    and not entry.is_result_hidden
+                    and not entry.contest.format.has_hidden_subtasks
+                ):
+                    if self.problem.pk in contest_completed_ids(request.participation):
+                        data["progress"] = "solved"
+                    elif self.problem.pk in contest_attempted_ids(
+                        request.participation
+                    ):
+                        data["progress"] = "attempted"
+                response["X-Editor-Policy"] = json.dumps(data)
+            response["Cache-Control"] = "private, no-store"
+            return response
 
         if "results" in request.GET:
             response = {}
@@ -750,6 +870,7 @@ class AllFriendSubmissions(
 
 
 class ProblemSubmissionsBase(SubmissionsListBase):
+    editor_history = True
     show_problem = False
     dynamic_update = True
     check_contest_in_access_check = False
@@ -908,11 +1029,6 @@ def single_submission(request, submission_id, show_problem=True):
         submission_related(Submission.objects.all()), id=int(submission_id)
     )
 
-    is_in_editable_contest = False
-    if authenticated and request.in_contest:
-        contest = request.profile.current_contest.contest
-        is_in_editable_contest = contest.can_manage_activity_by(request.user)
-
     if not submission.problem.is_accessible_by(request.user):
         raise Http404()
 
@@ -925,7 +1041,7 @@ def single_submission(request, submission_id, show_problem=True):
     ):
         raise Http404()
 
-    mark_hidden_result_submissions([submission], request.user)
+    prepare_submission_rows(request, [submission])
 
     return render(
         request,
@@ -936,7 +1052,6 @@ def single_submission(request, submission_id, show_problem=True):
             "problem_name": show_problem
             and submission.problem.translated_name(request.LANGUAGE_CODE),
             "profile": request.profile if authenticated else None,
-            "is_in_editable_contest": is_in_editable_contest,
         },
     )
 
@@ -1035,6 +1150,7 @@ class ForceContestMixin(object):
 class ContestSubmissions(
     LoginRequiredMixin, ContestMixin, ForceContestMixin, SubmissionsListBase
 ):
+    editor_history = True
     check_contest_in_access_check = True
     template_name = "contest/submissions.html"
     context_object_name = "submissions"
@@ -1343,7 +1459,8 @@ def _get_global_hidden_submission_queryset(queryset, editable_contest_ids):
         return queryset.none()
 
     queryset = queryset.filter(
-        contest__is_result_hidden=True,
+        Q(contest__is_result_hidden=True)
+        | Q(contest_object__format_name__in=hidden_subtask_formats()),
         contest__problem__problem__isnull=False,
     )
     if editable_contest_ids:
@@ -1389,7 +1506,7 @@ def _get_status_filter(statuses):
     return status_filter
 
 
-@cache_wrapper(prefix="gsrd_hidden", timeout=3600, expected_type=dict)
+@cache_wrapper(prefix="gsrd_hidden_v2", timeout=3600, expected_type=dict)
 def _get_global_submission_result_data(statuses, languages, editable_contest_ids):
     queryset = Submission.objects.all()
     if languages:

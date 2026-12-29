@@ -1,0 +1,75 @@
+<div class="content-description screen">
+  {% if contest_problem and contest_problem.contest.use_clarifications %}
+    <div class="problem-help">
+      {% if has_clarifications %}
+        <button type="button" id="clarification_header" aria-controls="problem-clarifications"><i class="fa fa-bullhorn"></i> {{ _('Notices') }} ({{ clarifications|length }})</button>
+      {% endif %}
+      {% if request.user.is_authenticated and not request.profile.mute and request.profile.current_contest.live %}
+        <a href="{{ url('new_problem_ticket', problem.code) }}" class="ticket-link">
+          <i class="fa fa-flag"></i> {{ _('Ask privately') }}
+        </a>
+      {% endif %}
+      {% if request.user.is_authenticated and (can_view_problem_editor or (has_tickets and not request.participation.live)) %}
+        <a href="{{ url('problem_ticket_list', problem.code) }}" class="problem-ticket-list">
+          <i class="fa fa-inbox"></i> {{ _('Manage tickets') if can_view_problem_editor else _('My tickets') }}
+          <span data-ticket-count>{% if num_open_tickets %}({{ num_open_tickets }}){% endif %}</span>
+        </a>
+      {% endif %}
+    </div>
+    {% if question_form %}
+      <p id="question-sent" role="status" hidden>
+        <i class="fa fa-check solved-problem-color" aria-hidden="true"></i> {{ _('Question sent.') }}
+        <a target="_blank" rel="noopener">{{ _('View ticket') }} <i class="fa fa-external-link"></i></a>
+      </p>
+    {% endif %}
+  {% endif %}
+  {% include "problem/limits.html" %}
+
+  {{ problem.translated_description(LANGUAGE_CODE)|markdown(lazy_load=True)|reference|str|safe }}
+
+  {% if problem.get_pdf_description() %}
+    <embed src="{{url('problem_pdf_description', problem.code)}}" width="100%" height="500" type="application/pdf">
+  {% endif %}
+
+  {% with license=problem.license %}
+    {% if license %}
+      <span class="license">
+        <a href="{{ url('license', license.key) }}">{{ license.display or license.name }}</a>
+      </span>
+      <div style="clear:both"></div>
+    {% endif %}
+  {% endwith %}
+
+  {% include "problem/attachment_section.html" %}
+</div>
+  {% if request.user.is_authenticated and not request.profile.mute %}
+    {% if not (contest_problem and contest_problem.contest.use_clarifications and request.profile.current_contest.live) %}
+      {% set actionbar_report_url = url('new_problem_ticket', problem.code) %}
+      {% include "actionbar/list.html" %}
+    {%- endif -%}
+  {% endif %}
+
+  {% if contest_problem and contest_problem.contest.use_clarifications %}
+    <div id="problem-clarifications" tabindex="-1" class="clarifications-area">
+      <h2><i class="fa fa-question-circle"></i> {{ _('Clarifications') }}</h2>
+      {% if has_clarifications %}
+        {% for clarification in clarifications %}
+          <div class="problem-clarification">
+            <div class="time">{{ relative_time(clarification.date) }}</div>
+            <span class="body">
+              {% if not clarification.problem %}
+                <span class="clarification-target">{{ _('Entire contest') }}</span>
+              {% endif %}
+              {{ clarification.description|markdown|reference }}
+            </span>
+          </div>
+        {% endfor %}
+      {% else %}
+        <p class="no-comments-message">{{ _('No clarifications have been made at this time.') }}</p>
+      {% endif %}
+    </div>
+  {% elif not comments_hidden %}
+    <div id="comment-section">
+      {% include "comments/list.html" %}
+    </div>
+  {% endif %}

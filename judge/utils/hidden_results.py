@@ -4,6 +4,7 @@ from django.db.models import Count
 from django.db.models import Q
 from django.utils.translation import gettext_noop
 
+from judge.contest_format import formats
 from judge.models import BestSubmission, Contest, ContestSubmission
 from judge.utils.problems import _get_result_data
 
@@ -55,9 +56,17 @@ def is_problem_result_hidden(contest, problem_id, user):
     ).exists()
 
 
-def hidden_result_submission_ids(user):
+def hidden_subtask_formats():
+    return [name for name, cls in formats.items() if cls.has_hidden_subtasks]
+
+
+def hidden_result_submission_ids(user, *, include_subtasks=False):
+    hidden = Q(is_result_hidden=True)
+    if include_subtasks:
+        # A verdict filter or chart must not reveal the outcome of hidden batches.
+        hidden |= Q(problem__contest__format_name__in=hidden_subtask_formats())
     queryset = ContestSubmission.objects.filter(
-        is_result_hidden=True,
+        hidden,
         problem__problem__isnull=False,
     )
     if user.is_authenticated and user.has_perm("judge.edit_all_contest"):
@@ -100,7 +109,9 @@ def _subtract_result_counts(counts, hidden_counts):
 
 def get_result_data_with_hidden(submissions, user):
     hidden_counts = _get_result_counts(
-        filter_hidden_result_submissions(submissions, user)
+        submissions.filter(
+            pk__in=hidden_result_submission_ids(user, include_subtasks=True)
+        )
     )
     result = _get_result_data(
         _subtract_result_counts(_get_result_counts(submissions), hidden_counts)

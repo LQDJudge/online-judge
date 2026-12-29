@@ -1,3 +1,4 @@
+import json
 from datetime import timedelta
 
 from django.conf import settings
@@ -75,6 +76,23 @@ class ContestProblemsTest(TestCase):
         self.profile.save(update_fields=["current_contest"])
         return participation
 
+    def _shortcuts(self):
+        response = self.client.get(reverse("problem_detail", args=[self.problem.code]))
+        self.assertEqual(response.status_code, 200)
+        return BeautifulSoup(response.content, "html.parser").select_one(
+            "#contest-context"
+        )
+
+    def _editor_progress(self):
+        response = self.client.get(
+            reverse(
+                "contest_user_submissions",
+                args=[self.contest.key, self.profile.username, self.problem.code],
+            ),
+            {"editor": "1", "policy": "1"},
+        )
+        return json.loads(response["X-Editor-Policy"]).get("progress")
+
     def test_progress_and_link_use_the_current_contest(self):
         practice = Submission.objects.create(
             user=self.profile,
@@ -89,6 +107,10 @@ class ContestProblemsTest(TestCase):
             defaults={"submission": practice, "points": 100, "case_total": 100},
         )
         participation = self._join()
+        self.assertIsNotNone(
+            self._shortcuts().select_one(".problem-button[aria-current]")
+        )
+        self.assertIsNone(self._shortcuts().select_one(".solved"))
         self.assertIsNotNone(
             self._page("contest_problems").select_one('td[solved="-1"]')
         )
@@ -109,6 +131,8 @@ class ContestProblemsTest(TestCase):
         )
         contest_completed_ids.dirty(participation)
         contest_attempted_ids.dirty(participation)
+        self.assertIsNotNone(self._shortcuts().select_one(".solved[aria-current]"))
+        self.assertEqual(self._editor_progress(), "solved")
         solved = self._page("contest_problems").select_one('td[solved="1"] a')
         self.assertEqual(
             solved["href"],
@@ -120,9 +144,51 @@ class ContestProblemsTest(TestCase):
 
         self.entry.is_result_hidden = True
         self.entry.save(update_fields=["is_result_hidden"])
+        shortcuts = self._shortcuts()
+        self.assertIsNone(shortcuts.select_one(".solved"))
+        self.assertIsNotNone(shortcuts.select_one(".hidden-result[aria-current]"))
+        self.assertIsNone(self._editor_progress())
         hidden = self._page("contest_problems")
         self.assertIsNone(hidden.select_one('td[solved="1"]'))
         self.assertIsNotNone(hidden.select_one("#contest-problems .fa-eye-slash"))
+
+    def test_contest_navbar_persists_on_ticket_and_ranking_pages(self):
+        participation = self._join()
+        problem_url = reverse("problem_detail", args=[self.problem.code])
+        ranking_url = reverse("contest_ranking", args=[self.contest.key])
+        ticket_url = reverse("new_problem_ticket", args=[self.problem.code])
+        for url in (
+            ticket_url,
+            ranking_url,
+            reverse("contest_problems", args=[self.contest.key]),
+        ):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                page = BeautifulSoup(response.content, "html.parser")
+                bar = page.select_one("#contest-context")
+                self.assertEqual(bar.select_one(".problem-button")["href"], problem_url)
+                self.assertEqual(
+                    bar.select_one(".context-ranking")["href"], ranking_url
+                )
+                self.assertIsNone(bar.select_one(".problem-button[aria-current]"))
+
+                partial = self.client.get(url, headers={"X-Contest-Navigation": "1"})
+                self.assertContains(partial, f'data-participation="{participation.pk}"')
+                self.assertNotContains(partial, 'id="contest-context"')
+                self.assertIn("X-Contest-Navigation", partial["Vary"])
+
+    def test_editor_theme_follows_dark_mode_only_for_default_profile(self):
+        self._join()
+        url = reverse("problem_detail", args=[self.problem.code])
+        self.assertContains(self.client.get(url), 'data-theme="github"')
+        session = self.client.session
+        session["darkmode"] = True
+        session.save()
+        self.assertContains(self.client.get(url), 'data-theme="monokai"')
+        self.profile.ace_theme = "twilight"
+        self.profile.save(update_fields=["ace_theme"])
+        self.assertContains(self.client.get(url), 'data-theme="twilight"')
 
     def test_points_and_problemset_follow_contest_state(self):
         before_join = self._page("contest_problems")

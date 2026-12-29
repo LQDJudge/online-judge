@@ -105,8 +105,14 @@
       };
 
       // Original page comment section toggle (for detail pages)
-      $('.actionbar-comment:not([data-content-type-id])').on('click', function() {
-        if ($('#comment-section').css('display') == 'none') {
+      var commentButton = '.actionbar-comment:not([data-content-type-id])';
+      $(document).off('click.actionbar', commentButton).on('click.actionbar', commentButton, function() {
+        var $panel = $(this).closest('#problem-workspace [role=tabpanel]');
+        if ($panel.length) {
+          $panel.find('#comment-section').show();
+          $panel.find('.comment-area')[0]?.scrollIntoView({block: 'center'});
+          $panel.find('.new-comment-container textarea').first().trigger('focus');
+        } else if ($('#comment-section').is(':hidden')) {
           $('#comment-section').show();
         } else {
           $('#write-comment').click();

@@ -368,3 +368,32 @@ def get_user_recommended_problems(
         return result
 
     return [pid for _, pid in deduped]
+
+
+def get_contest_problems(contest):
+    """Fetch contest problems. Problem data accessed via cache (no JOIN)."""
+    problems = list(
+        contest.contest_problems.select_related("quiz").order_by("order", "id")
+    )
+    # Pre-populate Django's FK cache from CacheableModel cache,
+    # so contest_problem.problem.code hits cache instead of DB
+    problem_ids = [cp.problem_id for cp in problems if cp.problem_id]
+    if problem_ids:
+        cached = {p.id: p for p in Problem.get_cached_instances(*problem_ids)}
+        for cp in problems:
+            if cp.problem_id in cached:
+                cp.problem = cached[cp.problem_id]
+    return problems
+
+
+def contest_problem_labels(contest):
+    # Quizzes occupy positions in the same sequence as programming problems.
+    return {
+        problem_id: contest.get_label_for_problem(index)
+        for index, problem_id in enumerate(
+            contest.contest_problems.order_by("order", "id").values_list(
+                "problem_id", flat=True
+            )
+        )
+        if problem_id is not None
+    }

@@ -1806,12 +1806,12 @@
     #contest-problems {
         th.problem {
             width: 42%;
-            text-align: center;
+            text-align: left;
         }
 
         td.problem {
             padding: $space-sm $space-md;
-            text-align: center;
+            text-align: left;
         }
 
         th.problem-order,
@@ -1830,6 +1830,16 @@
             padding-left: $space-sm;
             text-align: center;
             white-space: nowrap;
+        }
+
+        [solved="-1"] i { color: $surface-disabled; }
+
+        @media (max-width: 799px) {
+            .pcode, .users { display: none; }
+            th, td { padding: $space-sm $space-tight; }
+            th.problem, td.problem { width: auto; padding: $space-sm $space-compact; }
+            th.problem-order, td.problem-order, th.solved, td[solved] { width: 22px; min-width: 22px; }
+            th.points, td.p { width: 48px; }
         }
 
         .contest-problem-name {
@@ -1911,6 +1921,16 @@ form.contest-join-pseudotab {
     padding-left: 5px;
 }
 
+@media (max-width: 799px) {
+    .contest-tabs + .middle-right-content { margin-inline: $space-sm; }
+}
+
+#clarification-form {
+    max-width: 750px;
+    margin: 0;
+    .select2-container { max-width: 100%; }
+}
+
 .contest-clarifications {
     margin-top: 1.25em;
 }
@@ -1919,27 +1939,16 @@ form.contest-join-pseudotab {
     margin: 0 0 0.85em;
 }
 
-.contest-clarifications-header {
+.contest-clarifications-header, .ticket-heading {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
-    margin-bottom: 0.7em;
+    flex-wrap: wrap;
+    gap: $space-sm;
+    margin-bottom: $space-md;
 
-    h2 {
+    h2, .action-btn {
         margin: 0;
-    }
-}
-
-.contest-clarifications-add {
-    color: $theme_color;
-    font-size: 1.25rem;
-    line-height: 1;
-    text-decoration: none;
-
-    &:hover {
-        color: $widget_black;
-        text-decoration: none;
     }
 }
 

@@ -89,6 +89,10 @@
             }
           }
         );
+        window.addEventListener('content:leave', () => {
+          clearTimeout(_updateTimer);
+          receiver.destroy();
+        }, {once: true});
       });
     </script>
   {% endif %}
@@ -142,7 +146,7 @@
         });
       };
 
-      $(document).on('click', '.fav-star', function (e) {
+      $(document).off('click.contestStar', '.fav-star').on('click.contestStar', '.fav-star', function (e) {
         e.stopPropagation();
         var $star = $(this);
         var $row = $star.closest('tr');
@@ -257,7 +261,11 @@
 
 {% block middle_content %}
   <div class="contest-ranking-page{% if participation_tab %} contest-participation-page{% endif %}">
-    {% include "contest/contest-datetime.html" %}
+    {% if request.in_contest and request.participation.contest_id == contest.id and page_type == 'ranking' and not contest.freeze_after %}
+      <h2>{{ _('Rankings') }}</h2>
+    {% else %}
+      {% include "contest/contest-datetime.html" %}
+    {% endif %}
 
     {% if page_type == 'ranking' or page_type == 'final_ranking' %}
       <div class="ranking-filters-container">

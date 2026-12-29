@@ -46,6 +46,7 @@ __all__ = [
     "OfficialContestCategory",
     "OfficialContestLocation",
     "get_contest_problem_ids",
+    "get_latest_contest_clarification_id",
     "get_recent_contest_clarification_data",
     "get_global_rating_range",
 ]
@@ -1365,6 +1366,13 @@ class ContestProblemClarification(models.Model):
         verbose_name=_("clarification timestamp"), auto_now_add=True
     )
 
+    @classmethod
+    def for_contest(cls, contest_id):
+        return cls.objects.filter(
+            Q(problem__contest_id=contest_id)
+            | Q(contest_id=contest_id, problem__isnull=True)
+        )
+
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)
         contest_id = self.contest_id
@@ -1372,12 +1380,27 @@ class ContestProblemClarification(models.Model):
             contest_id = self.problem.contest_id
         if contest_id is not None:
             get_recent_contest_clarification_data.dirty(contest_id)
+            get_latest_contest_clarification_id.dirty(contest_id)
 
     save.alters_data = True
 
 
 @cache_wrapper(
-    prefix="ccrp1",
+    prefix="contest_latest_clarification", timeout=CONTEST_CLARIFICATION_CACHE_SECONDS
+)
+def get_latest_contest_clarification_id(contest_id):
+    # Background tabs may sleep through the entire recent-message window.
+    return (
+        ContestProblemClarification.for_contest(contest_id)
+        .order_by("-pk")
+        .values_list("pk", flat=True)
+        .first()
+        or 0
+    )
+
+
+@cache_wrapper(
+    prefix="ccrp2",
     timeout=CONTEST_CLARIFICATION_CACHE_SECONDS,
     expected_type=list,
 )
@@ -1385,11 +1408,11 @@ def get_recent_contest_clarification_data(contest_id):
     last_poll_window = timezone.now() - timezone.timedelta(
         minutes=CONTEST_CLARIFICATION_POLL_MINUTES
     )
-    queryset = ContestProblemClarification.objects.filter(
-        Q(problem__contest_id=contest_id)
-        | Q(contest_id=contest_id, problem__isnull=True),
-        date__gte=last_poll_window,
-    ).select_related("problem__problem")
+    queryset = (
+        ContestProblemClarification.for_contest(contest_id)
+        .filter(date__gte=last_poll_window)
+        .select_related("problem__problem")
+    )
 
     clarifications = list(queryset)
     problem_order_by_id = {}
@@ -1397,10 +1420,8 @@ def get_recent_contest_clarification_data(contest_id):
         problem_order_by_id = {
             contest_problem_id: index
             for index, contest_problem_id in enumerate(
-                ContestProblem.objects.filter(
-                    contest_id=contest_id, problem__isnull=False
-                )
-                .order_by("order")
+                ContestProblem.objects.filter(contest_id=contest_id)
+                .order_by("order", "id")
                 .values_list("id", flat=True)
             )
         }
@@ -1410,6 +1431,7 @@ def get_recent_contest_clarification_data(contest_id):
         if clarification.problem_id:
             data.append(
                 {
+                    "id": clarification.pk,
                     "contest_wide": False,
                     "problem_index": problem_order_by_id[clarification.problem_id],
                     "problem__name": clarification.problem.problem.name,
@@ -1419,6 +1441,7 @@ def get_recent_contest_clarification_data(contest_id):
         else:
             data.append(
                 {
+                    "id": clarification.pk,
                     "contest_wide": True,
                     "problem_index": None,
                     "problem__name": "",

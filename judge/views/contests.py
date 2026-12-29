@@ -105,6 +105,7 @@ from judge.models import (
 from judge.models.course import EDITABLE_ROLES
 from judge.models.contest import (
     get_contest_problem_ids,
+    get_latest_contest_clarification_id,
     get_recent_contest_clarification_data,
 )
 from judge.models.contest_review import ContestPublicRequest
@@ -125,10 +126,13 @@ from judge.utils.hidden_results import (
 )
 from judge.utils.history import RevisionDiffMixin
 from judge.utils.opengraph import generate_opengraph
+from judge.utils.tickets import unread_ticket_replies
 from judge.utils.problems import (
     _get_result_data,
     contest_attempted_ids,
     contest_completed_ids,
+    contest_problem_labels,
+    get_contest_problems,
 )
 from judge.views.problem import SolvedProblemMixin
 from judge.utils.stats import get_bar_chart, get_pie_chart, get_histogram
@@ -696,6 +700,27 @@ class PrivateContestError(Exception):
         self.orgs = orgs
 
 
+def contest_navigation(request, contest):
+    """Shared sidebar permissions for contest pages and problem ticket views."""
+    manage = contest.can_manage_activity_by(request.user)
+    hidden = contest.format.has_hidden_subtasks
+    return {
+        "contest": contest,
+        "now": timezone.now(),
+        "can_access": contest.is_accessible_by(request.user),
+        "can_edit": contest.is_editable_by(request.user),
+        "can_view_editor": manage,
+        "can_manage_contest_activity": manage,
+        "can_view_clarifications": can_view_contest_clarifications(contest, request),
+        "has_moss_api_key": settings.MOSS_API_KEY is not None,
+        "has_ai_detector": bool(settings.AI_DETECTOR_MODEL_PATH),
+        "contest_has_hidden_subtasks": hidden,
+        "show_final_ranking": manage
+        and (hidden or contest.contest_problems.filter(is_result_hidden=True).exists()),
+        "is_clonable": is_contest_clonable(request, contest),
+    }
+
+
 class ContestMixin(object):
     context_object_name = "contest"
     model = Contest
@@ -758,15 +783,9 @@ class ContestMixin(object):
             context["live_participation"] = None
             context["has_joined"] = False
 
-        context["now"] = timezone.now()
         context["is_editor"] = self.is_editor
         context["is_tester"] = self.is_tester
-        context["can_edit"] = self.can_edit
-        context["can_view_editor"] = self.object.can_manage_activity_by(
-            self.request.user
-        )
-        context["can_manage_contest_activity"] = context["can_view_editor"]
-        context["can_access"] = self.can_access
+        context.update(contest_navigation(self.request, self.object))
 
         if not self.object.og_image or not self.object.summary:
             metadata = generate_opengraph(
@@ -775,23 +794,10 @@ class ContestMixin(object):
             )
         context["meta_description"] = self.object.summary or metadata[0]
         context["og_image"] = self.object.og_image or metadata[1]
-        context["has_moss_api_key"] = settings.MOSS_API_KEY is not None
-        context["has_ai_detector"] = bool(settings.AI_DETECTOR_MODEL_PATH)
-        context["contest_has_hidden_subtasks"] = self.object.format.has_hidden_subtasks
-        context["can_view_clarifications"] = can_view_contest_clarifications(
-            self.object, self.request
-        )
-        has_hidden_results = self.object.contest_problems.filter(
-            is_result_hidden=True
-        ).exists()
-        context["show_final_ranking"] = (
-            self.object.format.has_hidden_subtasks or has_hidden_results
-        ) and self.object.can_manage_activity_by(self.request.user)
         context["logo_override_image"] = self.object.logo_override_image
         context["organizations"] = self.object.get_visible_organizations(
             self.request.user
         )
-        context["is_clonable"] = is_contest_clonable(self.request, self.object)
 
         if not context["logo_override_image"] and len(context["organizations"]) > 0:
             org_image = context["organizations"][0].get_organization_image_url()
@@ -976,17 +982,6 @@ class ContestDetail(
                 context["completed_problem_ids"] = user_completed_ids(self.profile)
                 context["attempted_problems"] = user_attempted_ids(self.profile)
 
-        # Clarifications
-        if self.object.use_clarifications and context["can_view_clarifications"]:
-            context["clarifications"] = (
-                ContestProblemClarification.objects.filter(
-                    Q(problem__contest=self.object)
-                    | Q(contest=self.object, problem__isnull=True)
-                )
-                .select_related("contest", "problem__problem")
-                .order_by("-date")
-            )
-
         context = self.get_comment_context(context)
 
         return context
@@ -1074,17 +1069,28 @@ class ContestProblems(ContestMixin, TitleMixin, DetailView):
             context["completed_problem_ids"] = contest_completed_ids(participation)
             context["attempted_problems"] = contest_attempted_ids(participation)
 
-        # Clarifications
-        if contest.use_clarifications and context["can_view_clarifications"]:
-            context["clarifications"] = (
-                ContestProblemClarification.objects.filter(
-                    Q(problem__contest=contest)
-                    | Q(contest=contest, problem__isnull=True)
-                )
-                .select_related("contest", "problem__problem")
-                .order_by("-date")
-            )
+        return context
 
+
+class ContestUpdates(ContestMixin, TitleMixin, DetailView):
+    template_name = "contest/updates.html"
+
+    def get_title(self):
+        return _("Updates for %s") % self.object.name
+
+    def get_context_data(self, **kwargs):
+        contest = self.object
+        if not contest.use_clarifications or not can_view_contest_clarifications(
+            contest, self.request
+        ):
+            raise PermissionDenied()
+        context = super().get_context_data(**kwargs)
+        context["problem_labels"] = contest_problem_labels(contest)
+        context["clarifications"] = (
+            ContestProblemClarification.for_contest(contest.pk)
+            .select_related("problem__problem")
+            .order_by("-date", "-pk")
+        )
         return context
 
 
@@ -1698,22 +1704,6 @@ def get_ranking_queryset(contest, queryset=None, show_final=False):
             "is_disqualified", "-score_final", "cumtime_final", "tiebreaker", "id"
         )
     return queryset.order_by(*LIVE_RANKING_ORDER)
-
-
-def get_contest_problems(contest):
-    """Fetch contest problems. Problem data accessed via cache (no JOIN)."""
-    problems = list(
-        contest.contest_problems.select_related("quiz").order_by("order", "id")
-    )
-    # Pre-populate Django's FK cache from CacheableModel cache,
-    # so contest_problem.problem.code hits cache instead of DB
-    problem_ids = [cp.problem_id for cp in problems if cp.problem_id]
-    if problem_ids:
-        cached = {p.id: p for p in Problem.get_cached_instances(*problem_ids)}
-        for cp in problems:
-            if cp.problem_id in cached:
-                cp.problem = cached[cp.problem_id]
-    return problems
 
 
 def build_ranking_profiles(contest, problems, participations, show_final=False):
@@ -2566,18 +2556,16 @@ class NewContestClarificationView(ContestMixin, TitleMixin, SingleObjectFormView
         kwargs["request"] = self.request
         return kwargs
 
-    def is_accessible(self):
-        if not self.request.user.is_authenticated:
-            return False
-        return self.get_object().can_manage_activity_by(self.request.user)
-
-    def get(self, request, *args, **kwargs):
-        if not self.is_accessible():
-            raise Http404()
-        return super().get(request, *args, **kwargs)
+    def get_object(self, queryset=None):
+        contest = super().get_object(queryset)
+        if not contest.use_clarifications or not contest.can_manage_activity_by(
+            self.request.user
+        ):
+            raise PermissionDenied()
+        return contest
 
     def form_valid(self, form):
-        contest = self.get_object()
+        contest = self.object
         problem_code = self.request.POST.get("problem")
         description = form.cleaned_data["body"]
 
@@ -2591,7 +2579,7 @@ class NewContestClarificationView(ContestMixin, TitleMixin, SingleObjectFormView
             )
         clarification.save()
 
-        return HttpResponseRedirect(reverse("contest_view", args=(contest.key,)))
+        return HttpResponseRedirect(reverse("contest_updates", args=(contest.key,)))
 
     def get_title(self):
         return _("New clarification for %(contest)s") % {"contest": self.object.name}
@@ -2610,6 +2598,7 @@ class NewContestClarificationView(ContestMixin, TitleMixin, SingleObjectFormView
 
     def get_context_data(self, **kwargs):
         context = super(NewContestClarificationView, self).get_context_data(**kwargs)
+        context["problem_labels"] = contest_problem_labels(self.object)
         context["problems"] = (
             ContestProblem.objects.filter(contest=self.object, problem__isnull=False)
             .select_related("problem")
@@ -2618,11 +2607,29 @@ class NewContestClarificationView(ContestMixin, TitleMixin, SingleObjectFormView
         return context
 
 
+@method_decorator(never_cache, name="dispatch")
 class ContestClarificationAjax(ContestMixin, DetailView):
     def get(self, request, *args, **kwargs):
         self.object = self.get_object()
-        if not can_view_contest_clarifications(self.object, request):
+        if not self.object.use_clarifications or not can_view_contest_clarifications(
+            self.object, request
+        ):
             return JsonResponse({"error": _("Access denied")}, status=403)
+
+        if request.GET.get("latest") == "1":
+            result = {"latest": get_latest_contest_clarification_id(self.object.pk)}
+            if (
+                request.GET.get("tickets") == "1"
+                and self.active_participation
+                and self.active_participation.live
+                and self.object.can_see_problems(request.user)
+            ):
+                result["replies"] = (
+                    unread_ticket_replies(self.active_participation)
+                    if request.profile.get_num_unseen_notifications()
+                    else []
+                )
+            return JsonResponse(result)
 
         res = []
         for clarification in get_recent_contest_clarification_data(self.object.id):
@@ -2651,6 +2658,7 @@ class ContestClarificationAjax(ContestMixin, DetailView):
                     "problem__name": problem_name,
                     "description": clarification["description"],
                 }
+            value["id"] = clarification["id"]
             res.append(value)
 
         return JsonResponse(res, safe=False, json_dumps_params={"ensure_ascii": False})

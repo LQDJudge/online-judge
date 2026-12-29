@@ -9,8 +9,14 @@ from django.utils.functional import SimpleLazyObject, new_method_proxy
 
 from mptt.querysets import TreeQuerySet
 
-from .models import MiscConfig, NavigationBar, Profile
+from .models import MiscConfig, NavigationBar, Problem, Profile
 from judge.caching import cache_wrapper
+from judge.utils.hidden_results import hidden_result_problem_ids
+from judge.utils.problems import (
+    contest_attempted_ids,
+    contest_completed_ids,
+    contest_problem_labels,
+)
 from judge.utils.theme import christmas_context
 
 
@@ -73,11 +79,35 @@ def __nav_tab(path):
         return []
 
 
+def contest_switcher(request):
+    """Only resolve shortcuts when rendering the active participation's navbar."""
+    participation = request.participation
+    contest = participation.contest
+    if not contest.can_see_problems(request.user):
+        return {}
+    labels = contest_problem_labels(contest)
+    if not labels:
+        return {}
+    tasks = [(task, labels[task.pk]) for task in Problem.get_cached_instances(*labels)]
+    Problem.prefetch_cache_i18n_name(request.LANGUAGE_CODE, *labels)
+    return {
+        "tasks": tasks,
+        "hidden": (
+            labels
+            if contest.format.has_hidden_subtasks
+            else hidden_result_problem_ids(contest, request.user)
+        ),
+        "solved": contest_completed_ids(participation),
+        "attempted": contest_attempted_ids(participation),
+    }
+
+
 def general_info(request):
     path = request.get_full_path()
     return {
         "nav_tab": FixedSimpleLazyObject(partial(__nav_tab, request.path)),
         "nav_bar": _nav_bar(),
+        "contest_switcher": partial(contest_switcher, request),
         "LOGIN_RETURN_PATH": "" if path.startswith("/accounts/") else path,
         "perms": PermWrapper(request.user),
     }

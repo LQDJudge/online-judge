@@ -320,17 +320,17 @@ label[for="language"], label[for="status"] {
     font-weight: bold;
 }
 
-.case-WA {
+.case-WA, .case-IE, #problem-workspace .case-RTE {
     color: red;
     font-weight: bold;
 }
 
-.case-TLE, .case-SC {
+.case-TLE, .case-SC, .case-AB {
     color: gray;
     font-weight: bold;
 }
 
-.case-MLE, .case-OLE, .case-RTE, .case-IR {
+.case-MLE, .case-OLE, .case-RTE, .case-IR, .case-CE, #problem-workspace .case-TLE {
     color: orange;
     font-weight: bold;
 }

@@ -10,10 +10,10 @@ const navigateSource = source.slice(source.indexOf('function navigateTo('),
 
 function setup({initial = 'column-layout soft-listing-page', next = 'column-layout',
     missingFrame = false, missingContent = false} = {}) {
-    const currentPage = {className: initial};
+    const currentPage = {className: initial, dataset: {}};
     const html = '<html><body>destination page</body></html>';
     const phases = [];
-    const window = {location: {href: '/old'}, history: {pushState() {}}};
+    const window = {dispatchEvent() {}, location: {href: '/old'}, history: {pushState() {}}};
     const document = {getElementById: id => id === 'page-container' ? currentPage : null};
     function collection(selector, incoming = false) {
         return {
@@ -42,10 +42,10 @@ function setup({initial = 'column-layout soft-listing-page', next = 'column-layo
             assert.equal(value, html);
             assert.equal(type, 'text/html');
             return {getElementById: id => id === 'page-container' && !missingFrame
-                ? {className: next} : null};
+                ? {className: next, dataset: {}} : null};
         }
     }
-    const context = {window, document, $, DOMParser, AbortController,
+    const context = {window, document, $, DOMParser, Event,
         replaceLoadingPage() {}, renderKatex() {}, initPagedown() {}, registerNavList() {},
         onWindowReady() { phases.push(currentPage.className); }};
     vm.runInNewContext(navigateSource, context);
@@ -127,4 +127,32 @@ test('contest status tab navigation refreshes the filter form with the results',
         handlers.get(element).call(element, {preventDefault() {}});
     }
     assert.deepEqual(destinations, ['.middle-right-content', '.middle-content']);
+});
+
+test('partial navigation keeps one contest poll for announcements and private replies', async () => {
+    const bar = {dataset: {updates: '/contest/round/clarification/ajax'}, querySelector: () => null};
+    const inbox = {closest: () => bar};
+    const document = {
+        querySelector: selector => selector === '#my-tickets' ? inbox :
+            selector === '#contest-context[data-updates]' ? bar : null,
+        querySelectorAll: () => [bar],
+    };
+    const timers = [], polls = [], updates = [];
+    const $ = target => ({trigger: (event, data) => updates.push([target, event, data])});
+    $.getJSON = async (url, options) => {
+        polls.push([url, options.latest, options.tickets]);
+        return {latest: 2, replies: [{ticket: 42}]};
+    };
+    const context = {document, $, setInterval: fn => timers.push(fn)};
+    vm.runInNewContext(source.slice(source.indexOf('let contestPoll;'), source.indexOf('$.fn.textWidth')), context);
+    context.registerContestUpdates();
+    await new Promise(resolve => setImmediate(resolve));
+    context.registerContestUpdates();
+    assert.equal(timers.length, 1);
+    await timers[0]();
+    assert.deepEqual(polls, [[bar.dataset.updates, 1, 1], [bar.dataset.updates, 1, 1]]);
+    assert.equal(updates.length, 2);
+    assert.equal(updates[1][0], inbox);
+    assert.equal(updates[1][1], 'ticket:updates');
+    assert.equal(updates[1][2][0][0].ticket, 42);
 });
