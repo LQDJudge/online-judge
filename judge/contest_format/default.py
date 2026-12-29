@@ -90,6 +90,10 @@ class DefaultContestFormat(BaseContestFormat):
             args=[self.contest.key, participation.id, contest_problem.problem.code],
         )
 
+    def first_solve_field(self, show_final):
+        """Participation data used for timed problem cells, or None if untimed."""
+        return "format_data"
+
     def display_problem_cell(
         self,
         participation,
@@ -116,9 +120,12 @@ class DefaultContestFormat(BaseContestFormat):
             if time_seconds is not None
             else ""
         )
+        state = self.get_cell_state(contest_problem, format_data)
+        if participation.id == getattr(contest_problem, "first_solve_id", None):
+            state += " first-solve"
         return format_html(
             '<td class="{state} problem-score-col" title="{tooltip}"><a data-featherlight="{url}" data-featherlight-variant="contest-tag-lightbox" href="#"><span>{points}{extra}</span><div class="solving-time"{time_attr}>{time}</div></a></td>',
-            state=self.get_cell_state(contest_problem, format_data),
+            state=state,
             tooltip=self.get_problem_tooltip(contest_problem),
             url=self.get_submission_url(participation, contest_problem),
             points=points,
