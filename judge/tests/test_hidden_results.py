@@ -61,6 +61,8 @@ class HiddenContestResultTest(TestCase):
             is_visible=True,
             is_rated=True,
         )
+        # Rolled-back SQLite fixtures can reuse a previous author's contest ID.
+        self.contest._author_ids.dirty(self.contest)
         self.problem = Problem.objects.create(
             code="hiddenprob",
             name="Hidden Problem",

@@ -59,7 +59,7 @@
                     <span class="contest-problem-name">{{ problem.translated_name(LANGUAGE_CODE) }}</span>
                   {% endif %}
                 </td>
-                <td>{{ contest_problem.points|floatformat }}{% if contest_problem.partial %}p{% endif %}</td>
+                <td>{{ contest_problem.points|format_points }}{% if contest_problem.partial %}p{% endif %}</td>
                 {% if contest.ended %}
                   <td class="users">
                     {% if problem.id in result_hidden_problem_ids %}

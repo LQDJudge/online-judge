@@ -1210,10 +1210,10 @@ class SummaryTests(SchoolFixtures, TestCase):
         self.assertContains(response, 'class="fa fa-school summary-school-fallback"')
         self.assertNotContains(response, "<span>schoola</span>")
         self.assertNotContains(response, "user-img")
-        self.assertContains(response, ">2.50</a>")
+        self.assertContains(response, ">2.5</a>")
         self.assertContains(response, "(#2)")
         self.assertContains(response, ">8</a>")
-        self.assertContains(response, ">20.00</strong>")
+        self.assertContains(response, ">20</strong>")
         self.assertNotContains(response, 'id="summary-show-names"')
 
     def test_empty_and_translated_result_counts_render(self):
@@ -1285,7 +1285,7 @@ class SummaryTests(SchoolFixtures, TestCase):
         self.assertNotContains(response, "administrator refresh to display")
         self.assertNotContains(response, 'class="summary-explanation"')
         self.assertNotContains(response, 'class="summary-notice"')
-        self.assertRegex(response.content.decode(), r"7[,.]50")
+        self.assertRegex(response.content.decode(), r">7[,.]5<")
         self.assertContains(response, 'id="users-table"')
 
     @patch("judge.views.contests.RANKING_PAGE_SIZE", 1)
@@ -1404,14 +1404,16 @@ class SummaryTests(SchoolFixtures, TestCase):
         self.assertEqual(response.context["contests"], [None])
 
     def test_filter_precedes_pagination_and_preserves_controls(self):
-        users = User.objects.bulk_create(
-            [User(username="summarypage%d" % n) for n in range(55)]
-        )
+        names = ["summarypage%d" % n for n in range(55)]
+        User.objects.bulk_create([User(username=name) for name in names])
+        # MySQL does not populate primary keys on bulk-created objects.
+        users = User.objects.filter(username__in=names)
         language = Language.objects.first()
-        profiles = Profile.objects.bulk_create(
+        Profile.objects.bulk_create(
             [Profile(user=user, language=language) for user in users]
         )
-        bulk_enroll_school(self.teacher, self.a.pk, [user.username for user in users])
+        profiles = Profile.objects.filter(user__in=users).order_by("pk")
+        bulk_enroll_school(self.teacher, self.a.pk, names)
         self.summary.results = {
             "version": 1,
             "contest_ids": [],

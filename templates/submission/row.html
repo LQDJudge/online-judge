@@ -25,7 +25,7 @@
                 {{ '+' if ns.is_first else '' }}
                 {% set ns.is_first = True %}
                 <span class={{'green' if batch.AC else 'red' }}>
-                  {{ batch.points|floatformat(0) }}
+                  {{ batch.points|format_points }}
                 </span>
               {% endif %}
             {% endfor %}
@@ -44,14 +44,14 @@
         {%- elif _is_result_hidden -%}
           ?
         {%- else -%}
-          {{ submission.case_points|floatformat(0) }} / {{ submission.case_total|floatformat(0) }}
+          {{ submission.case_points|format_points }} / {{ submission.case_total|format_points }}
         {%- endif -%}
       {%- else -%}
         <i class="fa fa-spinner fa-pulse"></i>
         {% if submission.status == 'G' and not is_hidden %}
           <span class="sub-testcase">
             {%- if submission.current_testcase > 0 -%}
-              {{ _('%(point)s / #%(case)s', point=submission.points|floatformat(1), case=submission.current_testcase-1) }}
+              {{ _('%(point)s / #%(case)s', point=submission.points|format_points, case=submission.current_testcase-1) }}
             {%- endif -%}
           </span>
         {% endif %}

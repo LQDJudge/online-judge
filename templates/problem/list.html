@@ -110,7 +110,7 @@
                   {% endfor %}
                 </td>
               {% endif %}
-              <td class="p" data-label="{{ _('Points') }}">{{ problem.points|floatformat }}{% if problem.get_partial() %}p{% endif %}</td>
+              <td class="p" data-label="{{ _('Points') }}">{{ problem.points|format_points }}{% if problem.get_partial() %}p{% endif %}</td>
               <td class="ac-rate" data-label="{{ _('AC %%') }}">{{ problem.get_ac_rate()|floatformat(0) }}%</td>
               <td class="users" data-label="{{ _('Solved by') }}">
                 <a href="{{ url('ranked_submissions', problem.code) }}">

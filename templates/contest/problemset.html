@@ -49,7 +49,7 @@
                 </a>
               </td>
               <td class="problem-points">
-                {{ contest_problem.points }}{% if contest_problem.partial %} (p){% endif %}
+                {{ contest_problem.points|format_points }}{% if contest_problem.partial %} (p){% endif %}
               </td>
               <td class="problem-time">
                 {{ contest_problem.problem.time_limit }}s
@@ -75,7 +75,7 @@
           <span class="info-block">
             <i class="fa fa-check"></i><span class="pi-name"> {{ _('Points:') }}</span>
             <span class="new-pi-value">
-              {{ contest_problem.points }}{% if contest_problem.partial %} (p){% endif %}
+              {{ contest_problem.points|format_points }}{% if contest_problem.partial %} (p){% endif %}
             </span>
           </span>
 

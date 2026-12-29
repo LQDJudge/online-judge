@@ -72,10 +72,10 @@
                   <div class="lesson-points">
                     {% if progress.get('is_result_hidden') %}{{ _('Results hidden') }}
                     {% elif progress['total_points'] %}
-                      {{(progress['achieved_points'] / progress['total_points'] * lesson.points) | floatformat(1)}} /
-                      {{lesson.points}}
+                      {{(progress['achieved_points'] / progress['total_points'] * lesson.points)|format_points}} /
+                      {{lesson.points|format_points}}
                     {% else %}
-                      0 / {{lesson.points}}
+                      0 / {{lesson.points|format_points}}
                     {% endif %}
                   </div>
                 </div>
@@ -137,10 +137,10 @@
               <td>
                 {% if progress.get('is_result_hidden') %}{{ _('Results hidden') }}
                 {% elif progress['total_points'] %}
-                  {{ (progress['achieved_points'] / progress['total_points'] * course_contest.points) | floatformat(1) }} / {{
-                  course_contest.points }}
+                  {{ (progress['achieved_points'] / progress['total_points'] * course_contest.points)|format_points }} / {{
+                  course_contest.points|format_points }}
                 {% else %}
-                  0 / {{ course_contest.points }}
+                  0 / {{ course_contest.points|format_points }}
                 {% endif %}
               </td>
             </tr>
@@ -155,7 +155,7 @@
       {% set percentage = total_progress['percentage'] %}
       {{_("Total achieved points")}}:
       <span class="course-total-points">
-        {% if total_progress.get("is_result_hidden") %}{{ _("Results hidden") }}{% else %}{{ achieved_points | floatformat(2) }} / {{ total_points }} ({{percentage|floatformat(1)}}%){% endif %}
+        {% if total_progress.get("is_result_hidden") %}{{ _("Results hidden") }}{% else %}{{ achieved_points|format_points }} / {{ total_points|format_points }} ({{percentage|floatformat(1)}}%){% endif %}
       </span>
     </h3>
   </div>

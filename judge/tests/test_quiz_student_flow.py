@@ -220,7 +220,7 @@ class QuizStudentFlowTest(TestCase):
             list(contest_history.context_data["attempts"]), [contest_attempt]
         )
         self.assertTrue(contest_history.context_data["is_result_hidden"])
-        self.assertNotContains(contest_history, "9.0 / 10.0")
+        self.assertNotContains(contest_history, "9 / 10")
         self.assertContains(contest_history, "Contest — Quiz flow contest")
 
     def test_history_summary_and_attempt_numbers_are_stable_across_pages(self):
@@ -242,7 +242,7 @@ class QuizStudentFlowTest(TestCase):
                         value.get_text(strip=True)
                         for value in page.select(".stat-value")
                     ],
-                    ["21", "15.0 / 20.0"],
+                    ["21", "15 / 20"],
                 )
                 self.assertEqual(
                     page.select_one(".attempt-number").get_text(strip=True),

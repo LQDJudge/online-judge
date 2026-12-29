@@ -218,7 +218,7 @@ class ContestProblemsTest(TestCase):
             problems.select_one("#contest-quizzes td.quiz-points a").get_text(
                 strip=True
             ),
-            "20.0",
+            "20",
         )
         label = problems.select_one("#contest-problems td.problem-order").get_text(
             strip=True

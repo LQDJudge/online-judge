@@ -40,9 +40,9 @@
               <span class="score">
                 {% if quiz_item.is_result_hidden %}{{ _('Results hidden') }}
                 {% elif quiz_item.best_score is not none %}
-                  {{quiz_item.best_score|floatformat(1)}} / {{quiz_item.max_score|floatformat(0)}}
+                  {{quiz_item.best_score|format_points}} / {{quiz_item.max_score|format_points}}
                 {% else %}
-                  0 / {{quiz_item.max_score|floatformat(0)}}
+                  0 / {{quiz_item.max_score|format_points}}
                 {% endif %}
               </span>
               <span class="quiz-attempts">
@@ -76,12 +76,12 @@
               {% set pp = problem_points[problem.id] %}
               <span class="score">
                 {% if pp and pp.is_result_hidden %}
-                  ? / {{lesson_problem.score|floatformat(0)}}
+                  ? / {{lesson_problem.score|format_points}}
                 {% elif pp and pp.case_total %}
-                  {{(pp.case_points / pp.case_total * lesson_problem.score) |floatformat(1)}} /
-                  {{lesson_problem.score|floatformat(0)}}
+                  {{(pp.case_points / pp.case_total * lesson_problem.score)|format_points}} /
+                  {{lesson_problem.score|format_points}}
                 {% else %}
-                  0 / {{lesson_problem.score|floatformat(0)}}
+                  0 / {{lesson_problem.score|format_points}}
                 {% endif %}
               </span>
             </li>

@@ -36,7 +36,6 @@ from django.forms.models import BaseInlineFormSet
 from django.core.files.uploadedfile import UploadedFile
 from django.http import HttpResponse, Http404, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.template.defaultfilters import floatformat
 from django.urls import reverse_lazy, reverse
 from django.utils.encoding import smart_str
 from django.utils.functional import cached_property
@@ -75,6 +74,7 @@ from judge.models.course import (
     get_course_role_profile_ids,
 )
 from judge.services.member_batches import resolve_member_usernames
+from judge.utils.points import format_points
 from judge.utils.course_grades import (
     hidden_lesson_quiz_ids,
     bulk_max_case_points_per_problem,
@@ -2105,7 +2105,7 @@ class CourseLessonUserSubmissionsAjax(CourseAccessibleMixin, View):
         mark_hidden_result_submissions(submissions, request.user)
         for s in submissions:
             s.display_point = "{} / {}".format(
-                floatformat(s.points, -2), floatformat(problem.points, -2)
+                format_points(s.points), format_points(problem.points)
             )
 
         return render(

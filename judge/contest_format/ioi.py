@@ -2,11 +2,11 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db.models import Min, OuterRef, Subquery
-from django.template.defaultfilters import floatformat
 from django.utils.translation import gettext_lazy
 
 from judge.contest_format.default import DefaultContestFormat
 from judge.contest_format.registry import register_contest_format
+from judge.utils.points import format_points
 from judge.utils.timedelta import nice_repr
 
 
@@ -96,8 +96,8 @@ class IOIContestFormat(DefaultContestFormat):
                 participation,
                 contest_problem,
                 format_data,
-                points=floatformat(
-                    format_data["points"], -self.contest.points_precision
+                points=format_points(
+                    format_data["points"], self.contest.points_precision
                 ),
                 time=time_display,
                 time_seconds=time_seconds,

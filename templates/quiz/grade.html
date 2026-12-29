@@ -162,9 +162,9 @@
             <div class="grade-input">
               <label for="points_{{ answer.id }}">{{ _('Points') }}:</label>
               <input type="number" name="points_{{ answer.id }}" id="points_{{ answer.id }}"
-                     value="{{ answer.points|round(1) if answer.points else 0 }}" min="0" max="{{ answer.get_max_points() }}"
+                     value="{{ answer.points if answer.points is not none else 0 }}" min="0" max="{{ answer.get_max_points() }}"
                      step="any">
-              <span>/ {{ answer.get_max_points() }}</span>
+              <span>/ {{ answer.get_max_points()|format_points }}</span>
 
               {% if answer.graded_at %}
                 <span class="text-muted">

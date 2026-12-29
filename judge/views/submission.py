@@ -17,7 +17,6 @@ from django.http import HttpResponseRedirect
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.shortcuts import render
-from django.template.defaultfilters import floatformat
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.functional import cached_property
@@ -46,6 +45,7 @@ from judge.models import (
 )
 from judge.models.contest import get_contest_problem_ids
 from judge.caching import cache_wrapper
+from judge.utils.points import format_points
 from judge.utils.hidden_results import (
     HIDDEN_RESULT_STATUS,
     _get_result_counts,
@@ -1247,13 +1247,13 @@ class UserContestSubmissionsAjax(UserContestSubmissions):
 
             for subtask in best_subtasks.values():
                 if subtask["points"] != "???":
-                    subtask["points"] = floatformat(
+                    subtask["points"] = format_points(
                         subtask["points"] / total_points * problem_points,
-                        -self.contest.points_precision,
+                        self.contest.points_precision,
                     )
-                subtask["total"] = floatformat(
+                subtask["total"] = format_points(
                     subtask["total"] / total_points * problem_points,
-                    -self.contest.points_precision,
+                    self.contest.points_precision,
                 )
 
             if total_points > 0 and best_subtasks:
@@ -1291,12 +1291,12 @@ class UserContestSubmissionsAjax(UserContestSubmissions):
                     s.contest_time = nice_repr(contest_time, "noday")
                 else:
                     s.contest_time = None
-                total = floatformat(
-                    contest_problem.points, -self.contest.points_precision
+                total = format_points(
+                    contest_problem.points, self.contest.points_precision
                 )
                 if not result_hidden:
-                    points = floatformat(
-                        s.contest.points, -self.contest.points_precision
+                    points = format_points(
+                        s.contest.points, self.contest.points_precision
                     )
                     s.display_point = f"{points} / {total}"
                 filtered_submissions.append(s)
@@ -1313,11 +1313,11 @@ class UserContestSubmissionsAjax(UserContestSubmissions):
                     context["total"],
                 ) = best_subtasks
                 if context["points"] != "???":
-                    context["points"] = floatformat(
-                        context["points"], -self.contest.points_precision
+                    context["points"] = format_points(
+                        context["points"], self.contest.points_precision
                     )
-                context["total"] = floatformat(
-                    context["total"], -self.contest.points_precision
+                context["total"] = format_points(
+                    context["total"], self.contest.points_precision
                 )
                 context["subtasks"] = sorted(context["best_subtasks"].keys())
         return context

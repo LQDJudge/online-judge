@@ -141,12 +141,12 @@
                   {% set points, position = item.point_contests[loop.index0] %}
                   <td class="summary-contest-score">
                     {% if contest and profile and not hidden and (item.user_id, contest.id) in participating %}
-                      <a href="{{ url('contest_ranking', contest.key) }}?user={{ profile.username|urlencode }}">{{ points|floatformat(-2) }}</a>
-                    {% else %}{{ points|floatformat(-2) }}{% endif %}
+                      <a href="{{ url('contest_ranking', contest.key) }}?user={{ profile.username|urlencode }}">{{ points|format_points }}</a>
+                    {% else %}{{ points|format_points }}{% endif %}
                     {% if position %}<div class="summary-position">(#{{ position }})</div>{% endif %}
                   </td>
                 {% endfor %}
-                <td class="summary-total"><strong>{{ item.points|floatformat(2) }}</strong></td>
+                <td class="summary-total"><strong>{{ item.points|format_points }}</strong></td>
               </tr>
             {% else %}
               <tr><td class="summary-empty" colspan="{{ contests|length + 4 }}">

@@ -18095,8 +18095,8 @@ msgstr "Ẩn các bài đã giải"
 
 #: templates/user/user-problems.html:93
 #, python-format
-msgid "%(points).1f points"
-msgstr "%(points).1f điểm"
+msgid "%(points)s points"
+msgstr "%(points)s điểm"
 
 #: templates/user/user-problems.html:110
 #, python-format

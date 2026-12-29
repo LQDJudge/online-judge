@@ -104,7 +104,7 @@
       </p>
       <p>
         <strong>{{ _('Current Score') }}:</strong>
-        {{ attempt.score|round(1) if attempt.score else 0 }} / {{ attempt.max_score|round(1) if attempt.max_score else 0 }}
+        {{ attempt.score|format_points if attempt.score else 0 }} / {{ attempt.max_score|format_points if attempt.max_score else 0 }}
       </p>
     </div>
 
@@ -273,7 +273,7 @@
                    min="0"
                    max="{{ answer.get_max_points() }}"
                    step="any">
-            <span>/ {{ answer.get_max_points() }}</span>
+            <span>/ {{ answer.get_max_points()|format_points }}</span>
 
             {% if answer.graded_at %}
               <span class="text-muted">

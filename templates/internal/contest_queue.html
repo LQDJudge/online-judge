@@ -78,7 +78,7 @@
                 {% for row in contest.queue_problems %}
                   <tr>
                     <td><a href="{{ url('problem_detail', row.problem.code) }}">{{ row.translated_problem_name or row.problem.name }}</a></td>
-                    <td>{{ row.points | floatformat }}</td>
+                    <td>{{ row.points|format_points }}</td>
                   </tr>
                 {% endfor %}
               </tbody>

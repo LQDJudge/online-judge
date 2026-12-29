@@ -8,6 +8,7 @@ a superuser must.
 
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -32,6 +33,7 @@ class ContestSubmissionPopupTest(TestCase):
     fixtures = ["language_small"]
 
     def setUp(self):
+        cache.clear()  # The available languages depend on this test fixture.
         self.lang = Language.objects.first()
         self.group = ProblemGroup.objects.create(name="g", full_name="Group")
 

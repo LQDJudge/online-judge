@@ -24,16 +24,16 @@
           <td class="quiz-points">
             {% if _quiz_user_data %}
               {% if is_hidden and qdata.get('best_score') is not none %}
-                ? / {{ contest_quiz.points }}
+                ? / {{ contest_quiz.points|format_points }}
               {% elif qdata.get('best_score') is not none %}
                 <a href="{{ url('quiz_result', contest_quiz.quiz.code, qdata['best_attempt_id']) }}">
-                  {{ qdata['best_score']|round(1) }}
-                </a> / {{ contest_quiz.points }}
+                  {{ qdata['best_score']|format_points }}
+                </a> / {{ contest_quiz.points|format_points }}
               {% else %}
-                {{ contest_quiz.points }}
+                {{ contest_quiz.points|format_points }}
               {% endif %}
             {% else %}
-              {{ contest_quiz.points }}
+              {{ contest_quiz.points|format_points }}
             {% endif %}
           </td>
           <td class="quiz-questions">{{ contest_quiz.quiz.get_question_count() }}</td>

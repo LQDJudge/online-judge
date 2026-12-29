@@ -66,7 +66,7 @@
               </td>
               <td class="problem-category">{{ problem.get_group_name() }}</td>
               <td class="problem-score"><a href="{{ url('ranked_submissions', problem.code) }}">
-                {{ problem.points|floatformat }}{% if problem.partial %}p{% endif %}
+                {{ problem.points|format_points }}{% if problem.partial %}p{% endif %}
               </a></td>
             </tr>
           {% endfor %}
@@ -90,7 +90,7 @@
   {% for group in best_submissions %}
     <div class="user-problem-group">
       <h3 class="unselectable toggle closed"><span class="fa fa-chevron-right fa-fw"></span>
-        {{ group.name }} ({{ _('%(points).1f points', points=group.points) }})
+        {{ group.name }} ({{ _('%(points)s points', points=group.points|format_points) }})
       </h3>
       <table style="display: none" class="table toggled">
         <thead>
@@ -107,7 +107,7 @@
               </td>
               <td class="problem-score">
                 <a href="{{ url('user_submissions', entry.code, user.user.username) }}">
-                  {{ _('%(points)s / %(total)s', points=entry.points, total=entry.total) }}
+                  {{ _('%(points)s / %(total)s', points=entry.points|format_points, total=entry.total|format_points) }}
                 </a>
               </td>
             </tr>

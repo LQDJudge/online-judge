@@ -90,7 +90,8 @@ class ContestRankingHiddenCellTest(TestCase):
 
     def test_hidden_cell_does_not_leak_score_or_state(self):
         cell = self._hidden_cell()
-        self.assertNotIn("100", cell)  # real points hidden
+        # The popup URL can contain a participant ID equal to the score.
+        self.assertEqual(BeautifulSoup(cell, "html.parser").get_text(strip=True), "?")
         self.assertNotIn("full-score", cell)  # solved-state class hidden
 
     def test_hidden_quiz_cell_shows_question_mark_and_is_clickable(self):

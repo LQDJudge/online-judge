@@ -50,7 +50,7 @@
           {% if in_contest and quiz_points.get(quiz.id) %}
             <span>
               <i class="fa fa-star" aria-hidden="true"></i>
-              {{ quiz_points.get(quiz.id) }} {{ _('pts') }}
+              {{ quiz_points.get(quiz.id)|format_points }} {{ _('pts') }}
             </span>
           {% endif %}
         </div>
@@ -61,7 +61,7 @@
                 <span>{{ _('Best') }}</span>
                 <strong>
                   {% if best_scores.get(quiz.id) is not none %}
-                    {{ best_scores.get(quiz.id)|round(1) }}
+                    {{ best_scores.get(quiz.id)|format_points }}
                   {% else %}
                     -
                   {% endif %}

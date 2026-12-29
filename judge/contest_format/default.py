@@ -2,7 +2,6 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db.models import Max
-from django.template.defaultfilters import floatformat
 from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
@@ -10,6 +9,7 @@ from django.utils.translation import gettext_lazy
 
 from judge.contest_format.base import BaseContestFormat
 from judge.contest_format.registry import register_contest_format
+from judge.utils.points import format_points
 from judge.utils.timedelta import nice_repr
 
 
@@ -140,8 +140,8 @@ class DefaultContestFormat(BaseContestFormat):
                 participation,
                 contest_problem,
                 format_data,
-                points=floatformat(
-                    format_data["points"], -self.contest.points_precision
+                points=format_points(
+                    format_data["points"], self.contest.points_precision
                 ),
                 time=nice_repr(
                     timedelta(seconds=format_data["time"]), "noday-no-seconds"
@@ -163,7 +163,7 @@ class DefaultContestFormat(BaseContestFormat):
 
         return format_html(
             '<td class="user-points">{points}<div class="solving-time">{cumtime}</div></td>',
-            points=floatformat(score, -self.contest.points_precision),
+            points=format_points(score, self.contest.points_precision),
             cumtime=(
                 nice_repr(timedelta(seconds=cumtime), "noday-no-seconds")
                 if show_cumtime

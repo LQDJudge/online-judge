@@ -41,7 +41,7 @@
               <td>
                 <a href="{{ url('problem_detail', cp.problem.code) }}">{{ cp.problem.translated_name(LANGUAGE_CODE) }}</a>
               </td>
-              <td>{{ cp.points|floatformat }}</td>
+              <td>{{ cp.points|format_points }}</td>
             </tr>
           {% endfor %}
         </tbody>

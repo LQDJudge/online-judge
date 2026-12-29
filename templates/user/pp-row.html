@@ -8,23 +8,19 @@
     <div class="state {{ breakdown.sub_result_class }}">
       <span title="{{ breakdown.sub_long_status }}" class="status">{{ breakdown.sub_short_status }}</span>
     </div>
-    <div class="score">{{ breakdown.sub_points|floatformat(0) }} / {{ breakdown.sub_total|floatformat(0) }}</div>
+    <div class="score">{{ breakdown.sub_points|format_points }} / {{ breakdown.sub_total|format_points }}</div>
     <div class="language">{{ breakdown.sub_lang }}</div>
   </div>
 </div>
 <div class="sub-pp sub-usage">
   <div class="pp">
-    <a href="{{ url('submission_status', breakdown.sub_id) }}">{{ breakdown.points|floatformat(0) }}pp</a>
+    <a href="{{ url('submission_status', breakdown.sub_id) }}">{{ breakdown.points|format_points }}pp</a>
   </div>
   <div class="pp-weighted">
     {% trans weight=breakdown.weight|floatformat(0) %}
       <b>{{ weight }}%</b>
     {% endtrans %}
 
-    {% if breakdown.scaled_points < 10 %}
-      ({{ _('%(pp).1fpp', pp=breakdown.scaled_points) }})
-    {% else %}
-      ({{ _('%(pp).0fpp', pp=breakdown.scaled_points) }})
-    {% endif %}
+    ({{ breakdown.scaled_points|format_points }}pp)
   </div>
 </div>

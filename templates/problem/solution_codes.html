@@ -357,7 +357,7 @@
               allMatch = false;
             }
 
-            var scoreStr = r.is_graded ? r.case_points + ' / ' + r.case_total : '-';
+            var scoreStr = r.is_graded ? formatPoints(r.case_points) + ' / ' + formatPoints(r.case_total) : '-';
 
             $tbody.append(
               '<tr>' +
@@ -587,7 +587,7 @@
               <tr>
                 <td><a href="{{ url('submission_status', example.id) }}">#{{ example.id }}</a></td>
                 <td><span class="{{ example.review_result_tone }}">{{ example.review_status_label }}</span></td>
-                <td>{{ '%g / %g' % (example.case_points, example.case_total) if example.status == 'D' and example.case_total > 0 else '—' }}</td>
+                <td>{{ example.case_points|format_points ~ ' / ' ~ example.case_total|format_points if example.status == 'D' and example.case_total > 0 else '—' }}</td>
               </tr>
             {% endfor %}
           </tbody>

@@ -29,6 +29,11 @@ if (!String.prototype.endsWith) {
 }
 
 
+// Match the default format_points filter for scores updated without a page load.
+var formatPoints = new Intl.NumberFormat(document.documentElement.lang || 'en', {
+    maximumFractionDigits: 2, useGrouping: false
+}).format;
+
 function register_all_toggles() {
     if (window._toggleInitialized) return;
     window._toggleInitialized = true;

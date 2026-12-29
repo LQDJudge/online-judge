@@ -18,7 +18,7 @@
             <td></td>
           {% else %}
             <td class="case-{{ 'AC' if attempt.score == attempt.max_score else 'WA' }}">
-              {{ attempt.score|floatformat(1) }} / {{ attempt.max_score|floatformat(1) }}
+              {{ attempt.score|format_points }} / {{ attempt.max_score|format_points }}
             </td>
             <td>
               ({{ ((attempt.score / attempt.max_score) * 100)|floatformat(0) if attempt.max_score else 0 }}%)
@@ -36,7 +36,7 @@
   {% if not _is_result_hidden and best_attempt %}
     <hr>
     <p>
-      <strong>{{ _('Best score') }}:</strong> {{ best_attempt.score|floatformat(1) }} / {{ best_attempt.max_score|floatformat(1) }}
+      <strong>{{ _('Best score') }}:</strong> {{ best_attempt.score|format_points }} / {{ best_attempt.max_score|format_points }}
     </p>
   {% endif %}
 {% else %}

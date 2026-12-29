@@ -36,7 +36,7 @@
         <div class="user-stat-card">
           <div class="stat-icon darkcyan"><i class="fa fa-trophy"></i></div>
           <div class="stat-content">
-            <div class="stat-value" title="{{ user.performance_points|floatformat(2) }}">{{ user.performance_points|floatformat(0) }}</div>
+            <div class="stat-value">{{ user.performance_points|format_points }}</div>
             <div class="stat-label">{{_('Total Points')}}</div>
           </div>
         </div>
