@@ -49,6 +49,7 @@ from judge.forms import (
     LanguageTemplateEditForm,
     ProblemSolutionEditForm,
     ProblemTranslationEditForm,
+    TicketForm,
 )
 from judge.models import (
     ContestSubmission,
@@ -414,6 +415,14 @@ class ProblemDetail(
 
         if contest_problem and self.request.in_contest:
             context["switch_problem_id"] = problem.pk
+            if (
+                contest_problem.contest.use_clarifications
+                and self.request.participation.live
+                and not self.request.profile.mute
+            ):
+                context["question_form"] = TicketForm(
+                    self.request, auto_id="question_%s", compact=True
+                )
         self.add_clarifications(context, contest_problem)
         context["available_judges"] = Judge.objects.filter(
             online=True, problems=problem
@@ -428,7 +437,7 @@ class ProblemDetail(
             tickets = problem.tickets
             if not context["can_view_problem_editor"]:
                 tickets = tickets.filter(own_ticket_filter(user.profile.id))
-            tickets = list(tickets.values("id", "is_open"))
+            tickets = list(tickets.values("id", "is_open").distinct())
 
             context["has_tickets"] = len(tickets) > 0
             context["num_open_tickets"] = len([t for t in tickets if t["is_open"]])

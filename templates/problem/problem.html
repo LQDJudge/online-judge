@@ -9,6 +9,8 @@
   {% if editor_form %}{{ editor_form.media.css }}{% endif %}
   {% if not comments_hidden or show_editorial %}
     {% include "comments/media-css.html" %}
+  {% elif question_form %}
+    {{ question_form.media.css }}
   {% endif %}
   <style>
     .title-state {
@@ -67,6 +69,8 @@
   {% endif %}
   {% if not comments_hidden or show_editorial %}
     {% include "comments/media-js.html" %}
+  {% elif question_form %}
+    {{ question_form.media.js }}
   {% endif %}
   {% include "actionbar/media-js.html" %}
   <script type="text/javascript">
@@ -212,5 +216,6 @@
       </section>
     {% endif %}
   </div>
+  {% if question_form %}{% include "ticket/question-dialog.html" %}{% endif %}
   <iframe name="raw_problem" id="raw_problem"></iframe>
 {% endblock %}

@@ -8,7 +8,6 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import (
     ImproperlyConfigured,
     PermissionDenied,
-    ValidationError,
 )
 from django.db.models import Max, Q
 from django.http import (
@@ -21,16 +20,17 @@ from django.http import (
 from django.shortcuts import get_object_or_404
 from django.template.defaultfilters import truncatechars
 from django.template.loader import get_template
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse
 from django.utils.functional import cached_property
 from django.utils.html import escape, format_html, linebreaks
 from django.utils.safestring import mark_safe
-from django.utils.translation import gettext as _, gettext_lazy
+from django.utils.translation import gettext as _
 from django.views import View
 from django.views.generic import ListView
 from django.views.generic.detail import SingleObjectMixin
 
 from judge import event_poster as event
+from judge.forms import TicketCommentForm, TicketForm
 from judge.models import Contest, Problem, Profile, Ticket, TicketMessage, BlogPost
 from reversion import revisions
 from reversion.models import Version
@@ -41,18 +41,8 @@ from judge.utils.views import SingleObjectFormView, TitleMixin, paginate_query_c
 from judge.views.contests import contest_navigation
 from judge.views.problem import ProblemMixin
 from judge.views.feed import HomeFeedView
-from judge.widgets import HeavyPreviewPageDownWidget, HeavySelect2MultipleWidget
+from judge.widgets import HeavySelect2MultipleWidget
 from judge.models.notification import Notification, NotificationCategory
-
-ticket_widget = (
-    forms.Textarea()
-    if HeavyPreviewPageDownWidget is None
-    else HeavyPreviewPageDownWidget(
-        preview=reverse_lazy("ticket_preview"),
-        preview_timeout=1000,
-        hide_preview_button=True,
-    )
-)
 
 
 def add_ticket_notifications(users, author, link, ticket):
@@ -66,24 +56,6 @@ def add_ticket_notifications(users, author, link, ticket):
         html_link=html,
         author=author,
     )
-
-
-class TicketForm(forms.Form):
-    title = forms.CharField(max_length=100, label=gettext_lazy("Ticket title"))
-    body = forms.CharField(widget=ticket_widget)
-
-    def __init__(self, request, *args, **kwargs):
-        self.request = request
-        super(TicketForm, self).__init__(*args, **kwargs)
-        self.fields["title"].widget.attrs.update({"placeholder": _("Ticket title")})
-        self.fields["body"].widget.attrs.update({"placeholder": _("Issue description")})
-
-    def clean(self):
-        if self.request is not None and self.request.user.is_authenticated:
-            profile = self.request.profile
-            if profile.mute:
-                raise ValidationError(_("Your part is silent, little toad."))
-        return super(TicketForm, self).clean()
 
 
 class NewTicketView(LoginRequiredMixin, SingleObjectFormView):
@@ -152,11 +124,15 @@ class NewProblemTicketView(ProblemMixin, TitleMixin, NewTicketView):
     def form_valid(self, form):
         if not self.object.is_accessible_by(self.request.user):
             raise Http404()
-        return super().form_valid(form)
+        response = super().form_valid(form)
+        if self.request.headers.get("X-Requested-With") == "TicketDialog":
+            return JsonResponse({"url": response.url}, status=201)
+        return response
 
-
-class TicketCommentForm(forms.Form):
-    body = forms.CharField(widget=ticket_widget)
+    def form_invalid(self, form):
+        if self.request.headers.get("X-Requested-With") == "TicketDialog":
+            return JsonResponse({"errors": form.errors}, status=400)
+        return super().form_invalid(form)
 
 
 class TicketMixin(object):

@@ -23667,3 +23667,24 @@ msgstr "Thông báo của %s"
 #: templates/contest/bar.html
 msgid "M j, H:i"
 msgstr "d/m H:i"
+
+msgid "Subject"
+msgstr "Tiêu đề"
+
+msgid "Send question"
+msgstr "Gửi câu hỏi"
+
+msgid "Sending…"
+msgstr "Đang gửi…"
+
+msgid "Question sent."
+msgstr "Đã gửi câu hỏi."
+
+msgid "View ticket"
+msgstr "Xem câu hỏi"
+
+msgid "Could not confirm delivery. Check your tickets before trying again."
+msgstr "Chưa xác nhận được câu hỏi đã gửi hay chưa. Hãy kiểm tra danh sách câu hỏi trước khi gửi lại."
+
+msgid "You cannot send a ticket while your account is muted."
+msgstr "Bạn không thể gửi câu hỏi khi tài khoản đang bị cấm chat."

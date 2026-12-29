@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.test import TestCase
@@ -197,6 +199,56 @@ class ContestClarificationVisibilityTest(TestCase):
             self.client.post(url, {"body": "No", "problem": "__contest__"}).status_code,
             403,
         )
+
+    @patch("judge.views.ticket.event.real", False)
+    @patch("judge.views.ticket.add_ticket_notifications")
+    def test_private_question_uses_existing_ticket_flow(self, notify):
+        self.client.force_login(self.participant.user)
+        self.problem.authors.add(self.author)
+        url = reverse("new_problem_ticket", args=[self.problem.code])
+        data = {"title": "Input size", "body": "Is the upper bound inclusive?"}
+        response = self.client.post(
+            url, data, headers={"X-Requested-With": "TicketDialog"}
+        )
+        self.assertEqual(response.status_code, 201)
+        ticket = self.problem.tickets.get()
+        self.assertEqual(ticket.user, self.participant)
+        self.assertEqual(ticket.messages.get().body, data["body"])
+        self.assertEqual(list(ticket.assignees.all()), [self.author])
+        link = reverse("ticket", args=[ticket.pk])
+        self.assertEqual(response.json(), {"url": link})
+        notify.assert_called_once()
+        self.assertNotContains(self.client.get(self._updates_url()), data["body"])
+
+        # The standalone form still opens the thread after a normal POST.
+        response = self.client.post(
+            url, {"title": "Limits", "body": "Another question"}
+        )
+        other = self.problem.tickets.get(title="Limits")
+        self.assertRedirects(
+            response, reverse("ticket", args=[other.pk]), fetch_redirect_response=False
+        )
+
+    def test_question_dialog_rejects_invalid_and_muted_submissions(self):
+        self.client.force_login(self.participant.user)
+        page = reverse("problem_detail", args=[self.problem.code])
+        url = reverse("new_problem_ticket", args=[self.problem.code])
+        headers = {"X-Requested-With": "TicketDialog"}
+        self.assertContains(self.client.get(page), 'id="problem-question"')
+        response = self.client.post(
+            url, {"title": " ", "body": "Question"}, headers=headers
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("title", response.json()["errors"])
+        self.participant.mute = True
+        self.participant.save(update_fields=["mute"])
+        self.assertNotContains(self.client.get(page), 'id="problem-question"')
+        response = self.client.post(
+            url, {"title": "Limits", "body": "Question"}, headers=headers
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("__all__", response.json()["errors"])
+        self.assertFalse(self.problem.tickets.exists())
 
     def test_contest_ticket_queue_preserves_ticket_permissions_and_problem_scope(self):
         queue = reverse("ticket_list") + "?contest=" + self.contest.key

@@ -11,8 +11,8 @@
         startCountdown();
     }
 
-    // Use the same partial navigation for problem shortcuts, tabs and private questions.
-    $(document).on('click', '#contest-context a, #contest-problems .contest-problem-name, .problem-help .ticket-link', event => {
+    // Use the same partial navigation for problem shortcuts and tabs.
+    $(document).on('click', '#contest-context a, #contest-problems .contest-problem-name', event => {
         const link = event.currentTarget;
         if (event.isDefaultPrevented() || event.button || event.ctrlKey || event.altKey || event.shiftKey ||
             event.metaKey || !link.hasAttribute('href') || link.target || link.origin !== location.origin) return;

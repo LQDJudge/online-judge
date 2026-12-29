@@ -1061,9 +1061,10 @@ function onWindowReady() {
     initDynamicContentObserver();
 
     $('a').click(function() {
-        // These links open/close review dialogs, not page navigation.
+        // Opening or closing a dialog keeps the current page in place.
         var reviewDialog = document.getElementById('review-start-dialog');
-        if ((this.hasAttribute('data-review-start') && reviewDialog &&
+        if (this.getAttribute('aria-haspopup') === 'dialog' ||
+            (this.hasAttribute('data-review-start') && reviewDialog &&
                 typeof reviewDialog.showModal === 'function') ||
                 (this.hasAttribute('data-review-close-link') && this.closest('dialog'))) {
             return;

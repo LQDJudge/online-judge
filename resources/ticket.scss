@@ -434,3 +434,30 @@
         flex-direction: column;
     }
 }
+
+dialog#problem-question {
+    max-width: 36rem;
+    max-height: 90dvh;
+    overflow-wrap: anywhere;
+
+    .review-dialog-heading { flex-wrap: nowrap; }
+    .gray { font-size: 0.9em; }
+    input[name="title"] {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        min-height: $control-min-height;
+        margin: $space-sm 0 $space-lg;
+        text-align: left;
+    }
+    textarea { height: clamp(7rem, 19dvh, 12rem); }
+    [data-error-for] { font-size: 0.9em; }
+    [data-error-for="title"] { margin: -$space-md 0 $space-md; }
+    .wmd-button-row { flex-wrap: wrap; }
+    .wmd-prompt-dialog { max-width: 85vw; }
+
+    @media (max-width: 599px) {
+        padding: $space-lg;
+        .review-dialog-actions { gap: $space-sm; }
+    }
+}

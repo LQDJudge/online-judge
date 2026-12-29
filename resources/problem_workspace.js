@@ -395,3 +395,74 @@ $(function () {
     };
     layout(mobile.matches && open ? 'source' : active);
 });
+
+$(function () {
+    const dialog = document.getElementById('problem-question');
+    if (!dialog?.showModal || !window.fetch) return;
+    const form = dialog.querySelector('#ticket-form');
+    const submit = form.querySelector('button[type=submit]');
+    const errors = form.querySelectorAll('[data-error-for]');
+    function showErrors(messages = {}) {
+        for (const error of errors) {
+            const field = error.dataset.errorFor;
+            error.textContent = messages[field]?.join(' ') || '';
+            error.hidden = !error.textContent;
+            form.elements[field]?.setAttribute('aria-invalid', String(!error.hidden));
+        }
+    }
+    const sent = document.getElementById('question-sent');
+    const trigger = document.querySelector('.problem-help .ticket-link');
+    if (!trigger || !sent) return;
+
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    trigger.addEventListener('click', event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        dialog.showModal();
+        form.elements.title.focus();
+    });
+    for (const close of dialog.querySelectorAll('[data-close]')) {
+        close.onclick = () => dialog.close();
+    }
+
+    form.onsubmit = async event => {
+        event.preventDefault();
+        if (submit.disabled) return;
+        const label = submit.textContent;
+        const data = new FormData(form);
+        submit.disabled = true;
+        submit.textContent = form.dataset.sending;
+        form.inert = true;
+        showErrors();
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST', body: data, mode: 'same-origin', redirect: 'error',
+                headers: {'X-Requested-With': 'TicketDialog'}
+            });
+            const result = await response.json();
+            if (response.status === 400 && result.errors) return showErrors(result.errors);
+            if (response.status !== 201 || !result.url) throw new Error();
+            if (!dialog.isConnected) return;
+            form.reset();
+            dialog.close();
+            sent.querySelector('a').href = result.url;
+            sent.hidden = false;
+            const count = Number(form.dataset.count) + 1;
+            form.dataset.count = count;
+            for (const badge of document.querySelectorAll('#problem-workspace [data-ticket-count]')) {
+                badge.textContent = badge.closest('.problem-help') ? '(' + count + ')' : count;
+                badge.hidden = false;
+                badge.parentElement.hidden = false;
+                const row = badge.closest('.link-row');
+                if (row) row.hidden = false;
+            }
+        } catch (_) {
+            showErrors({__all__: [form.dataset.error]});
+        } finally {
+            form.inert = false;
+            submit.disabled = false;
+            submit.textContent = label;
+            if (dialog.open) form.querySelector('[aria-invalid=true]')?.focus();
+        }
+    };
+});

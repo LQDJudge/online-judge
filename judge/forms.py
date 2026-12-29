@@ -201,6 +201,47 @@ class ProblemAttachmentForm(ModelForm):
         fields = ["file", "description", "order"]
 
 
+ticket_widget = (
+    forms.Textarea()
+    if HeavyPreviewPageDownWidget is None
+    else HeavyPreviewPageDownWidget(
+        preview=reverse_lazy("ticket_preview"),
+        preview_timeout=1000,
+        hide_preview_button=True,
+    )
+)
+
+
+class TicketForm(forms.Form):
+    title = forms.CharField(max_length=100, label=_("Ticket title"))
+    body = forms.CharField(widget=ticket_widget)
+
+    def __init__(self, request, *args, compact=False, **kwargs):
+        self.request = request
+        super().__init__(*args, **kwargs)
+        if compact:
+            # Keep the dialog stable and avoid posting a private draft for live preview.
+            self.fields["body"].widget.preview_timeout = None
+        else:
+            self.fields["title"].widget.attrs.update({"placeholder": _("Ticket title")})
+            self.fields["body"].widget.attrs.update(
+                {"placeholder": _("Issue description")}
+            )
+
+    def clean(self):
+        if self.request is not None and self.request.user.is_authenticated:
+            profile = self.request.profile
+            if profile.mute:
+                raise ValidationError(
+                    _("You cannot send a ticket while your account is muted.")
+                )
+        return super().clean()
+
+
+class TicketCommentForm(forms.Form):
+    body = forms.CharField(widget=ticket_widget)
+
+
 class ProblemSubmitForm(ModelForm):
     source = CharField(
         max_length=65536, widget=AceWidget(theme="twilight", no_ace_media=True)

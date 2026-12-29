@@ -1,0 +1,30 @@
+<dialog id="problem-question" class="review-dialog" aria-labelledby="question-heading" aria-describedby="question-privacy">
+  <div class="review-dialog-heading">
+    <div>
+      <h3 id="question-heading">{{ _('Ask privately') }}</h3>
+      <div class="gray">{{ problem_title }}</div>
+    </div>
+    <button type="button" class="action-btn small outlined" aria-label="{{ _('Close') }}" data-close>
+      <i class="fa fa-times" aria-hidden="true"></i>
+    </button>
+  </div>
+  <form id="ticket-form" method="post" action="{{ url('new_problem_ticket', problem.code) }}"
+        data-count="{{ num_open_tickets }}" data-sending="{{ _('Sending…') }}"
+        data-error="{{ _('Could not confirm delivery. Check your tickets before trying again.') }}">
+    {% csrf_token %}
+    <label class="semibold" for="{{ question_form.title.id_for_label }}">{{ _('Subject') }}</label>
+    {{ question_form.title }}
+    <div role="alert" class="red" data-error-for="title" hidden></div>
+    <label class="semibold" for="{{ 'wmd-input-' if question_form.body.field.widget.preview_url else '' }}{{ question_form.body.id_for_label }}">{{ _('Question') }}</label>
+    {{ question_form.body }}
+    <div role="alert" class="red" data-error-for="body" hidden></div>
+    <p class="gray" id="question-privacy">
+      <i class="fa fa-lock" aria-hidden="true"></i> {{ _('The problem authors and authorized staff can read your ticket.') }}
+    </p>
+    <div role="alert" class="red" data-error-for="__all__" hidden></div>
+    <div class="review-dialog-actions">
+      <button type="button" class="action-btn outlined" data-close>{{ _('Cancel') }}</button>
+      <button type="submit" class="action-btn">{{ _('Send question') }}</button>
+    </div>
+  </form>
+</dialog>

@@ -1,15 +1,15 @@
-{% macro action(url, icon, label, count=0) %}
-  <div class="link-row">
+{% macro action(url, icon, label, count=none, hidden=false) %}
+  <div class="link-row"{% if hidden %} hidden{% endif %}>
     <a href="{{ url }}"><i class="fa fa-{{ icon }} fa-fw"></i> {{ label }}
-      {% if count %}<span class="badge">{{ count }}</span>{% endif %}
+      {% if count is not none %}<span class="badge" data-ticket-count {% if not count %}hidden{% endif %}>{{ count }}</span>{% endif %}
     </a>
   </div>
 {% endmacro %}
 
 {% include "problem/limits.html" %}
 
-{% if not can_view_problem_editor and request.user.is_authenticated and has_tickets %}
-  {{ action(url('problem_ticket_list', problem.code), 'inbox', _('My tickets'), num_open_tickets) }}
+{% if not can_view_problem_editor and request.user.is_authenticated and (has_tickets or question_form) %}
+  {{ action(url('problem_ticket_list', problem.code), 'inbox', _('My tickets'), num_open_tickets, not has_tickets) }}
 {% endif %}
 
 <div class="problem-properties">
@@ -67,8 +67,8 @@
   {% if can_view_problem_editor or manage_submissions or request.user.is_superuser %}
     <details>
       <summary>{{ _('Management') }}
-        {% if can_view_problem_editor and num_open_tickets %}
-          <span class="badge" title="{{ _('Manage tickets') }}"><span class="sr-only">{{ _('Manage tickets') }} </span>{{ num_open_tickets }}</span>
+        {% if can_view_problem_editor and (num_open_tickets or question_form) %}
+          <span class="badge" title="{{ _('Manage tickets') }}" {% if not num_open_tickets %}hidden{% endif %}><span class="sr-only">{{ _('Manage tickets') }} </span><span data-ticket-count>{{ num_open_tickets }}</span></span>
         {% endif %}
       </summary>
       {% if can_view_problem_editor %}

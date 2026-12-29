@@ -1110,6 +1110,7 @@
         var checkEscape = function (key) {
             var code = (key.charCode || key.keyCode);
             if (code === 27) {
+                key.preventDefault();
                 close(true);
             }
         };
@@ -1211,7 +1212,8 @@
                 dialog.style.top = doc.documentElement.scrollTop + 200 + "px";
                 dialog.style.left = "50%";
             }
-            doc.body.appendChild(dialog);
+            // A native modal makes prompts appended outside it inert.
+            (doc.querySelector("dialog[open]") || doc.body).appendChild(dialog);
 
             // This has to be done AFTER adding the dialog to the form if you
             // want it to be centered.
