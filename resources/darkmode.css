@@ -3799,15 +3799,12 @@ a.user-redirect:hover {
     background-image: initial;
 }
 .button:hover {
-    background-color: var(--darkreader-background-9c3706, #7d2c05);
     box-shadow: var(--darkreader-background-0000001a, rgba(0, 0, 0, 0.1)) 0px 4px 12px;
 }
 .button:focus {
-    background-color: var(--darkreader-background-9c3706, #7d2c05);
     box-shadow: var(--darkreader-background-0000001a, rgba(0, 0, 0, 0.1)) 0px 4px 12px;
 }
 .button:active {
-    background-color: var(--darkreader-background-9c3706, #7d2c05);
     box-shadow: var(--darkreader-background-0000000f, rgba(0, 0, 0, 0.06)) 0px 2px 4px;
 }
 input[type="text"],

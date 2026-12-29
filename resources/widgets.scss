@@ -116,18 +116,15 @@
 }
 
 .button:hover {
-    background-color: $theme_color;
     box-shadow: rgba(0, 0, 0, 0.1) 0 4px 12px;
     transform: translateY(-1px);
 }
 
 .button:focus {
-    background-color: $theme_color;
     box-shadow: rgba(0, 0, 0, 0.1) 0 4px 12px;
 }
 
 .button:active {
-    background-color: $theme_color;
     box-shadow: rgba(0, 0, 0, .06) 0 2px 4px;
     transform: translateY(0);
 }

@@ -435,7 +435,7 @@ $(function () {
                 status.textContent = labels[result.status.toLowerCase()];
                 refresh();
                 if (Date.now() - current.started > 65000) throw new Error('timeout');
-                pollTimer = setTimeout(() => request(current, 'status'), 750);
+                pollTimer = setTimeout(() => request(current, 'status'), action === 'start' ? 300 : 750);
             } else {
                 finish(current, result);
             }
