@@ -6,6 +6,7 @@ import random
 from calendar import Calendar, SUNDAY
 from collections import defaultdict, namedtuple
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 from functools import partial
 from operator import attrgetter, itemgetter
 from uuid import uuid4
@@ -1706,6 +1707,44 @@ def get_ranking_queryset(contest, queryset=None, show_final=False):
     return queryset.order_by(*LIVE_RANKING_ORDER)
 
 
+class RankingHighlights:
+    """Mark the request's problem objects so page and pinned rows agree."""
+
+    def __init__(self, contest, problems, show_final=False):
+        self.problems = {
+            format_data_key(cp): cp
+            for cp in problems
+            if cp.problem_id and (show_final or not cp.is_result_hidden)
+        }
+        self.field = (
+            contest.format.first_solve_field(show_final) if self.problems else None
+        )
+        self.precision = Decimal(1).scaleb(-contest.points_precision)
+        self.best = {}
+
+    def consider(self, participation_id, data):
+        for key, result in (data or {}).items():
+            problem = self.problems.get(key)
+            if problem is None or not result or result.get("time") is None:
+                continue
+            points = result.get("points")
+            if not points:
+                continue
+            # Match the displayed precision and whole-second solving time.
+            # A frozen cell may still have a visible pre-freeze score.
+            if isinstance(points, float) and not points.is_integer():
+                points = Decimal(str(points)).quantize(
+                    self.precision, rounding=ROUND_HALF_UP
+                )
+                if not points:
+                    continue
+            value = (points, -int(result["time"]))
+            # Exact ties keep the first row in the unfiltered ranking order.
+            if key not in self.best or value > self.best[key]:
+                self.best[key] = value
+                problem.first_solve_id = participation_id
+
+
 def build_ranking_profiles(contest, problems, participations, show_final=False):
     """Convert participations into ContestRankingProfile list with rendered cells."""
     if not hasattr(contest, "_result_hidden_ids"):
@@ -1933,7 +1972,7 @@ class ContestRanking(ContestRankingBase):
         )
         return response
 
-    def _get_filtered_rows(self, *, for_csv=False):
+    def _get_filtered_rows(self, *, for_csv=False, problems=()):
         """Keep the scoreboard order before narrowing it to the visible users."""
         if self.include_virtual:
             queryset = self.object.users.filter(virtual__gte=0)
@@ -1947,20 +1986,26 @@ class ContestRanking(ContestRankingBase):
         matches = Q(user__user__username__icontains=self.search_query) | Q(
             user__user__first_name__icontains=self.search_query
         )
-        if self.search_query and not for_csv:
-            # Select the search predicate alongside each row so both ranks use
-            # one snapshot and the database's case and accent matching rules.
-            self.all_rows = []
-            rows = []
-            for row in qs.values_list(*fields, matches).iterator():
-                entry = row[:-1]
-                self.all_rows.append(entry)
-                if row[-1]:
-                    rows.append(entry)
-        else:
+        if for_csv:
             if self.search_query:
                 qs = qs.filter(matches)
             self.all_rows = rows = list(qs.values_list(*fields))
+        else:
+            # Select the search predicate and score data in the same ordered
+            # scan. Retain only rank tuples, not every participant's JSON.
+            highlights = RankingHighlights(self.object, problems, self.show_final)
+            extra = [highlights.field] if highlights.field else []
+            if self.search_query:
+                extra.append(matches)
+            self.all_rows = []
+            rows = [] if self.search_query else self.all_rows
+            for row in qs.values_list(*fields, *extra).iterator():
+                entry = row[: len(fields)]
+                self.all_rows.append(entry)
+                if highlights.field:
+                    highlights.consider(entry[0], row[len(fields)])
+                if self.search_query and row[-1]:
+                    rows.append(entry)
 
         if self.friend_only:
             followings = set(self.request.profile.get_following_ids(True))
@@ -1988,7 +2033,7 @@ class ContestRanking(ContestRankingBase):
 
         problems = get_contest_problems(contest)
 
-        filtered_rows = self._get_filtered_rows()
+        filtered_rows = self._get_filtered_rows(problems=problems)
 
         # Paginate in Python
         total = len(filtered_rows)
@@ -2198,7 +2243,13 @@ class ContestParticipationList(LoginRequiredMixin, ContestRankingBase):
         )
 
         problems = get_contest_problems(contest)
-        profiles = build_ranking_profiles(contest, problems, qs)
+        # Participation history compares only this user's own attempts.
+        participations = list(qs.select_related("user", "rating"))
+        highlights = RankingHighlights(contest, problems)
+        if highlights.field:
+            for participation in participations:
+                highlights.consider(participation.id, participation.format_data)
+        profiles = build_ranking_profiles(contest, problems, participations)
 
         live_link = format_html(
             '<a href="{}?{}">{}</a>',
