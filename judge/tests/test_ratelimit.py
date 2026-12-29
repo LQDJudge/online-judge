@@ -3,6 +3,8 @@ Tests for the built-in rate limiting system
 """
 
 import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from unittest.mock import patch, MagicMock
 
 from django.test import SimpleTestCase, TestCase, RequestFactory
@@ -28,6 +30,7 @@ class ParseRateTestCase(SimpleTestCase):
         """Test parsing of valid rate strings"""
         test_cases = [
             ("30/h", (30, 3600)),
+            ("1/3s", (1, 3)),
             ("200/h", (200, 3600)),
             ("10/m", (10, 60)),
             ("5/s", (5, 1)),
@@ -51,6 +54,8 @@ class ParseRateTestCase(SimpleTestCase):
             "abc/h",
             "30/hour",
             "30-h",
+            "0/m",
+            "2/0s",
         ]
 
         for rate_str in invalid_rates:
@@ -170,13 +175,12 @@ class IsRateLimitedTestCase(TestCase):
             cache_key, 5, 60
         )
         self.assertFalse(is_limited)
-        # O(1) algorithm may still have some overlap from previous window
-        self.assertLessEqual(count, 3)
+        self.assertEqual(count, 1)
 
-    @patch("judge.utils.ratelimit.cache")
+    @patch("judge.utils.ratelimit._rate_cache")
     def test_cache_failure_allows_request(self, mock_cache):
         """Test that cache failures allow requests (fail-open)"""
-        mock_cache.get.side_effect = Exception("Cache error")
+        mock_cache.side_effect = Exception("Cache error")
 
         with self.assertLogs("judge.utils.ratelimit", level="WARNING"):
             is_limited, count, reset_time = is_rate_limited_sliding_counter(
@@ -369,8 +373,7 @@ class RateLimitDecoratorTestCase(TestCase):
             def test_view(request):
                 return HttpResponse("OK")
 
-    def test_multiple_rates_o1_algorithm(self):
-        """Test multiple rate limits with O(1) algorithm"""
+    def test_shorter_window_blocks_first(self):
 
         @ratelimit(key="ip", rate=["3/h", "2/m"])
         def test_view(request):
@@ -388,35 +391,66 @@ class RateLimitDecoratorTestCase(TestCase):
         response = test_view(request)
         self.assertEqual(response.status_code, 429)
 
-    def test_window_rotation(self):
-        """Test that window rotation works correctly"""
-        cache_key = "test_rotation"
-
-        with patch("time.time") as mock_time:
-            # Start at time 0
-            mock_time.return_value = 0
-
-            # Make 3 requests in first sub-window
-            for i in range(3):
-                is_limited, count, reset_time = is_rate_limited_sliding_counter(
-                    cache_key, 5, 60  # 5 requests per minute
+    @patch("time.time")
+    def test_rolling_minute_expires_one_request_at_a_time(self, clock):
+        for instant, blocked in [
+            (0, False),
+            (3, False),
+            (6, True),
+            (59.99, True),
+            (60, False),
+            (62, True),
+            (63, False),
+        ]:
+            clock.return_value = instant
+            with self.subTest(instant=instant):
+                self.assertEqual(
+                    is_rate_limited_sliding_counter("minute", 2, 60)[0], blocked
                 )
-                self.assertFalse(is_limited)
 
-            # Move to next sub-window (60/10 = 6 seconds later)
-            mock_time.return_value = 6
+    @patch("time.time")
+    def test_rejections_consume_no_other_quota_and_wait_for_all_windows(self, clock):
+        @ratelimit(rate=["1/3s", "2/m", "3/h"])
+        def view(request):
+            return HttpResponse("ok")
 
-            # Make 2 more requests (should use previous window in calculation)
-            for i in range(2):
-                is_limited, count, reset_time = is_rate_limited_sliding_counter(
-                    cache_key, 5, 60
-                )
-                # Should still be allowed due to sliding window estimation
-                self.assertFalse(is_limited)
+        request = self.factory.get("/")
+        for instant, delay in [
+            (0, 0),
+            (1, 2),
+            (3, 0),
+            (4, 56),
+            (60, 0),
+            (61, 3539),
+            (3600, 0),
+        ]:
+            clock.return_value = instant + 0.25
+            with self.subTest(instant=instant):
+                response = view(request)
+                self.assertEqual(response.status_code, 429 if delay else 200)
+                self.assertEqual(int(response.get("Retry-After", 0)), delay)
 
-    def test_o1_memory_usage_multiple_rates(self):
-        """Test that multiple rates work with O(1) memory"""
-        cache_key_base = "test_multi_o1"
+    def test_simultaneous_requests_share_one_allowance(self):
+        barrier = Barrier(8)
+
+        def attempt(_):
+            barrier.wait(timeout=5)
+            return is_rate_limited_sliding_counter("parallel", 2, 60)[0]
+
+        with ThreadPoolExecutor(max_workers=8) as workers:
+            self.assertEqual(list(workers.map(attempt, range(8))).count(False), 2)
+
+    @patch("judge.utils.ratelimit._rate_cache")
+    def test_busy_lock_cannot_bypass_quota(self, store):
+        store.return_value.add.return_value = False
+        with patch("time.sleep"):
+            limited, _, _ = is_rate_limited_sliding_counter("busy", 1, 60)
+        self.assertTrue(limited)
+        store.return_value.set.assert_not_called()
+        store.return_value.delete.assert_not_called()
+
+    def test_multiple_rate_details(self):
+        cache_key_base = "test_multi"
         rates = [(10, 3600), (5, 60)]  # 10/h and 5/m
 
         # Test multiple rate checking

@@ -64,7 +64,15 @@ def judge_daemon():
     signal.signal(signal.SIGTERM, signal_handler)
 
     try:
-        while not stop.wait(30):
+        ticks = 0
+        while not stop.wait(1):
+            try:
+                judges.invocations.sweep()
+            except Exception:
+                logger.exception("Could not sweep editor runs")
+            ticks += 1
+            if ticks % 30:
+                continue
             try:
                 db.close_old_connections()
                 judges.prune_validations()
