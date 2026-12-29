@@ -788,7 +788,8 @@ body:has(#problem-workspace) #dynamic-effects-container { display: none; }
     flex-direction: column;
     overflow: auto;
     background: $surface-primary;
-    &.fullscreen { position: fixed; inset: 0; height: 100dvh; z-index: 1100; }
+    // Select2 mounts the language menu on the body at z-index 1051.
+    &.fullscreen { position: fixed; inset: 0; height: 100dvh; z-index: 1050; }
     #problem_submit, #submit-wrapper, #editor {
         display: flex;
         flex-direction: column;
