@@ -910,6 +910,20 @@ function registerNavigation() {
 }
 
 function onWindowReady() {
+    // Mobile management navigation scrolls horizontally. Keep its current item visible.
+    function centerCurrentItem() {
+        const currentItem = document.querySelector('.left-sidebar-item.active');
+        if (!currentItem) return;
+        const menu = currentItem.parentElement;
+        if (menu.scrollWidth > menu.clientWidth) {
+            const itemLeft = currentItem.getBoundingClientRect().left - menu.getBoundingClientRect().left + menu.scrollLeft;
+            menu.scrollLeft = itemLeft - (menu.clientWidth - currentItem.offsetWidth) / 2;
+        }
+    }
+
+    centerCurrentItem();
+    $(window).off('resize.sidebar').on('resize.sidebar', centerCurrentItem);
+
     // http://stackoverflow.com/a/1060034/1090657
     var hidden = 'hidden';
 
@@ -983,9 +997,9 @@ function onWindowReady() {
         }
     });
 
-    $('form').submit(function (evt) {
-        // Prevent multiple submissions of forms, see #565
-        $("input[type='submit']").prop('disabled', true);
+    $('form:not([data-editor-run])').submit(function (evt) {
+        // Only lock the submitting form. The editor manages its own async requests.
+        $(this).find("input[type='submit']").prop('disabled', true);
     });
 
     $('.lang-dropdown-item').click(function() {
@@ -1008,7 +1022,7 @@ function onWindowReady() {
         }
         var href = $(this).attr('href');
         var target = $(this).attr('target');
-        if (!href || href === '#' || href.startsWith("javascript") ||
+        if (!href || href === '#' || href.startsWith("javascript") || this.closest('#editor-tabs, #open-editor') ||
             $(this).attr("data-featherlight") ||
             target === "_blank" ||
             href.startsWith("#")
@@ -1084,6 +1098,12 @@ $(function() {
     registerNavList();
    
     window.addEventListener('popstate', (e) => {
+        const workspace = document.getElementById('problem-workspace');
+        if (workspace && e.state?.problem === workspace.dataset.problem &&
+            workspace.querySelector('#editorial-tab') && ['statement', 'editorial'].includes(e.state.problemTab)) {
+            $(workspace).trigger('workspace:restore', [e.state.problemTab]);
+            return;
+        }
         window.location.href = e.currentTarget.location.href;
     });
 });

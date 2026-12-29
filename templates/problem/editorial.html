@@ -1,42 +1,27 @@
-{% extends "common-content.html" %}
-
-{% block content_js_media %}
-  {% if not comments_hidden %}
-    {% include "comments/media-js.html" %}
+<div class="content-description">
+  {% if problem.id not in completed_problem_ids %}
+    <div class="alert alert-warning">
+      {{ _('Use this editorial for guidance when you’re stuck. Submitting the official solution before solving the problem yourself can lead to a ban.') }}
+    </div>
   {% endif %}
-  {% include "actionbar/media-js.html" %}
-{% endblock %}
-
-{% block content_media %}
-  {% if not comments_hidden %}
-    {% include "comments/media-css.html" %}
-  {% endif %}
-{% endblock %}
-
-{% block header %}
-  <div style="float:right">
-    {% if can_view_problem_editor %}
-      [<a href="{{ url('problem_edit_solutions', problem.code) }}">{{ _('Edit') }}</a>]
+  {% with authors=solution.authors.all() %}
+    {% if authors or can_view_problem_editor %}
+      <p>
+        {% if can_view_problem_editor %}
+          <a style="float: right" href="{{ url('problem_edit_solutions', problem.code) }}">
+            {% if can_edit_problem %}<i class="fa fa-pencil"></i> {{ _('Edit editorial') }}
+            {% else %}<i class="fa fa-lock"></i> {{ _('Read-only') }}{% endif %}
+          </a>
+        {% endif %}
+        {% if authors %}<small class="gray">{{ _('Editorial by') }} {{ link_users(authors) }}</small>{% endif %}
+      </p>
     {% endif %}
-  </div>
-{% endblock %}
-
-{% block body %}
-  <div class="content-description">
-    {% if not has_solved_problem %}
-      <div class="alert alert-danger">{{ _('Remember to use this editorial <b>only</b> when stuck, and <b>not to copy-paste code from it</b>. Please be respectful to the problem author and editorialist. <br><br> <b>Submitting an official solution before solving the problem yourself is a bannable offence.</b>') }}</div>
-    {% endif %}
-    {% with authors=solution.authors.all() %}
-      {% if authors %}
-        <p>Authors: {{ link_users(authors) }}</p>
-      {% endif %}
-    {% endwith %}
-    {% cache 86400 'solution_content' solution.id %}
-      {{ solution.content|markdown(lazy_load=True)|reference|str|safe }}
-    {% endcache %}
-  </div>
-  {% include "actionbar/list.html" %}
-  {% if not comments_hidden %}
-    {% include "comments/list.html" %}
-  {% endif %}
-{% endblock %}
+  {% endwith %}
+  {% cache 86400 'solution_content' solution.id %}
+    {{ solution.content|markdown(lazy_load=True)|reference|str|safe }}
+  {% endcache %}
+</div>
+{% include "actionbar/list.html" %}
+{% if not comments_hidden %}
+  {% with comment_suffix='-editorial' %}{% include "comments/list.html" %}{% endwith %}
+{% endif %}

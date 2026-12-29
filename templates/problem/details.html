@@ -1,0 +1,116 @@
+{% macro action(url, icon, label, count=0) %}
+  <div class="link-row">
+    <a href="{{ url }}"><i class="fa fa-{{ icon }} fa-fw"></i> {{ label }}
+      {% if count %}<span class="badge">{{ count }}</span>{% endif %}
+    </a>
+  </div>
+{% endmacro %}
+
+{% include "problem/limits.html" %}
+
+{% if not can_view_problem_editor and request.user.is_authenticated and has_tickets %}
+  {{ action(url('problem_ticket_list', problem.code), 'inbox', _('My tickets'), num_open_tickets) }}
+{% endif %}
+
+<div class="problem-properties">
+  {% with authors=problem.get_authors() %}
+    {% if authors %}
+      <div class="problem-info-entry">
+        <span class="pi-name">{% trans trimmed count=authors|length %}Author:{% pluralize count %}Authors:{% endtrans %}</span>
+        <span>{{ link_users(authors) }}</span>
+      </div>
+    {% endif %}
+  {% endwith %}
+  {% if not contest_problem or not contest_problem.contest.hide_problem_tags %}
+    {% with types=problem.get_types_name() %}
+      {% if types %}
+        <details id="problem-types">
+          <summary>{% trans trimmed count=types|length %}Problem type{% pluralize count %}Problem types{% endtrans %}</summary>
+          <div class="toggled">{{ types|join(", ") }}</div>
+        </details>
+      {% endif %}
+    {% endwith %}
+  {% endif %}
+  {% if show_languages %}
+    <details id="allowed-langs" open>
+      <summary>{{ _('Allowed languages') }}</summary>
+      <div class="toggled">
+        {% with usable=problem.usable_common_names, langs=problem.languages_list() %}
+          {% for lang in langs %}
+            {%- if lang in usable -%}
+              {{ lang }}
+            {%- else -%}
+              <s title="{{ _('No %(lang)s judge online', lang=lang) }}">{{ lang }}</s>
+            {%- endif -%}
+            {% if not loop.last %}, {% endif -%}
+          {% endfor %}
+        {% endwith %}
+      </div>
+    </details>
+  {% endif %}
+  {% for label, limits, time in [(_('Time limit:'), problem.language_time_limit, true), (_('Memory limit:'), problem.language_memory_limit, false)] %}
+    {% if limits %}
+      <details>
+        <summary>{{ label }}</summary>
+        <div class="problem-lang-limits">
+          {% for name, limit in limits %}
+            <div class="lang-limit">
+              <span class="lang-name">{{ name }}</span>
+              <span>{{ limit ~ 's' if time else limit|kbsimpleformat }}</span>
+            </div>
+          {% endfor %}
+        </div>
+      </details>
+    {% endif %}
+  {% endfor %}
+  {% set manage_submissions = problem.is_subs_manageable_by(request.user) %}
+  {% if can_view_problem_editor or manage_submissions or request.user.is_superuser %}
+    <details>
+      <summary>{{ _('Management') }}
+        {% if can_view_problem_editor and num_open_tickets %}
+          <span class="badge" title="{{ _('Manage tickets') }}"><span class="sr-only">{{ _('Manage tickets') }} </span>{{ num_open_tickets }}</span>
+        {% endif %}
+      </summary>
+      {% if can_view_problem_editor %}
+        {{ action(url('problem_edit', problem.code), 'edit', _('Edit problem')) }}
+        {{ action(url('problem_ticket_list', problem.code), 'clipboard-list', _('Manage tickets'), num_open_tickets) }}
+      {% endif %}
+      {% if manage_submissions %}
+        {{ action(url('problem_manage_submissions', problem.code), 'table', _('Manage submissions')) }}
+      {% endif %}
+      {% if request.user.is_superuser %}
+        {{ action(url('problem_clone', problem.code), 'clone', _('Clone problem')) }}
+        {{ action(url('admin:judge_problem_change', problem.id), 'user-shield', _('Admin')) }}
+      {% endif %}
+    </details>
+  {% endif %}
+  {% if can_view_problem_editor %}
+    <details id="available-judges" {% if not available_judges %}open{% endif %}>
+      <summary>{% trans trimmed count=available_judges|length %}Judge{% pluralize count %}Judges{% endtrans %}</summary>
+      <div class="toggled">
+        {% for judge in available_judges %}
+          {% if perms.judge.change_judge %}
+            <a href="{{ url('admin:judge_judge_change', judge.id) }}">{{ judge.name }}</a>
+          {%- else %}
+            {{ judge.name }}
+          {%- endif -%}
+          {% if not loop.last %}, {% endif %}
+        {% else %}
+          <span class="red">{{ _('none available') }}</span>
+        {% endfor %}
+      </div>
+    </details>
+  {% endif %}
+  {% if related_problems %}
+    <details>
+      <summary>{{ _('Recommended problems') }}</summary>
+      {% include "problem/related_problems.html" %}
+    </details>
+  {% endif %}
+  {% if contest_list %}
+    <details>
+      <summary>{{ _('Contests') }}</summary>
+      {% include "problem/contest_list_sidebar.html" %}
+    </details>
+  {% endif %}
+</div>

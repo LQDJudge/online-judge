@@ -1,0 +1,50 @@
+{% for sub in submissions %}
+  {% set own = request.user.is_authenticated and request.profile.pk == sub.user_id %}
+  {% set hidden = sub._is_result_hidden|default(false) %}
+  {% set visible = sub.is_graded and not hidden and sub.status == 'D' %}
+  {% set pending = own and not sub.is_graded %}
+  {% set can_view = sub.is_accessible_by(request.profile) %}
+  <{{ 'details' if can_view else 'div' }} data-id="{{ sub.id }}" {% if pending %}data-pending="{{ 'queued' if sub.status == 'QU' else 'grading' }}"{% endif %}
+           {% if pending and not hidden and last_msg %}data-channel="sub_{{ sub.id_secret }}" data-start="{{ last_msg }}"{% endif %}>
+    <{{ 'summary' if can_view else 'div' }} class="history-toggle">
+      <span>
+        {% if not sub.is_graded %}
+          <strong class="blue">{{ sub.status if hidden else sub.long_status or sub.status }}</strong>
+        {% elif hidden %}
+          <strong class="gray">{{ _('Hidden') }}</strong>
+        {% else %}
+          <strong class="case-{{ sub.result_class or sub.status }}">{{ sub.long_status or sub.short_status }}</strong>
+        {% endif %}
+        <small>
+          {% if can_view %}
+            <a href="{{ url('submission_status', sub.id) }}" target="_blank" rel="noopener"
+               aria-label="{{ _('Submission') }} #{{ sub.id }}">#{{ sub.id }} <i class="fa fa-arrow-up-right-from-square"></i></a> ·
+          {% endif %}
+          {% if not own %}{{ link_user(sub.user_id) }} · {% endif %}
+          {{ sub.language.short_display_name }} <time datetime="{{ sub.date|date('c') }}">{{ sub.date|date('d/m H:i:s') }}</time>
+        </small>
+      </span>
+      {% if sub.batches|default([]) %}
+        <span class="attempt-score"><strong>{{ sub.case_points|format_points }} / {{ sub.case_total|format_points }}</strong></span>
+      {% elif visible %}
+        <span class="attempt-score">
+          <strong>{{ sub.case_points|format_points }} / {{ sub.case_total|format_points }}</strong>
+          <small>
+            {% if sub.result != 'TLE' %}{{ ((sub.time or 0) * 1000)|floatformat(0) }} ms · {% endif %}
+            {{ sub.memory_bytes|filesizeformat(True) }}
+          </small>
+        </span>
+      {% endif %}
+    </{{ 'summary' if can_view else 'div' }}>
+    {% if can_view and sub.language.key not in ('OUTPUT', 'SCAT') %}
+      <div class="attempt-source" data-url="{{ url('submission_source_preview', sub.id) }}?editor=1"></div>
+      {% if own %}
+        <div class="editor-tools">
+          <button type="button" data-language="{{ sub.language_id }}" hidden><i class="fa fa-arrow-right"></i> {{ _('Load into editor') }}</button>
+        </div>
+      {% endif %}
+    {% endif %}
+  </{{ 'details' if can_view else 'div' }}>
+{% else %}
+  <p class="gray">{{ _('No submissions') }}</p>
+{% endfor %}

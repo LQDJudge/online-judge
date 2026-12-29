@@ -1,0 +1,20 @@
+<div class="editor-tools">
+  <select id="history-filter" aria-label="{{ _('Submissions') }}">
+    {% if contest_problem %}
+      {% set key = contest_problem.contest.key %}
+      <option value="{{ url('contest_user_submissions', key, request.user.username, problem.code) }}">{{ _('My submissions') }}</option>
+      <option value="{{ url('contest_submissions', key) }}?user_filter=all&amp;problem={{ problem.code }}">{{ _('All submissions') }}</option>
+    {% else %}
+      {% if request.user.is_authenticated %}
+        <option value="{{ url('user_submissions', problem.code, request.user.username) }}">{{ _('My submissions') }}</option>
+      {% endif %}
+      <option value="{{ url('chronological_submissions', problem.code) }}">{{ _('All submissions') }}</option>
+      <option value="{{ url('ranked_submissions', problem.code) }}">{{ _('Best submissions') }}</option>
+    {% endif %}
+  </select>
+  <button class="btn" type="button" id="refresh-history" title="{{ _('Refresh') }}" aria-label="{{ _('Refresh') }}"><i class="fa fa-rotate"></i></button>
+  <a id="full-history" target="_blank" rel="noopener" aria-label="{{ _('View full list') }}" title="{{ _('View full list') }}"><span>{{ _('View full list') }}</span> <i class="fa fa-arrow-up-right-from-square"></i></a>
+</div>
+<a id="latest-submission" hidden target="_blank" rel="noopener" aria-live="polite"></a>
+<div id="history-list" aria-live="polite" data-events="{{ EVENT_DAEMON_LOCATION }}" data-failed="{{ _('Unable to load submissions.') }}" data-loading="{{ _('Loading…') }}"
+     data-confirm="{{ _('Replace your current draft with this submission?') }}"></div>

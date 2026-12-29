@@ -1,12 +1,13 @@
-{% extends "common-content.html" %}
+{% extends "base.html" %}
 
 {% set content_class = 'problem-detail-page' %}
 {% set has_hidden_subtasks = request.in_contest and request.participation.contest.format.has_hidden_subtasks %}
 
-{% block content_right_class %}problem-content-right{% endblock %}
+{% block title_ruler %}{% endblock %}
 
-{% block content_media %}
-  {% if not comments_hidden %}
+{% block media %}
+  {% if editor_form %}{{ editor_form.media.css }}{% endif %}
+  {% if not comments_hidden or show_editorial %}
     {% include "comments/media-css.html" %}
   {% endif %}
   <style>
@@ -37,11 +38,6 @@
       margin-bottom: 0.25em;
     }
 
-    #content-right {
-      max-width: 12.5em;
-      min-width: 12.5em;
-    }
-
     .problem-info-entry {
       padding-top: 0.5em;
     }
@@ -58,8 +54,18 @@
   </style>
 {% endblock %}
 
-{% block content_js_media %}
-  {% if not comments_hidden %}
+{% block js_media %}
+  <script src="{{ static('problem_workspace.js') }}"></script>
+  {% if editor_form %}
+    {% if live_events %}{% include "event-load.html" %}{% endif %}
+    {{ editor_form.media.js }}
+    {% if output_only %}
+      <script src="{{ static('jszip/jszip.min.js') }}"></script>
+      <script src="{{ static('direct_upload.js') }}"></script>
+    {% endif %}
+    <script src="{{ static('problem_editor.js') }}"></script>
+  {% endif %}
+  {% if not comments_hidden or show_editorial %}
     {% include "comments/media-js.html" %}
   {% endif %}
   {% include "actionbar/media-js.html" %}
@@ -94,16 +100,13 @@
       });
       $('#clarification_header').on('click', function() {
         $('#clarification_header_container').hide();
-        window.scrollTo(0, document.body.scrollHeight);
+        document.querySelector('.clarifications-area').scrollIntoView();
       })
 
-      if (window.location.href.includes('#comment')) {
+      if (location.hash.startsWith('#comment') || new URLSearchParams(location.search).has('target_comment')) {
         $('#comment-section').show();
       }
 
-      {% if not available_judges %}
-        $('#judge-toggle').click();
-      {% endif %}
     });
   </script>
 {% endblock %}
@@ -134,7 +137,7 @@
         </a>
       {% endif %}
     {% endif %}
-    <h2 class="title-row" style="display: inline-block">{{ title }}</h2>
+    <h2 class="title-row" style="display: inline-block">{{ problem_title }}</h2>
     {% if problem.is_organization_private and not request.in_contest %}
       <span class="organization-tags">
         {% for org in problem.get_visible_organizations(request.user) %}
@@ -144,11 +147,11 @@
     {% endif %}
     <span class="spacer"></span>
     {% if has_render %}
-      <a href="{{ url('problem_pdf', problem.code) }}" class="view-pdf" target="_blank">
+      <a aria-label="{{ _('View as PDF') }}" href="{{ url('problem_pdf', problem.code) }}" class="view-pdf" target="_blank">
     {% elif problem.pdf_description %}
-      <a href="{{ url('problem_pdf_description', problem.code) }}" class="view-pdf" target="_blank">
+      <a aria-label="{{ _('View as PDF') }}" href="{{ url('problem_pdf_description', problem.code) }}" class="view-pdf" target="_blank">
     {% else %}
-      <a id="pdf_button" class="view-pdf" href='#'>
+      <a aria-label="{{ _('View as PDF') }}" id="pdf_button" class="view-pdf" href='#'>
     {% endif %}
     <span class="pdf-icon">
       <span class="fa fa-file-pdf pdf-icon-logo"></span>
@@ -160,358 +163,60 @@
 {% endblock %}
 
 
-{% block info_float %}
-  {% if not can_submit_to_problem %}
-    <button class="submit-btn btn btn-disabled btn-block btn-round">
-      <span>{{ _('Submit') }}</span>
-      <div class="icon icon-round d-flex align-items-center justify-content-center">
-        <i class="fa fa-paper-plane"></i>
-      </div>
-    </button>
-    {% if request.user.is_authenticated and request.in_contest and submission_limit and submissions_left <= 0 %}
-      <div class="no-submissions-left submissions-left">{{ _('0 submissions left') }}</div>
-    {% endif %}
-  {% elif request.user.is_authenticated and request.in_contest and submission_limit %}
-    {% if submissions_left > 0 %}
-      <a href="{{ url('problem_submit', problem.code) }}">
-        <button class="submit-btn btn-green btn btn-primary btn-block btn-round">
-          <span>{{ _('Submit') }}</span>
-          <div class="icon icon-round d-flex align-items-center justify-content-center">
-            <i class="fa fa-paper-plane"></i>
-          </div>
-        </button>
-      </a>
-      <div class="submissions-left">
-        {% trans trimmed counter=submissions_left %}
-          {{ counter }} submission left
-          {% pluralize %}
-          {{ counter }} submissions left
-        {% endtrans %}
-      </div>
-    {% else %}
-      <button class="submit-btn btn btn-disabled btn-block btn-round">
-        <span>{{ _('Submit') }}</span>
-        <div class="icon icon-round d-flex align-items-center justify-content-center">
-          <i class="fa fa-paper-plane"></i>
-        </div>
-      </button>
-      <div class="no-submissions-left submissions-left">{{ _('0 submissions left') }}</div>
-    {% endif %}
-  {% else %}
-    <a href="{{ url('problem_submit', problem.code) }}">
-      <button class="submit-btn btn-green btn btn-primary btn-block btn-round">
-        <span>{{ _('Submit') }}</span>
-        <div class="icon icon-round d-flex align-items-center justify-content-center">
-          <i class="fa fa-paper-plane"></i>
-        </div>
-      </button>
-    </a>
-  {% endif %}
-
-  <hr style="padding-bottom: 0.3em">
-
-  {% if request.in_contest and contest_problem %}
-    {% set contest_key = request.profile.current_contest.contest.key %}
-    {% if request.user.is_authenticated and has_submissions %}
-      <div class="link-row">
-        <a href="{{ url('contest_user_submissions', contest_key, request.user.username, problem.code) }}">
-          <i class="fa fa-address-book"></i><span> {{ _('My submissions') }}</span>
-        </a>
-      </div>
-    {% endif %}
-    <div class="link-row">
-      <a href="{{ url('contest_submissions', contest_key) }}?user_filter=all&problem={{ problem.code }}">
-        <i class="fa fa-rectangle-list"></i><span> {{ _('All submissions') }}</span>
-      </a>
-    </div>
-  {% else %}
-    {% if request.user.is_authenticated and has_submissions %}
-      <div class="link-row">
-        <a href="{{ url('user_submissions', problem.code, request.user.username) }}">
-          <i class="fa fa-address-book"></i><span> {{ _('My submissions') }}</span>
-        </a>
-      </div>
-    {% endif %}
-    <div class="link-row">
-      <a href="{{ url('chronological_submissions', problem.code) }}">
-        <i class="fa fa-rectangle-list"></i><span> {{ _('All submissions') }}</span>
-      </a>
-    </div>
-    <div class="link-row">
-      <a href="{{ url('ranked_submissions', problem.code) }}">
-        <i class="fa fa-list-check"></i><span> {{ _('Best submissions') }}</span>
-      </a>
-    </div>
-  {% endif %}
-  {% if problem.has_public_editorial() and not request.in_contest %}
-    <hr>
-    <div class="link-row">
-      <a href="{{ url('problem_editorial', problem.code) }}">
-        <i class="fa fa-newspaper"></i><span> {{ _('Read editorial') }}</span>
-      </a>
-    </div>
-  {% endif %}
-
-  {% if can_view_problem_editor %}
-    <hr>
-    <div class="link-row">
-      <a href="{{ url('problem_edit', problem.code) }}">
-        <i class="fa fa-edit"></i><span> {{ _('Edit problem') }}</span>
-      </a>
-    </div>
-    <div class="link-row">
-      <a href="{{ url('problem_ticket_list', problem.code) }}">
-        <i class="fa fa-clipboard-list"></i>
-        <span class="ticket-link-label">{{ _('Manage tickets') }}</span>
-        {% if num_open_tickets %}<span class="badge">{{ num_open_tickets }}</span>{% endif %}
-      </a>
-    </div>
-  {% elif request.user.is_authenticated and has_tickets %}
-    <hr>
-    <div class="link-row">
-      <a href="{{ url('problem_ticket_list', problem.code) }}">
-        <i class="fa fa-inbox"></i>
-        <span class="ticket-link-label">{{ _('My tickets') }}</span>
-        {% if num_open_tickets %}<span class="badge">{{ num_open_tickets }}</span>{% endif %}
-      </a>
-    </div>
-  {% endif %}
-
-  {% if problem.is_subs_manageable_by(request.user) %}
-    <div class="link-row">
-      <a href="{{ url('problem_manage_submissions', problem.code) }}">
-        <i class="fas fa-table"></i><span> {{ _('Manage submissions') }}</span>
-      </a>
-    </div>
-  {% endif %}
-
-  {% if request.user.is_superuser %}
-    <div class="link-row">
-      <a href="{{ url('problem_clone', problem.code) }}">
-        <i class="fas fa-clone"></i><span> {{ _('Clone problem') }}</span>
-      </a>
-    </div>
-
-    <div class="link-row">
-      <a href="{{ url('admin:judge_problem_change', problem.id) }}">
-        <i class="fa fa-user-shield"></i><span> {{ _('Admin') }}</span>
-      </a>
-    </div>
-  {% endif %}
-
-  {% if problem.language_time_limit or problem.language_memory_limit %}
-    <hr style="padding-top: 0.3em">
-  {% endif %}
-  {% if problem.language_time_limit %}
-    <div class="problem-info-entry">
-      <i class="fa fa-clock"></i><span class="pi-name"> {{ _('Time limit:') }}</span>
-    </div>
-    <div class="problem-lang-limits">
-      {% for name, limit in problem.language_time_limit %}
-        <div class="lang-limit">
-          <span class="lang-name">{{ name }}</span>
-          <span class="lang-tl">{{ limit }}s</span>
-        </div>
-      {% endfor %}
-    </div>
-  {% endif %}
-  {% if problem.language_memory_limit %}
-    <div class="problem-info-entry">
-      <i class="fa fa-server"></i><span class="pi-name"> {{ _('Memory limit:') }}</span>
-    </div>
-    <div class="problem-lang-limits">
-      {% for name, limit in problem.language_memory_limit %}
-        <div class="lang-limit">
-          <span class="lang-name">{{ name }}</span>
-          <span class="lang-ml">{{ limit|kbsimpleformat }}</span>
-        </div>
-      {% endfor %}
-    </div>
-  {% endif%}
-
-  <hr style="padding-top: 0.7em">
-
-  {% with authors=problem.get_authors() %}
-    {% if authors %}
-      <div class="problem-info-entry">
-        <i class="far fa-pen-to-square"></i><span
-          class="pi-name"> {% trans trimmed count=authors|length %}
-            Author:
-            {% pluralize count %}
-            Authors:
-          {% endtrans %}</span>
-        <div class="pi-value authors-value">{{ link_users(authors) }}</div>
-      </div>
-    {% endif %}
-  {% endwith %}
-
-  {% if not contest_problem or not contest_problem.contest.hide_problem_tags %}
-    <div id="problem-types">
-      {% with types=problem.get_types_name() %}
-        <div class="toggle closed unselectable">
-          <i class="fa fa-chevron-right"></i> {% trans trimmed count=problem.get_types_name()|length %}
-            Problem type
-            {% pluralize count %}
-            Problem types
-          {% endtrans %}
-        </div>
-        <div style="display:none" class="toggled">{{ problem.get_types_name()|join(", ") }}</div>
-      {% endwith %}
-    </div>
-  {% endif %}
-  {% if show_languages %}
-    <div id="allowed-langs">
-      <div class="toggle open unselectable">
-        <i class="fa fa-chevron-right"></i> {{ _('Allowed languages') }}
-      </div>
-      <div class="toggled">
-        {% with usable=problem.usable_common_names, langs=problem.languages_list() %}
-          {% for lang in langs %}
-            {%- if lang in usable -%}
-              {{ lang }}
-            {%- else -%}
-              <s title="{{ _('No %(lang)s judge online', lang=lang) }}">{{ lang }}</s>
-            {%- endif -%}
-            {% if not loop.last %}, {% endif -%}
+{% block body %}
+  <div id="problem-workspace" data-open="{{ 1 if open_editor else 0 }}"
+       data-user="{{ request.user.pk or 0 }}" data-problem="{{ problem.pk }}">
+    <div id="content-left">
+      <div class="tabs page-tabs" id="editor-tabs">
+        <ul role="tablist" aria-label="{{ _('Problem') }}">
+          {% set current_tab = 'editorial' if editorial_active else 'statement' %}
+          {% set pages = {'statement': (url('problem_detail', problem.code), problem_title), 'editorial': (url('problem_editorial', problem.code), editorial_title)} %}
+          {% for name, icon, label in [('statement','file-lines', statement_label), ('editorial','newspaper', _('Editorial')), ('history','clock-rotate-left', _('Submissions')), ('details','circle-info', _('Details')), ('source','code', _('Editor'))] if name != 'editorial' or show_editorial %}
+            {% set selected = name == current_tab %}
+            <li class="tab{{ ' active' if selected }}" {% if name in ('details', 'source') %}hidden{% endif %}>
+              <a role="tab" id="{{ name }}-tab" aria-controls="panel-{{ name }}" aria-selected="{{ 'true' if selected else 'false' }}"
+                 tabindex="{{ 0 if selected else -1 }}" data-initialized_navigation="1"
+                 {% if name in pages %}
+                   href="{{ pages[name][0] }}" data-title="{{ pages[name][1] }} - {{ SITE_LONG_NAME }}"
+                 {% else %}
+                   href="{{ url('problem_submit', problem.code) if name == 'source' and not editor_form else '#panel-' ~ name }}"
+                 {% endif %}><i class="fa fa-{{ icon }}"></i> {{ label }}</a>
+            </li>
           {% endfor %}
-        {% endwith %}
+        </ul>
       </div>
+      <span id="grading-announcement" class="sr-only" role="status"></span>
+      {% for name in pages if name != 'editorial' or show_editorial %}
+        <section id="panel-{{ name }}" role="tabpanel" aria-labelledby="{{ name }}-tab"
+                 {% if name != current_tab %}hidden data-unloaded data-failed="{{ _('Unable to load this tab.') }}" data-retry="{{ _('Retry') }}"{% endif %}>
+          {% if name == current_tab %}{% include "problem/" ~ name ~ ".html" %}{% endif %}
+        </section>
+      {% endfor %}
+      <section id="panel-history" role="tabpanel" aria-labelledby="history-tab" hidden>
+        {% include "problem/history.html" %}
+      </section>
     </div>
-  {% endif %}
-  {% if can_view_problem_editor %}
-    <div id="available-judges">
-      <div class="toggle closed" id="judge-toggle">
-        <i class="fa fa-chevron-right"></i><span
-          class="pi-name"> {% trans trimmed count=available_judges|length %}
-            Judge
-            {% pluralize count %}
-            Judges
-          {% endtrans %}
-        </span>
-      </div>
-      <div class="pi-value judges-value toggled" style="display: none;">
-        {% if available_judges %}
-          {% if perms.judge.change_judge %}
-            {% for judge in available_judges %}
-              <a href="{{ url('admin:judge_judge_change', judge.id) }}">{{ judge.name }}</a>
-              {%- if not loop.last %}, {% endif %}
-            {% endfor %}
-          {% else %}
-            {{ available_judges|join(", ") }}
-          {% endif %}
-        {% else %}
-          <i class="red">{{ _('none available') }}</i>
+    <aside id="content-right" class="problem-content-right">
+      <div class="info-float">
+        <a id="open-editor" class="submit-btn btn btn-green btn-block btn-round"
+           href="{{ url('problem_submit', problem.code) if not editor_form or can_submit_to_problem else '#panel-source' }}">
+          <i class="fa fa-code"></i> {{ _('Open editor') }}
+        </a>
+        {% if editor_form and not can_submit_to_problem %}
+          <span class="btn-disabled">{{ _('0 submissions left') if submission_limit and not submissions_left else submission_disabled_message }}</span>
         {% endif %}
+        <div id="panel-details">{% include "problem/details.html" %}</div>
       </div>
-    </div>
-  {% endif %}
-{% endblock %}
-
-{% block description %}
-  {% if contest_problem and contest_problem.contest.use_clarifications and has_clarifications %}
-    <div id="clarification_header_container">
-      <i class="fa fa-question-circle"></i>
-      <a id="clarification_header">
-        {% trans trimmed length=clarifications|length %}
-          This problem has {{length}} clarification(s)
-        {% endtrans %}
-      </a>
-    </div>
-  {% endif %}
-  <div class = "new-problem-info d-flex-problem">
-    <span class="info-block">
-      <i class="fa fa-check"></i><span class="pi-name"> {{ _('Points:') }}</span>
-      <span class="new-pi-value">
-        {% if contest_problem %}
-          {{ contest_problem.points|format_points }} {% if contest_problem.partial %}(p){% endif %}
-        {% else %}
-          {{ problem.points|format_points }} {% if problem.partial %}(p){% endif %}
-        {% endif %}
-      </span>
-    </span>
-
-    <span class="info-block">
-      <i class="fa fa-clock"></i><span class="pi-name"> {{ _('Time limit:') }}</span>
-      <span class="new-pi-value">{{ problem.time_limit }}s</span>
-    </span>
-
-    <span class="info-block">
-      <i class="fa fa-server"></i><span class="pi-name"> {{ _('Memory limit:') }}</span>
-      <span class="new-pi-value">{{ problem.memory_limit|kbsimpleformat }}</span>
-    </span>
-
-    <span class="info-block">
-      <i class="fa fa-file"></i><span class="pi-name"> {{ _('Input:') }}</span>
-      <span class="new-pi-value">
-        {{ fileio_input or _('stdin') }}
-      </span>
-    </span>
-
-    <span class="info-block">
-      <i class="fa fa-file"></i><span class="pi-name"> {{ _('Output:') }}</span>
-      <span class="new-pi-value">{{ fileio_output or _('stdout') }}</span>
-    </span>
-  </div>
-
-  {{ problem.translated_description(LANGUAGE_CODE)|markdown(lazy_load=True)|reference|str|safe }}
-
-  {% if problem.get_pdf_description() %}
-    <embed src="{{url('problem_pdf_description', problem.code)}}" width="100%" height="500" type="application/pdf">
-  {% endif %}
-
-  {% with license=problem.license %}
-    {% if license %}
-      <span class="license">
-        <a href="{{ url('license', license.key) }}">{{ license.display or license.name }}</a>
-      </span>
-      <div style="clear:both"></div>
+    </aside>
+    {% if editor_form %}
+      <div id="editor-divider" hidden>
+        <div role="separator" tabindex="0" title="{{ _('Resize editor') }}" aria-orientation="vertical" aria-label="{{ _('Resize editor') }}"></div>
+        <button type="button" class="btn" title="{{ _('Hide editor') }}" aria-label="{{ _('Hide editor') }}"><i class="fa fa-chevron-right"></i></button>
+      </div>
+      <section id="panel-source" aria-label="{{ _('Editor') }}" hidden>
+        {% with form=editor_form %}{% include "problem/submit.html" %}{% endwith %}
+      </section>
     {% endif %}
-  {% endwith %}
-
-  {% include "problem/attachment_section.html" %}
-{% endblock %}
-
-{% block post_description_end %}
-  {% if request.user.is_authenticated and not request.profile.mute %}
-    {%- if contest_problem and contest_problem.contest.use_clarifications and request.profile.current_contest.live -%}
-      <a href="{{ url('new_problem_ticket', problem.code) }}" class="clarify">
-        <i class="fa fa-flag" style="margin-right:0.5em"></i>
-        {{ _('Request clarification') }}
-      </a>
-      <div style="clear: both"></div>
-    {%- else -%}
-      {% set actionbar_report_url = url('new_problem_ticket', problem.code) %}
-      {% include "actionbar/list.html" %}
-    {%- endif -%}
-  {% endif %}
-{% endblock %}
-
-{% block comments %}
-  {% if contest_problem and contest_problem.contest.use_clarifications %}
-    <div class="clarifications-area">
-      <h2><i class="fa fa-question-circle"></i> {{ _('Clarifications') }}</h2>
-      {% if has_clarifications %}
-        {% for clarification in clarifications %}
-          <div class="problem-clarification">
-            <div class="time">{{ relative_time(clarification.date) }}</div>
-            <span class="body">
-              {% if not clarification.problem %}
-                <span class="clarification-target">{{ _('Entire contest') }}</span>
-              {% endif %}
-              {{ clarification.description|markdown|reference }}
-            </span>
-          </div>
-        {% endfor %}
-      {% else %}
-        <p class="no-comments-message">{{ _('No clarifications have been made at this time.') }}</p>
-      {% endif %}
-    </div>
-  {% elif not comments_hidden %}
-    <div id="comment-section">
-      {% include "comments/list.html" %}
-    </div>
-  {% endif %}
-  {% include "problem/related_problems.html" %}
-  {% include "problem/contest_list_sidebar.html" %}
+  </div>
   <iframe name="raw_problem" id="raw_problem"></iframe>
 {% endblock %}

@@ -1,0 +1,67 @@
+<div class="content-description screen">
+  {% if contest_problem and contest_problem.contest.use_clarifications and has_clarifications %}
+    <div id="clarification_header_container">
+      <i class="fa fa-question-circle"></i>
+      <a id="clarification_header">
+        {% trans trimmed length=clarifications|length %}
+          This problem has {{length}} clarification(s)
+        {% endtrans %}
+      </a>
+    </div>
+  {% endif %}
+  {% include "problem/limits.html" %}
+
+  {{ problem.translated_description(LANGUAGE_CODE)|markdown(lazy_load=True)|reference|str|safe }}
+
+  {% if problem.get_pdf_description() %}
+    <embed src="{{url('problem_pdf_description', problem.code)}}" width="100%" height="500" type="application/pdf">
+  {% endif %}
+
+  {% with license=problem.license %}
+    {% if license %}
+      <span class="license">
+        <a href="{{ url('license', license.key) }}">{{ license.display or license.name }}</a>
+      </span>
+      <div style="clear:both"></div>
+    {% endif %}
+  {% endwith %}
+
+  {% include "problem/attachment_section.html" %}
+</div>
+  {% if request.user.is_authenticated and not request.profile.mute %}
+    {%- if contest_problem and contest_problem.contest.use_clarifications and request.profile.current_contest.live -%}
+      <a href="{{ url('new_problem_ticket', problem.code) }}" class="clarify">
+        <i class="fa fa-flag" style="margin-right:0.5em"></i>
+        {{ _('Request clarification') }}
+      </a>
+      <div style="clear: both"></div>
+    {%- else -%}
+      {% set actionbar_report_url = url('new_problem_ticket', problem.code) %}
+      {% include "actionbar/list.html" %}
+    {%- endif -%}
+  {% endif %}
+
+  {% if contest_problem and contest_problem.contest.use_clarifications %}
+    <div class="clarifications-area">
+      <h2><i class="fa fa-question-circle"></i> {{ _('Clarifications') }}</h2>
+      {% if has_clarifications %}
+        {% for clarification in clarifications %}
+          <div class="problem-clarification">
+            <div class="time">{{ relative_time(clarification.date) }}</div>
+            <span class="body">
+              {% if not clarification.problem %}
+                <span class="clarification-target">{{ _('Entire contest') }}</span>
+              {% endif %}
+              {{ clarification.description|markdown|reference }}
+            </span>
+          </div>
+        {% endfor %}
+      {% else %}
+        <p class="no-comments-message">{{ _('No clarifications have been made at this time.') }}</p>
+      {% endif %}
+    </div>
+  {% elif not comments_hidden %}
+    <div id="comment-section">
+      {% include "comments/list.html" %}
+    </div>
+  {% endif %}

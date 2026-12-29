@@ -1,0 +1,34 @@
+<div class="new-problem-info">
+  <span class="info-block">
+    <i class="fa fa-check"></i><span class="pi-name"> {{ _('Points:') }}</span>
+    <span class="new-pi-value">
+      {% if contest_problem %}
+        {{ contest_problem.points|format_points }} {% if contest_problem.partial %}(p){% endif %}
+      {% else %}
+        {{ problem.points|format_points }} {% if problem.partial %}(p){% endif %}
+      {% endif %}
+    </span>
+  </span>
+
+  <span class="info-block">
+    <i class="fa fa-clock"></i><span class="pi-name"> {{ _('Time limit:') }}</span>
+    <span class="new-pi-value">{{ problem.time_limit }}s</span>
+  </span>
+
+  <span class="info-block">
+    <i class="fa fa-server"></i><span class="pi-name"> {{ _('Memory limit:') }}</span>
+    <span class="new-pi-value">{{ problem.memory_limit|kbsimpleformat }}</span>
+  </span>
+
+  <span class="info-block">
+    <i class="fa fa-file"></i><span class="pi-name"> {{ _('Input:') }}</span>
+    <span class="new-pi-value">
+      {{ fileio_input or _('stdin') }}
+    </span>
+  </span>
+
+  <span class="info-block">
+    <i class="fa fa-file"></i><span class="pi-name"> {{ _('Output:') }}</span>
+    <span class="new-pi-value">{{ fileio_output or _('stdout') }}</span>
+  </span>
+</div>

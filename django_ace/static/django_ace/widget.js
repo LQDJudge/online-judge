@@ -122,7 +122,7 @@
                 name: 'submit',
                 bindKey: "Ctrl+Enter",
                 exec: function (editor) {
-                    $('form#problem_submit').submit();
+                    $('form#problem_submit:not([data-editor-run])').submit();
                 },
                 readOnly: true
             },
@@ -165,11 +165,18 @@
         setTimeout(() => $(widget).trigger('ace_load', [editor]), 100);
     }
 
+    // The problem workspace loads Ace only when the editor first becomes visible.
+    $('#problem_submit[data-editor-run] .django-ace-widget').one('ace:init', function () {
+        this.classList.remove('loading');
+        apply_widget(this);
+    });
+
     function init() {
         var widgets = document.getElementsByClassName('django-ace-widget');
 
         for (var i = 0; i < widgets.length; i++) {
             var widget = widgets[i];
+            if (widget.closest('#problem_submit[data-editor-run]')) continue;
             widget.className = "django-ace-widget"; // remove `loading` class
 
             apply_widget(widget);

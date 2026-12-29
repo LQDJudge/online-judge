@@ -2,6 +2,7 @@ import logging
 import os
 from collections import defaultdict
 from copy import deepcopy
+from math import ceil
 from operator import itemgetter
 from random import randrange
 
@@ -23,20 +24,21 @@ from django.http import (
     HttpResponseRedirect,
     JsonResponse,
 )
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404
 from django.template.loader import get_template
 from django.urls import reverse
 from django.utils import timezone, translation
 from django.utils.functional import cached_property
 from django.utils.html import escape, format_html
 from django.utils.safestring import mark_safe
-from django.utils.translation import gettext as _, gettext_lazy
+from django.utils.translation import gettext as _, gettext_lazy, pgettext
 from django.views.generic import ListView, View, CreateView
 from django.views.generic.base import TemplateResponseMixin
 from django.views.generic.detail import SingleObjectMixin
 
-from judge import invocation
 from judge.views.comment import CommentableMixin
+from judge.views.comment.forms import CommentForm
+from judge import invocation
 from judge.auto_review.execution_freshness import solution_execution_hash
 from judge.forms import (
     ProblemCloneForm,
@@ -49,7 +51,6 @@ from judge.forms import (
     ProblemTranslationEditForm,
 )
 from judge.models import (
-    ContestProblem,
     ContestSubmission,
     Judge,
     Language,
@@ -268,64 +269,6 @@ class SolvedProblemMixin(object):
         return self.request.profile
 
 
-class ProblemSolution(
-    SolvedProblemMixin,
-    ProblemMixin,
-    TitleMixin,
-    CommentableMixin,
-    PageVoteDetailView,
-    BookMarkDetailView,
-    TemplateResponseMixin,
-    SingleObjectMixin,
-    View,
-):
-    context_object_name = "solution"
-    template_name = "problem/editorial.html"
-
-    def get_title(self):
-        return _("Editorial for {0}").format(self.problem.name)
-
-    def get_content_title(self):
-        return format_html(
-            _('Editorial for <a href="{1}">{0}</a>'),
-            self.problem.name,
-            reverse("problem_detail", args=[self.problem.code]),
-        )
-
-    def get_object(self):
-        self.problem = super().get_object()
-        solution = get_object_or_404(Solution, problem=self.problem)
-        return solution
-
-    def get(self, request, *args, **kwargs):
-        self.object = self.get_object()
-        return self.render_to_response(
-            self.get_context_data(
-                object=self.object,
-            )
-        )
-
-    def get_context_data(self, **kwargs):
-        context = super(ProblemSolution, self).get_context_data(**kwargs)
-        solution = self.object
-        if (
-            not solution.is_public or solution.publish_on > timezone.now()
-        ) and not self.request.user.has_perm("judge.see_private_solution"):
-            raise Http404()
-
-        context["problem"] = self.problem
-        context["has_solved_problem"] = self.problem.id in self.get_completed_problems()
-        context["can_edit_problem"] = self.problem.is_editable_by(self.request.user)
-        context["can_view_problem_editor"] = self.problem.can_manage_activity_by(
-            self.request.user
-        )
-
-        # Add comment context
-        context = self.get_comment_context(context)
-
-        return context
-
-
 class ProblemRaw(
     ProblemMixin, TitleMixin, TemplateResponseMixin, SingleObjectMixin, View
 ):
@@ -379,42 +322,81 @@ class ProblemDetail(
     context_object_name = "problem"
     template_name = "problem/problem.html"
 
+    editorial = False
+
     def get(self, request, *args, **kwargs):
         self.object = self.get_object()
-        return self.render_to_response(
-            self.get_context_data(
-                object=self.object,
-            )
+        if request.GET.get("panel") == "1":
+            panel = "editorial" if self.editorial else "statement"
+            self.template_name = f"problem/{panel}.html"
+            context = self.get_panel_context(object=self.object)
+            if not self.editorial and request.in_contest:
+                self.add_clarifications(
+                    context, get_contest_problem(self.object, request.profile)
+                )
+            response = self.render_to_response(context)
+            response["Cache-Control"] = "private, no-store"
+            response["X-Problem-Panel"] = panel
+            return response
+        return self.render_to_response(self.get_context_data(object=self.object))
+
+    @staticmethod
+    def add_clarifications(context, contest_problem):
+        context["contest_problem"] = contest_problem
+        if contest_problem:
+            clarifications = contest_problem.clarifications
+            context["has_clarifications"] = clarifications.count() > 0
+            context["clarifications"] = clarifications.order_by("-date")
+
+    def get_panel_context(self, **kwargs):
+        # Vote, bookmark and comment mixins must see the actual content object.
+        context = super().get_context_data(**kwargs)
+        problem = self.object.problem if self.editorial else self.object
+        context["problem"] = problem
+        context["can_edit_problem"] = problem.is_editable_by(self.request.user)
+        context["can_view_problem_editor"] = problem.can_manage_activity_by(
+            self.request.user
         )
+        context["completed_problem_ids"] = self.get_completed_problems()
+        if hasattr(problem, "data_files"):
+            context["fileio_input"] = problem.data_files.fileio_input
+            context["fileio_output"] = problem.data_files.fileio_output
+        else:
+            context["fileio_input"] = None
+            context["fileio_output"] = None
+        return self.get_comment_context(context)
 
     def get_context_data(self, **kwargs):
-        context = super(ProblemDetail, self).get_context_data(**kwargs)
+        context = self.get_panel_context(**kwargs)
+        problem = context["problem"]
         user = self.request.user
         authed = user.is_authenticated
-        context["has_submissions"] = (
-            authed
-            and Submission.objects.filter(
-                user=user.profile, problem=self.object
-            ).exists()
+        context["statement_label"] = pgettext("problem tab", "Statement")
+        context["editorial_active"] = self.editorial
+        context["show_editorial"] = self.editorial or (
+            not self.request.in_contest and problem.has_public_editorial()
         )
-
-        # Make sure we pass the object to the template
-        context["object"] = self.object
-        contest_problem = (
-            None
-            if not authed or user.profile.current_contest is None
-            else get_contest_problem(self.object, user.profile)
-        )
-        context["contest_problem"] = contest_problem
+        if context["show_editorial"] and context.get("comments_hidden"):
+            # The other tab may have comments enabled and need the editor assets.
+            context["comment_form"] = CommentForm(self.request)
+        name = problem.translated_name(self.request.LANGUAGE_CODE)
+        context["problem_title"] = name
+        context["editorial_title"] = _("Editorial for {0}").format(name)
+        context["title"] = context["editorial_title"] if self.editorial else name
+        if authed:
+            context.update(
+                editor_context(self.request, problem, context.get("editor_form"))
+            )
+        contest_problem = context.get("contest_problem")
         context["problem_result_hidden"] = (
             contest_problem is not None
             and is_problem_result_hidden(
-                contest_problem.contest, self.object.id, self.request.user
+                contest_problem.contest, problem.id, self.request.user
             )
         )
         if authed and not context["problem_result_hidden"]:
             best_submission = (
-                BestSubmission.objects.filter(user=user.profile, problem=self.object)
+                BestSubmission.objects.filter(user=user.profile, problem=problem)
                 .select_related("submission")
                 .first()
             )
@@ -426,80 +408,63 @@ class ProblemDetail(
                     best_submission.submission, "_is_result_hidden", False
                 )
 
-        if contest_problem:
-            clarifications = contest_problem.clarifications
-            context["has_clarifications"] = clarifications.count() > 0
-            context["clarifications"] = clarifications.order_by("-date")
-            context["can_submit_to_problem"] = can_submit_current_contest_problem(
-                self.request, user.profile.current_contest
-            )
-            context["submission_limit"] = contest_problem.max_submissions
-            if contest_problem.max_submissions:
-                context["submissions_left"] = max(
-                    contest_problem.max_submissions
-                    - get_contest_submission_count(
-                        self.object, user.profile, user.profile.current_contest.virtual
-                    ),
-                    0,
-                )
-                if context["submissions_left"] <= 0:
-                    context["can_submit_to_problem"] = False
-        else:
-            context["can_submit_to_problem"] = True
-
+        self.add_clarifications(context, contest_problem)
         context["available_judges"] = Judge.objects.filter(
-            online=True, problems=self.object
+            online=True, problems=problem
         )
-        context["show_languages"] = len(self.object.get_allowed_languages()) != len(
+        context["show_languages"] = len(problem.get_allowed_languages()) != len(
             get_all_languages()
         )
         context["has_pdf_render"] = HAS_PDF
-        context["completed_problem_ids"] = self.get_completed_problems()
         context["attempted_problems"] = self.get_attempted_problems()
 
-        can_edit = self.object.is_editable_by(user)
-        context["can_edit_problem"] = can_edit
-        context["can_view_problem_editor"] = self.object.can_manage_activity_by(user)
-        if user.is_authenticated:
-            tickets = self.object.tickets
-            if not self.object.can_manage_activity_by(user):
+        if authed:
+            tickets = problem.tickets
+            if not context["can_view_problem_editor"]:
                 tickets = tickets.filter(own_ticket_filter(user.profile.id))
             tickets = list(tickets.values("id", "is_open"))
 
             context["has_tickets"] = len(tickets) > 0
             context["num_open_tickets"] = len([t for t in tickets if t["is_open"]])
 
-        context["title"] = self.object.translated_name(self.request.LANGUAGE_CODE)
         context["language"] = self.request.LANGUAGE_CODE
-        context["description"] = self.object.translated_description(
+        context["description"] = problem.translated_description(
             self.request.LANGUAGE_CODE
         )
 
-        if not self.object.og_image or not self.object.summary:
+        if not problem.og_image or not problem.summary:
             metadata = generate_opengraph(
-                "generated-meta-problem:%s:%d" % (context["language"], self.object.id),
+                "generated-meta-problem:%s:%d" % (context["language"], problem.id),
                 context["description"],
             )
-        context["meta_description"] = self.object.summary or metadata[0]
-        context["og_image"] = self.object.og_image or metadata[1]
-        if hasattr(self.object, "data_files"):
-            context["fileio_input"] = self.object.data_files.fileio_input
-            context["fileio_output"] = self.object.data_files.fileio_output
-        else:
-            context["fileio_input"] = None
-            context["fileio_output"] = None
+        context["meta_description"] = problem.summary or metadata[0]
+        context["og_image"] = problem.og_image or metadata[1]
         if not self.in_contest and getattr(settings, "USE_ML", False):
-            context["related_problems"] = get_related_problems(
-                self.profile, self.object
-            )
+            context["related_problems"] = get_related_problems(self.profile, problem)
 
         if not self.in_contest and not (self.profile and self.profile.current_contest):
-            context["contest_list"] = get_contests_for_problem(self.object.id)
-
-        # Add comment context
-        context = self.get_comment_context(context)
+            context["contest_list"] = get_contests_for_problem(problem.id)
 
         return context
+
+
+def can_read_editorial(request, solution):
+    if request.in_contest and not request.user.has_perm("judge.see_private_solution"):
+        return False
+    return solution.is_accessible_by(request.user)
+
+
+class ProblemSolution(ProblemDetail):
+    context_object_name = "solution"
+    editorial = True
+
+    def get_object(self, queryset=None):
+        problem = super().get_object(queryset)
+        solution = get_object_or_404(Solution, problem=problem)
+        if not can_read_editorial(self.request, solution):
+            raise Http404
+        solution.problem = problem
+        return solution
 
 
 class LatexError(Exception):
@@ -1172,6 +1137,120 @@ def editor_policy(request, problem):
     }
 
 
+def editor_judges(request, problem):
+    if problem.can_manage_activity_by(request.user):
+        return tuple(
+            Judge.objects.filter(online=True, problems=problem).values_list(
+                "name", "name"
+            )
+        )
+    return ()
+
+
+def editor_context(request, problem, form=None):
+    profile = request.profile
+    if form is None:
+        form = ProblemSubmitForm(
+            judge_choices=editor_judges(request, problem),
+            initial={"language": profile.language},
+        )
+    default_lang = (
+        form.cleaned_data.get("language")
+        if form.is_bound
+        else form.initial.get("language")
+    )
+    default_lang = default_lang or profile.language
+    form.fields["language"].queryset = problem.usable_languages.order_by(
+        "name", "key"
+    ).prefetch_related(
+        Prefetch("runtimeversion_set", RuntimeVersion.objects.order_by("priority"))
+    )
+    widget = form.fields["source"].widget
+    widget.mode = default_lang.ace
+    widget.theme = profile.ace_theme
+    widget.toolbar = False
+    policy = editor_policy(request, problem)
+    next_time = policy.pop("next_valid_submit_time")
+    return {
+        **policy,
+        "editor_form": form,
+        "live_events": settings.EVENT_DAEMON_USE,
+        "no_judges": not form.fields["language"].queryset,
+        "run_label": pgettext("editor action", "Run"),
+        "run_languages": invocation.LANGUAGES,
+        "run_cooldown": settings.INVOCATION_COOLDOWN,
+        "ACE_URL": settings.ACE_URL,
+        "default_lang": default_lang,
+        "output_only": getattr(
+            getattr(problem, "data_files", None), "output_only", False
+        ),
+        "next_valid_submit_time": next_time.isoformat() if next_time else None,
+    }
+
+
+def previous_editor_attempt(profile, problem, participation, form):
+    language = form.cleaned_data["language"]
+    if language.key in ("OUTPUT", "SCAT"):
+        # These store an upload URL, not the submitted file contents.
+        return None
+    attempts = Submission.objects.filter(
+        user=profile, problem=problem, language=language
+    )
+    if participation:
+        attempts = attempts.filter(contest__participation=participation)
+    else:
+        attempts = attempts.filter(contest_object__isnull=True)
+    # A second tab can send A, B, A while A is still grading. Compare in
+    # Python because database collations may ignore case or accents.
+    rows = attempts.order_by("-pk").values("pk", "status", "source__source")
+    source = form.cleaned_data["source"]
+    for pending in rows.filter(
+        status__in=Submission.IN_PROGRESS_GRADING_STATUS
+    ).iterator(chunk_size=10):
+        if pending["source__source"] == source:
+            return pending
+    previous = rows.first()
+    if previous and previous["source__source"] == source:
+        return previous
+    return None
+
+
+def editor_policy_data(policy):
+    return {
+        "context": policy["submission_context"],
+        "left": policy["submissions_left"],
+        "busy": policy["submission_busy"],
+        "allowed": policy["can_submit_to_problem"],
+        "can_run": policy["can_run"],
+        "next": (
+            policy["next_valid_submit_time"].isoformat()
+            if policy["next_valid_submit_time"]
+            else None
+        ),
+    }
+
+
+def editor_submit_result(policy, submission_id, *, confirm=False):
+    return JsonResponse(
+        {
+            **editor_policy_data(policy),
+            "id": submission_id,
+            "url": reverse("submission_status", args=[submission_id]),
+            "confirm": confirm,
+        },
+        status=409 if confirm else 200,
+    )
+
+
+def editor_rejection(message, status, policy=None):
+    data = editor_policy_data(policy) if policy else {"allowed": False}
+    response = JsonResponse({**data, "errors": [message]}, status=status)
+    if status == 429 and policy and policy["next_valid_submit_time"]:
+        delay = (policy["next_valid_submit_time"] - timezone.now()).total_seconds()
+        response["Retry-After"] = str(max(1, ceil(delay)))
+    return response
+
+
 @login_required
 def problem_submit(request, problem, submission=None):
     if (
@@ -1182,8 +1261,16 @@ def problem_submit(request, problem, submission=None):
         raise PermissionDenied()
 
     profile = request.profile
+    editor_request = (
+        request.method == "POST"
+        and request.headers.get("X-Requested-With") == "ProblemEditor"
+    )
     problem = get_object_or_404(Problem, code=problem)
     if not problem.is_accessible_by(request.user):
+        if editor_request:
+            return editor_rejection(
+                _("Submissions are disabled for this problem."), 403
+            )
         if request.method == "POST":
             user_logger.info(
                 "Naughty user %s wants to submit to %s without permission",
@@ -1193,110 +1280,106 @@ def problem_submit(request, problem, submission=None):
             return HttpResponseForbidden("<h1>Not allowed to submit. Try later.</h1>")
         raise Http404()
 
-    if problem.can_manage_activity_by(request.user):
-        judge_choices = tuple(
-            Judge.objects.filter(online=True, problems=problem).values_list(
-                "name", "name"
-            )
-        )
-    else:
-        judge_choices = ()
-
     if request.method == "POST":
         form = ProblemSubmitForm(
             request.POST,
             request.FILES,
-            judge_choices=judge_choices,
+            judge_choices=editor_judges(request, problem),
             instance=Submission(user=profile, problem=problem),
             request=request,
             problem=problem,
         )
         if form.is_valid():
-            if (
-                not request.user.has_perm("judge.spam_submission")
-                and Submission.objects.filter(user=profile, was_rejudged=False)
-                .exclude(status__in=["D", "IE", "CE", "AB"])
-                .count()
-                >= settings.DMOJ_SUBMISSION_LIMIT
-            ):
-                return HttpResponse(
-                    _("<h1>You have submitted too many submissions.</h1>"), status=429
-                )
             if not problem.allowed_languages.filter(
                 id=form.cleaned_data["language"].id
             ).exists():
+                if editor_request:
+                    return JsonResponse(
+                        {
+                            "errors": [
+                                _("This language is unavailable for this problem.")
+                            ]
+                        },
+                        status=400,
+                    )
                 raise PermissionDenied()
-            if (
-                not request.user.is_superuser
-                and problem.banned_users.filter(id=profile.id).exists()
-            ):
-                return generic_message(
-                    request,
-                    _("Banned from submitting"),
-                    _(
-                        "You have been declared persona non grata for this problem. "
-                        "You are permanently barred from submitting this problem."
-                    ),
-                )
-
             with transaction.atomic():
-                if profile.current_contest is not None:
-                    contest = profile.current_contest.contest
-                    contest_id = profile.current_contest.contest_id
-                    rate_limit = contest.rate_limit
-
-                    if rate_limit:
-                        t = last_nth_submitted_date_in_contest(
-                            profile, contest, rate_limit
+                # The lock protects concurrent writes. The rendered context also
+                # catches contest changes between opening the editor and posting.
+                stale = _("Your contest changed. Reload the page before submitting.")
+                if profile.lock_current_contest_id() != profile.current_contest_id:
+                    if editor_request:
+                        return editor_rejection(stale, 409)
+                    raise PermissionDenied()
+                participation = profile.current_contest
+                policy = editor_policy(request, problem)
+                contest_problem = policy["contest_problem"]
+                if editor_request or "submission_context" in request.POST:
+                    if (
+                        request.POST.get("submission_context")
+                        != policy["submission_context"]
+                    ):
+                        if editor_request:
+                            return editor_rejection(stale, 409)
+                        return HttpResponse(stale, status=409)
+                if policy["submission_banned"]:
+                    if editor_request:
+                        return editor_rejection(
+                            _("Banned from submitting"), 403, policy
                         )
-                        if t is not None and timezone.now() - t < timezone.timedelta(
-                            minutes=1
-                        ):
-                            return HttpResponse(
-                                _("<h1>You have submitted too many submissions.</h1>"),
-                                status=429,
-                            )
-
-                    try:
-                        contest_problem = problem.contests.get(contest_id=contest_id)
-                    except ContestProblem.DoesNotExist:
-                        model = form.save()
-                    else:
-                        if (
-                            not can_submit_current_contest_problem(
-                                request, profile.current_contest
-                            )
-                            or profile.lock_current_contest_id()
-                            != profile.current_contest_id
-                        ):
-                            raise PermissionDenied()
-
-                        max_subs = contest_problem.max_submissions
-                        if (
-                            max_subs
-                            and get_contest_submission_count(
-                                problem, profile, profile.current_contest.virtual
-                            )
-                            >= max_subs
-                        ):
-                            return generic_message(
-                                request,
-                                _("Too many submissions"),
-                                _(
-                                    "You have exceeded the submission limit for this problem."
-                                ),
-                            )
-                        model = form.save()
-                        model.contest_object_id = contest_id
-
-                        contest = ContestSubmission(
-                            submission=model,
-                            problem=contest_problem,
-                            participation=profile.current_contest,
+                    return generic_message(
+                        request,
+                        _("Banned from submitting"),
+                        _(
+                            "You have been declared persona non grata for this problem. "
+                            "You are permanently barred from submitting this problem."
+                        ),
+                    )
+                if policy["submission_restricted"]:
+                    if editor_request:
+                        return editor_rejection(
+                            _("Submissions are disabled for this problem."), 403, policy
                         )
-                        contest.save()
-                else:
-                    model = form.save()
+                    raise PermissionDenied()
+
+                if editor_request:
+                    previous = previous_editor_attempt(
+                        profile,
+                        problem,
+                        participation if contest_problem else None,
+                        form,
+                    )
+                    if previous:
+                        if previous["status"] in Submission.IN_PROGRESS_GRADING_STATUS:
+                            return editor_submit_result(policy, previous["pk"])
+                        if request.POST.get("repeat_of") != str(previous["pk"]):
+                            return editor_submit_result(
+                                policy, previous["pk"], confirm=True
+                            )
+
+                if policy["submissions_left"] == 0:
+                    message = _(
+                        "You have exceeded the submission limit for this problem."
+                    )
+                    if editor_request:
+                        return editor_rejection(message, 409, policy)
+                    return generic_message(request, _("Too many submissions"), message)
+                if policy["submission_busy"] or policy["next_valid_submit_time"]:
+                    if editor_request:
+                        return editor_rejection(_("Too many submissions"), 429, policy)
+                    return HttpResponse(
+                        _("<h1>You have submitted too many submissions.</h1>"),
+                        status=429,
+                    )
+
+                model = form.save()
+                if contest_problem:
+                    model.contest_object_id = participation.contest_id
+                    ContestSubmission.objects.create(
+                        submission=model,
+                        problem=contest_problem,
+                        participation=participation,
+                    )
 
                 # Create the SubmissionSource object
                 source = SubmissionSource(
@@ -1317,105 +1400,35 @@ def problem_submit(request, problem, submission=None):
                 model.save(update_fields=["review_evidence", "execution_hash"])
             model.judge(rejudge=False, judge_id=form.cleaned_data["judge"])
 
-            return HttpResponseRedirect(
-                reverse("submission_status", args=[str(model.id)])
-            )
-        else:
-            form_data = form.cleaned_data
-            if submission is not None:
-                sub = get_object_or_404(Submission, id=int(submission))
+            if editor_request:
+                return editor_submit_result(editor_policy(request, problem), model.pk)
+            return HttpResponseRedirect(reverse("submission_status", args=[model.pk]))
+        if editor_request:
+            return JsonResponse({"errors": list(form.errors.values())}, status=400)
+    elif submission is not None:
+        sub = get_object_or_404(
+            Submission.objects.select_related("source", "language"),
+            id=submission,
+            problem=problem,
+        )
+        form = ProblemSubmitForm(
+            judge_choices=editor_judges(request, problem),
+            initial={"language": sub.language, "source": sub.source.source},
+        )
     else:
-        initial = {"language": profile.language}
-        if submission is not None:
-            try:
-                sub = get_object_or_404(
-                    Submission.objects.select_related("source", "language"),
-                    id=int(submission),
-                )
-                initial["source"] = sub.source.source
-                initial["language"] = sub.language
-            except ValueError:
-                raise Http404()
-        form = ProblemSubmitForm(judge_choices=judge_choices, initial=initial)
-        form_data = initial
-    form.fields["language"].queryset = problem.usable_languages.order_by(
-        "name", "key"
-    ).prefetch_related(
-        Prefetch("runtimeversion_set", RuntimeVersion.objects.order_by("priority"))
-    )
-    if "language" in form_data:
-        form.fields["source"].widget.mode = form_data["language"].ace
-    form.fields["source"].widget.theme = profile.ace_theme
+        form = None
 
-    if submission is not None:
-        default_lang = sub.language
-    else:
-        default_lang = request.profile.language
-
-    submission_limit = submissions_left = None
-    next_valid_submit_time = None
-    can_submit_to_problem = True
-    if profile.current_contest is not None:
-        contest = profile.current_contest.contest
-        try:
-            contest_problem = problem.contests.get(contest=contest)
-        except ContestProblem.DoesNotExist:
-            pass
-        else:
-            can_submit_to_problem = can_submit_current_contest_problem(
-                request, profile.current_contest
-            )
-            submission_limit = contest_problem.max_submissions
-            if submission_limit:
-                submissions_left = max(
-                    submission_limit
-                    - get_contest_submission_count(
-                        problem, profile, profile.current_contest.virtual
-                    ),
-                    0,
-                )
-                if submissions_left <= 0:
-                    can_submit_to_problem = False
-        if contest.rate_limit:
-            t = last_nth_submitted_date_in_contest(profile, contest, contest.rate_limit)
-            if t is not None:
-                next_valid_submit_time = t + timezone.timedelta(minutes=1)
-                next_valid_submit_time = next_valid_submit_time.isoformat()
-
-    return render(
-        request,
-        "problem/submit.html",
-        {
-            "form": form,
-            "title": _("Submit to %(problem)s")
-            % {
-                "problem": problem.translated_name(request.LANGUAGE_CODE),
-            },
-            "content_title": mark_safe(
-                escape(_("Submit to %(problem)s"))
-                % {
-                    "problem": format_html(
-                        '<a href="{0}">{1}</a>',
-                        reverse("problem_detail", args=[problem.code]),
-                        problem.translated_name(request.LANGUAGE_CODE),
-                    ),
-                }
-            ),
-            "langs": Language.objects.all(),
-            "no_judges": not form.fields["language"].queryset,
-            "submission_limit": submission_limit,
-            "submissions_left": submissions_left,
-            "can_submit_to_problem": can_submit_to_problem,
-            "ACE_URL": settings.ACE_URL,
-            "default_lang": default_lang,
-            "problem_id": problem.id,
-            "output_only": (
-                problem.data_files.output_only
-                if hasattr(problem, "data_files")
-                else False
-            ),
-            "next_valid_submit_time": next_valid_submit_time,
-        },
+    # Keep the same statement, permissions, comments and tools on direct editor links.
+    view = ProblemDetail()
+    view.setup(request, problem=problem.code)
+    view.object = problem
+    return view.render_to_response(
+        view.get_context_data(
+            object=problem,
+            editor_form=form,
+            open_editor=True,
+            explicit_source=submission is not None or request.method == "POST",
+        )
     )
 
 
@@ -2411,18 +2424,13 @@ class ProblemEditSolutions(
     template_name = "problem/solutions.html"
 
     def get_title(self):
-        return _("Edit Solutions - {0}").format(self.object.name)
+        return _("Editorial for {0}").format(self.object.name)
 
     def get_content_title(self):
-        return mark_safe(
-            escape(_("Editing solutions for %s"))
-            % (
-                format_html(
-                    '<a href="{1}">{0}</a>',
-                    self.object.name,
-                    reverse("problem_detail", args=[self.object.code]),
-                )
-            )
+        return format_html(
+            _('Editorial for <a href="{1}">{0}</a>'),
+            self.object.name,
+            reverse("problem_detail", args=[self.object.code]),
         )
 
     def has_permission(self):
@@ -2432,27 +2440,29 @@ class ProblemEditSolutions(
         problem = self.get_object()
         return self.can_access_editor(problem)
 
-    def get(self, request, *args, **kwargs):
-        self.object = self.get_object()
-        solutions = Solution.objects.filter(problem=self.object)
-        existing_solution = solutions.first() if solutions.exists() else None
-
-        # If there's an existing solution, create an edit form
-        if existing_solution:
-            form = ProblemSolutionEditForm(instance=existing_solution)
-        else:
-            form = ProblemSolutionEditForm()
-
+    def render_editor(self, form, solution):
+        can_edit = self.object.is_editable_by(self.request.user)
+        if not can_edit:
+            # Select2 needs disabled on the control itself, not only the fieldset.
+            for field in form.fields.values():
+                field.disabled = True
         return self.render_to_response(
             {
-                "solutions": solutions,
                 "problem": self.object,
                 "form": form,
-                "existing_solution": existing_solution,
+                "existing_solution": solution,
+                "can_edit_problem": can_edit,
+                "can_read_editorial": solution
+                and can_read_editorial(self.request, solution),
                 "title": self.get_title(),
                 "content_title": self.get_content_title(),
             }
         )
+
+    def get(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        solution = Solution.objects.filter(problem=self.object).first()
+        return self.render_editor(ProblemSolutionEditForm(instance=solution), solution)
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()
@@ -2462,7 +2472,7 @@ class ProblemEditSolutions(
             return self.handle_generate_solution(request)
 
         solutions = Solution.objects.filter(problem=self.object)
-        existing_solution = solutions.first() if solutions.exists() else None
+        existing_solution = solutions.first()
 
         # Handle delete requests
         if "delete_solution" in request.POST:
@@ -2478,25 +2488,13 @@ class ProblemEditSolutions(
                 reverse("problem_edit_solutions", args=[self.object.code])
             )
 
-        # Handle add/edit form submission
-        if existing_solution:
-            # Edit existing solution
-            form = ProblemSolutionEditForm(request.POST, instance=existing_solution)
-            success_message = _("Solution updated successfully.")
-        else:
-            # Check if a solution was created while we were editing
-            if Solution.objects.filter(problem=self.object).exists():
-                messages.error(
-                    request, _("A solution already exists for this problem.")
-                )
-                return HttpResponseRedirect(
-                    reverse("problem_edit_solutions", args=[self.object.code])
-                )
+        if not existing_solution and solutions.exists():
+            messages.error(request, _("A solution already exists for this problem."))
+            return HttpResponseRedirect(
+                reverse("problem_edit_solutions", args=[self.object.code])
+            )
 
-            # Add new solution
-            form = ProblemSolutionEditForm(request.POST)
-            success_message = _("Solution added successfully.")
-
+        form = ProblemSolutionEditForm(request.POST, instance=existing_solution)
         if form.is_valid():
             with reversion.create_revision():
                 solution = form.save(commit=False)
@@ -2506,24 +2504,13 @@ class ProblemEditSolutions(
                 form.save_m2m()
                 reversion.set_user(request.user)
 
-            messages.success(request, success_message)
+            messages.success(request, _("Editorial saved."))
             return HttpResponseRedirect(
                 reverse("problem_edit_solutions", args=[self.object.code])
             )
 
-        # If form is invalid, show the page with errors
-        solutions = Solution.objects.filter(problem=self.object)
-        existing_solution = solutions.first() if solutions.exists() else None
-        return self.render_to_response(
-            {
-                "solutions": solutions,
-                "problem": self.object,
-                "form": form,
-                "existing_solution": existing_solution,
-                "title": self.get_title(),
-                "content_title": self.get_content_title(),
-            }
-        )
+        # An invalid bound form may have changed its instance, including visibility.
+        return self.render_editor(form, solutions.first())
 
     def handle_generate_solution(self, request):
         """Handle AJAX request for auto-generating solution using LLM - dispatches async Celery task"""

@@ -1,34 +1,27 @@
+{% macro contest_rows(contests) %}
+  {% for contest in contests %}
+    <li>
+      <span class="fa-li" aria-hidden="true"><i class="fa fa-trophy"></i></span>
+      <a href="{{ url('contest_view', contest.key) }}">{{ contest.name }}</a>
+      <small class="gray">({{ contest.start_time|date(_("j N, Y")) }})</small>
+    </li>
+  {% endfor %}
+{% endmacro %}
+
 {% if contest_list %}
-  <div class="content-description">
-    <h4>{{ _('Contests') }}:</h4>
-    <ul style="list-style-type: none; margin: 0.3em;">
-      {% for contest in contest_list[:5] %}
-        <li>
-          <i class="fa fa-trophy"></i>
-          <a href="{{ url('contest_view', contest.key) }}">{{ contest.name }}</a>
-          <span class="gray" style="font-size: 0.85em;">
-            ({{ contest.start_time|date(_("j N, Y")) }})
-          </span>
-        </li>
-      {% endfor %}
-      {% if contest_list|length > 5 %}
-        <li>
-          <a href="#" onclick="document.getElementById('more-contests').style.display='block'; this.style.display='none'; return false;">
-            {{ _('Show %(count)d more...', count=contest_list|length - 5) }}
-          </a>
-          <ul id="more-contests" style="display: none; list-style-type: none; margin: 0;">
-            {% for contest in contest_list[5:] %}
-              <li>
-                <i class="fa fa-trophy"></i>
-                <a href="{{ url('contest_view', contest.key) }}">{{ contest.name }}</a>
-                <span class="gray" style="font-size: 0.85em;">
-                  ({{ contest.start_time|date(_("j N, Y")) }})
-                </span>
-              </li>
-            {% endfor %}
-          </ul>
-        </li>
-      {% endif %}
+  <ul class="toggled fa-ul">
+    {{ contest_rows(contest_list[:5]) }}
+    {% if contest_list|length > 5 %}
+      <li>
+        <a href="#more-contests" onclick="document.getElementById('more-contests').hidden = false; this.parentElement.hidden = true; return false;">
+          {{ _('Show %(count)d more...', count=contest_list|length - 5) }}
+        </a>
+      </li>
+    {% endif %}
+  </ul>
+  {% if contest_list|length > 5 %}
+    <ul id="more-contests" class="toggled fa-ul" hidden>
+      {{ contest_rows(contest_list[5:]) }}
     </ul>
-  </div>
+  {% endif %}
 {% endif %}

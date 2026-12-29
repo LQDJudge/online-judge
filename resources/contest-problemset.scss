@@ -58,43 +58,6 @@
         margin-bottom: 1em;
     }
 
-    // Extend existing info-block styling for contest problemset
-    .new-problem-info {
-        margin-bottom: 2em;
-
-        .info-block {
-            margin-right: 2em;
-            margin-bottom: 0.8em;
-            font-size: 0.95em;
-
-            .fa {
-                color: #007bff;
-                margin-right: 0.5em;
-                width: 16px;
-            }
-        }
-
-        .info-block .fa-check {
-            background: rgba(40, 167, 69, 0.15);
-            color: #155724;
-        }
-
-        .info-block .fa-clock {
-            background: rgba(255, 193, 7, 0.15);
-            color: #856404;
-        }
-
-        .info-block .fa-server {
-            background: rgba(40, 167, 69, 0.15);
-            color: #155724;
-        }
-
-        .info-block .fa-file {
-            background: rgba(0, 123, 255, 0.15);
-            color: #004085;
-        }
-    }
-
     // Contest page links styling - keep simple
     .contest-problems,
     .problems {

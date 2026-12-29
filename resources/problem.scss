@@ -241,90 +241,6 @@
     }
 }
 
-.related-problems-card {
-    margin-top: $space-xl;
-    overflow: hidden;
-    border: 1px solid $border-light;
-    border-radius: $radius-lg;
-    background: $surface-primary;
-    box-shadow: $shadow-sm;
-}
-
-.related-problems-title {
-    display: flex;
-    align-items: center;
-    gap: $space-sm;
-    padding: $space-md $space-lg;
-    border-bottom: 1px solid $border-light;
-    font-size: 1rem;
-    font-weight: 600;
-
-    i {
-        color: $theme_color;
-    }
-}
-
-.related-problems-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-    gap: $space-sm;
-    padding: $space-md;
-}
-
-.related-problem-item {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: $space-sm;
-    min-width: 0;
-    padding: $space-cozy $space-md;
-    border: 1px solid $border-light;
-    border-radius: $radius-md;
-    background: $background_light_gray;
-    color: $text-primary;
-    text-decoration: none;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
-
-    &:hover,
-    &:focus-visible {
-        border-color: $theme_color;
-        background: $color-soft-accent-bg;
-        color: $text-primary;
-    }
-
-    &:focus-visible {
-        outline: 2px solid $theme_color;
-        outline-offset: 2px;
-    }
-}
-
-.related-problem-status {
-    display: inline-flex;
-    grid-row: 1 / span 2;
-}
-
-.related-problem-name {
-    min-width: 0;
-    overflow: hidden;
-    font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.related-problem-code {
-    grid-column: 2;
-    color: $text-muted;
-    font-family: $monospace-fonts;
-    font-size: 0.75rem;
-}
-
-.related-problem-arrow {
-    grid-column: 3;
-    grid-row: 1 / span 2;
-    color: $text-muted;
-    font-size: 0.75rem;
-}
-
 // ============================================
 // Problem Page Sidebar Styles
 // ============================================
@@ -632,6 +548,253 @@ ul.problem-list {
     float: right;
 }
 
+#content.problem-detail-page {
+    box-sizing: border-box;
+    padding: $space-lg;
+    &.editing { width: 100%; }
+    @media (max-width: 799px) {
+        .view-pdf {
+            font-size: 0;
+            .pdf-icon { font-size: 14px; }
+        }
+        .title-row { font-size: 1.2rem; line-height: 1.35; }
+    }
+}
+
+#problem-workspace {
+    [hidden] { display: none !important; }
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(250px, 20vw, 280px);
+    gap: $space-lg;
+
+    #content-right #panel-details > .new-problem-info { display: none; }
+    #panel-details {
+        float: none;
+        position: static;
+        width: auto;
+        padding: 0;
+
+        // Show the count on the summary only while the ticket link is hidden.
+        details[open] > summary .badge { display: none; }
+        .link-row {
+            margin: 0;
+            padding: 0;
+            a { padding: $space-xs; gap: $space-xs; }
+        }
+        summary + .link-row { margin-top: $space-xs; }
+    }
+    .problem-properties, #history-list {
+        > * { padding: $space-md $space-xs; border-bottom: 1px solid $border-light; }
+        summary, .history-toggle, .problem-info-entry {
+            display: flex;
+            gap: $space-sm;
+            align-items: center;
+            justify-content: space-between;
+            font-weight: 500;
+        }
+        summary:hover { color: $theme_color; }
+        summary::after { content: '›'; font: 1.35em/1 sans-serif; color: $text-secondary; }
+        details[open] > summary::after { transform: rotate(90deg); }
+        .toggled { padding: $space-sm 0 0; }
+        .toggled.fa-ul {
+            margin: 0 0 0 1.75em;
+            overflow-wrap: anywhere;
+            li + li { margin-top: $space-xs; }
+            small { display: inline-block; }
+        }
+        .badge { margin-right: auto; }
+    }
+    #content-left { min-width: 0; scroll-margin-top: 65px; }
+    #content-right {
+        padding: 0 0 0 $space-lg;
+        border-left: 1px solid $border-light;
+        max-width: none;
+    }
+    #open-editor { box-sizing: border-box; width: 100%; text-align: center; i { color: inherit; } }
+    &.split {
+        grid-template-columns: clamp(310px, var(--statement-width), calc(100% - 430px)) 16px minmax(0, 1fr);
+        gap: 0;
+    }
+    .editor-tools, .run-header {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: $space-sm;
+        padding: $space-sm;
+        strong, #history-filter, #history-filter + .select2 { margin-right: auto; }
+    }
+    .editor-tools > button, #toggle-run, .editor-open {
+        background: none;
+        color: inherit;
+        cursor: pointer;
+        border: none;
+        box-shadow: none;
+        padding: $space-xs;
+        font-size: inherit;
+        &:hover { color: $theme_color; }
+    }
+    [aria-expanded=true] .fa-chevron-down { transform: rotate(180deg); }
+    [aria-expanded=true] .fa-chevron-right { transform: rotate(90deg); }
+    #editor-tabs {
+        position: sticky;
+        top: $navbar_height;
+        z-index: 2;
+        background: $surface-primary;
+        container-type: inline-size;
+        ul { flex-wrap: nowrap; overflow-x: auto; }
+        @container (max-width: 510px) {
+            ul { width: 100%; gap: 0; justify-content: space-between; }
+            a { padding: $space-xs; font-size: 0.85em; }
+            i:not(.has-update) { display: none; }
+        }
+    }
+    #panel-history {
+        container-type: inline-size;
+        @container (max-width: 330px) {
+            #full-history span { display: none; }
+            time { display: block; }
+        }
+        @container (width > 330px) {
+            time::before { content: "· "; }
+        }
+        time, .attempt-score { white-space: nowrap; }
+        .history-toggle { align-items: baseline; }
+        .editor-tools { padding: $space-xs 0; }
+        .select2-container { min-width: 155px; }
+        .attempt-score { margin-left: auto; text-align: right; }
+        small { display: block; margin-top: $space-xs; color: $text-secondary; }
+        details[open] { border-color: $border_gray; }
+        details .editor-tools { justify-content: flex-end; font-size: 0.9em; }
+        .attempt-source pre { max-height: 18em; overflow: auto; white-space: pre; margin: $space-sm 0; }
+        .attempt-source .content-description { padding: 0; }
+        [data-language] { color: $link_color; }
+    }
+    @media (max-width: 799px) {
+        display: block;
+        #editor-tabs {
+            top: $navbar_height_mobile;
+            width: calc(100% + 2 * #{$space-md});
+            margin-inline: -$space-md;
+            padding: 0;
+        }
+    }
+}
+
+#editor-divider {
+    position: relative;
+    [role=separator] {
+        position: absolute;
+        inset: 0;
+        cursor: col-resize;
+        touch-action: none;
+        user-select: none;
+        &::before { content: ''; display: block; height: 100%; width: 1px; margin: auto; background: $border-light; }
+        &:hover::before, &:focus-visible::before { width: 3px; background: $theme_color; }
+    }
+    button {
+        position: sticky;
+        top: 45vh;
+        padding: $space-sm 0;
+        width: 100%;
+        background: $surface-primary;
+        color: $text-secondary;
+        border: 1px solid $border-light;
+    }
+}
+
+#panel-source {
+    align-self: start;
+    position: sticky;
+    top: $navbar_height + 6px;
+    height: calc(100dvh - #{$navbar_height + 66px});
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    background: $surface-primary;
+    &.fullscreen { position: fixed; inset: 0; height: 100dvh; z-index: 1100; }
+    #problem_submit, #submit-wrapper, #editor {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        margin: 0;
+    }
+    #problem_submit { container-type: inline-size; }
+    #editor { min-height: 180px; }
+    #ace_source { display: block; height: 100% !important; }
+    #language { width: clamp(110px, 18vw, 240px); margin: 0; }
+    .select2-container { width: 100% !important; }
+    #editor-font { width: 4em; }
+    .editor-open {
+        position: relative;
+        &:focus-within { outline: 2px solid; }
+        input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+    }
+    .run-header {
+        border-top: 1px solid $border-light;
+        justify-content: flex-end;
+        font-size: 0.9em;
+        .btn, .button { min-height: 34px; padding: $space-xs $space-md; margin: 0; font-size: 14px; }
+        .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    }
+    #repeat-submission {
+        border-top: 1px solid $border-light;
+        font-size: 0.9em;
+        button { color: $link_color; font-weight: 600; }
+    }
+    #toggle-run { margin-right: auto; font-weight: 600; }
+    @container (min-width: 580px) {
+        #toggle-run:has(+ .run-file-note:not([hidden])) { margin-right: 0; }
+    }
+    .run-file-note { margin-right: auto; color: $text-secondary; }
+    .run-result {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: baseline;
+        color: $text-secondary;
+        strong { color: $text-primary; }
+    }
+    @container (width < 580px) {
+        .run-file-note, #attempts-left { order: 1; }
+        .run-file-note { width: 100%; }
+    }
+    @container (max-width: 330px) {
+        #toggle-run span { display: none; }
+        #countdown-timer { order: 1; }
+    }
+    #run-panel {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: $space-md;
+        padding: $space-sm;
+        label { font-weight: 600; }
+        pre, textarea {
+            box-sizing: border-box;
+            width: 100%;
+            margin: $space-xs 0;
+            padding: $space-sm;
+            height: clamp(5em, 15vh, 12em);
+            overflow: auto;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            border: 1px solid $border-light;
+            border-radius: $radius-md;
+            font: 14px/1.5 monospace;
+        }
+        pre { background: $background_light_gray; }
+        #run-output { color: $text-primary; }
+        pre:empty:has(+ #run-error:not([hidden])) { display: none; }
+    }
+    @media (max-width: 799px) {
+        height: calc(100dvh - 165px);
+        position: static;
+        .editor-tools strong { display: none; }
+        #language { margin-right: auto; }
+        .run-header { gap: $space-xs; padding: $space-xs 0; }
+    }
+}
+
+
 #problem_submit {
     width: 100%;
     box-sizing: border-box;
@@ -644,13 +807,6 @@ ul.problem-list {
         float: right;
     }
 
-    #submit-wrapper {
-        margin-top: 0.7em;
-    }
-
-    #submit-wrapper #editor, #submit-wrapper #language {
-        margin-top: 4px;
-    }
 
     #output-only-upload {
         margin-top: 4px;
@@ -1184,200 +1340,23 @@ input[name*="generator_args"] {
     }
 }
 
+// Shared by the problem statement, contest problemset and printable version.
 .new-problem-info {
-    background: linear-gradient(135deg, #e9ecef 0%, #d6d8db 100%);
-    border: 1px solid #ced4da;
-    border-radius: 8px;
-    padding: 16px 8px;
-    margin: 16px 0;
-    display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
-    gap: 12px 8px;
-    font-size: 16px;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.12);
-    position: relative;
-    overflow: hidden;
-    width: 100%;
-    box-sizing: border-box;
-    min-height: 80px;
-}
-
-.new-problem-info::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 3px;
-    background: linear-gradient(90deg, #007bff, #28a745, #ffc107, #dc3545);
-}
-
-.info-block {
     display: flex;
-    align-items: center;
-    gap: 6px;
-    white-space: nowrap;
-    padding: 8px 6px;
-    border-radius: 4px;
-    background: rgba(255, 255, 255, 0.7);
-    transition: all 0.2s ease;
-    margin: 0;
-    font-size: 16px;
-    justify-content: center;
-    min-width: 0;
-}
-
-.info-block:nth-child(4) {
-    grid-column: 1 / 2;
-    grid-row: 2 / 3;
-}
-
-.info-block:nth-child(5) {
-    grid-column: 2 / 3;
-    grid-row: 2 / 3;
-}
-
-.info-block:hover {
-    background: rgba(255, 255, 255, 0.9);
-    transform: translateY(-1px);
-}
-
-.info-block i {
-    color: #495057;
-    width: 16px;
-    text-align: center;
-    font-size: 15px;
-    padding: 0;
-    border-radius: 2px;
-    background: rgba(0, 123, 255, 0.1);
-}
-
-.info-block .fa-check {
-    background: rgba(40, 167, 69, 0.15);
-    color: #155724;
-}
-
-.info-block .fa-clock {
-    background: rgba(255, 193, 7, 0.15);
-    color: #856404;
-}
-
-.info-block .fa-server {
-    background: rgba(40, 167, 69, 0.15);
-    color: #155724;
-}
-
-.info-block .fa-file {
-    background: rgba(0, 123, 255, 0.15);
-    color: #004085;
-}
-
-.new-pi-value {
-    color: #495057;
-    font-weight: 600;
-    font-size: 15px;
-    padding: 0 4px;
-    border-radius: 2px;
-}
-
-// Responsive adjustments for problem info
-@media screen and (max-width: 1200px) {
-    .new-problem-info {
-        font-size: 15px;
-        padding: 14px 8px;
-        gap: 10px 6px;
-    }
+    flex-wrap: wrap;
+    gap: $space-sm $space-lg;
+    margin: $space-md 0;
+    color: $text-secondary;
+    font-size: 0.9em;
 
     .info-block {
-        font-size: 15px;
-        gap: 5px;
-        padding: 6px 4px;
+        display: inline-flex;
+        align-items: center;
+        gap: $space-xs;
+        overflow-wrap: anywhere;
     }
 
-    .info-block i {
-        font-size: 14px;
-        width: 15px;
-    }
-
-    .pi-name {
-        font-size: 14px;
-    }
-
-    .new-pi-value {
-        font-size: 14px;
-    }
-}
-
-@media screen and (max-width: 900px) {
-    .new-problem-info {
-        font-size: 14px;
-        padding: 12px 6px;
-        gap: 8px 4px;
-        grid-template-columns: 1fr 1fr;
-        grid-template-rows: 1fr 1fr 1fr;
-    }
-
-    .info-block {
-        font-size: 14px;
-        gap: 4px;
-        padding: 5px 3px;
-    }
-
-    .info-block:nth-child(3) {
-        grid-column: 1 / 3;
-        grid-row: 2 / 3;
-    }
-
-    .info-block:nth-child(4) {
-        grid-column: 1 / 2;
-        grid-row: 3 / 4;
-    }
-
-    .info-block:nth-child(5) {
-        grid-column: 2 / 3;
-        grid-row: 3 / 4;
-    }
-
-    .info-block i {
-        font-size: 13px;
-        width: 14px;
-    }
-
-    .pi-name {
-        font-size: 13px;
-    }
-
-    .new-pi-value {
-        font-size: 13px;
-    }
-}
-
-@media screen and (max-width: 600px) {
-    .new-problem-info {
-        grid-template-columns: 1fr;
-        grid-template-rows: repeat(5, 1fr);
-        gap: 8px;
-    }
-
-    .info-block {
-        justify-content: flex-start;
-    }
-
-    .info-block:nth-child(3) {
-        grid-column: 1 / 2;
-        grid-row: 3 / 4;
-    }
-
-    .info-block:nth-child(4) {
-        grid-column: 1 / 2;
-        grid-row: 4 / 5;
-    }
-
-    .info-block:nth-child(5) {
-        grid-column: 1 / 2;
-        grid-row: 5 / 6;
-    }
+    .new-pi-value { color: $text-primary; font-weight: 600; }
 }
 
 // Raw page specific styling - inherits from main problem info but with adjustments
@@ -1386,48 +1365,6 @@ input[name*="generator_args"] {
         page-break-after: always;
         background: white;
         padding: 1.5em 2em 4em 2em;
-    }
-
-    .new-problem-info {
-        padding: 18px 8px;
-        gap: 12px 8px;
-        font-size: 16px;
-        display: grid;
-        grid-template-columns: 1fr 1fr 1fr;
-        grid-template-rows: 1fr 1fr;
-    }
-
-    .info-block {
-        gap: 6px;
-        padding: 8px 6px;
-        border-radius: 4px;
-        font-size: 16px;
-        justify-content: center;
-    }
-
-    .info-block:nth-child(4) {
-        grid-column: 1 / 2;
-        grid-row: 2 / 3;
-    }
-
-    .info-block:nth-child(5) {
-        grid-column: 2 / 3;
-        grid-row: 2 / 3;
-    }
-
-    .info-block i {
-        width: 16px;
-        font-size: 15px;
-        padding: 0;
-    }
-
-    .pi-name {
-        font-size: 15px;
-    }
-
-    .new-pi-value {
-        font-size: 15px;
-        padding: 0 4px;
     }
 
     // Auto-open spoilers
@@ -1480,45 +1417,6 @@ input[name*="generator_args"] {
     }
 }
 
-@media screen and (min-width: 1100px) {
-    .d-flex-problem {
-        display: -webkit-box;
-        display: -ms-flexbox;
-        display: flex;
-    }
-}
-
-// Main problem page specific adjustments (not raw page)
-body:not(.problem-raw) {
-    .new-problem-info {
-        font-size: 15px;
-        padding: 15px 8px;
-        min-height: 75px;
-        gap: 10px 6px;
-        justify-content: space-between;
-    }
-
-    .info-block {
-        font-size: 15px;
-        gap: 5px;
-        padding: 7px 5px;
-    }
-
-    .info-block i {
-        font-size: 14px;
-        width: 15px;
-    }
-
-    .pi-name {
-        font-size: 14px;
-    }
-
-    .new-pi-value {
-        font-size: 14px;
-        padding: 0 3px;
-    }
-}
-
 // Shared form and layout styles for problem management pages
 .problem-page-container {
     padding: 20px;
@@ -1535,7 +1433,7 @@ body:not(.problem-raw) {
     align-items: start;
 
     &.single-column {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
         max-width: 800px;
         margin: 0 auto;
     }
@@ -1724,28 +1622,33 @@ body:not(.problem-raw) {
 
 // Solutions specific styles
 .solutions-page {
-    .form-section {
-        min-height: 400px;
+    &, .card-body { padding: 0; }
+
+    .editorial-settings {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 18em), 1fr));
+        gap: $space-md;
+        margin: $space-lg 0;
+
+        > div { margin: 0; min-width: 0; }
+        input, .select2-container { max-width: 100%; }
     }
 
-    .solution-card {
-        margin-bottom: 15px;
-    }
-
-    .solution-authors {
-        font-weight: 600;
-        color: #495057;
-    }
-
-    .solution-content {
-        max-height: 300px;
-        overflow-y: auto;
-        background-color: $background_light_gray;
-        padding: 15px;
-        border-radius: 4px;
-        border: 1px solid $border_gray;
+    .alert-success { animation: none; }
+    .wmd-button-row { flex-wrap: wrap; }
+    .problem-form-actions {
+        position: sticky;
+        bottom: 0;
+        align-items: center;
+        justify-content: flex-end;
+        gap: $space-lg;
+        padding: $space-sm 0;
+        border-top: 1px solid $border-light;
+        background: $surface-primary;
     }
 }
+
+.problem-editor-readonly .solutions-page .wmd-button-row { display: none; }
 
 // Translations specific styles
 .translations-page {

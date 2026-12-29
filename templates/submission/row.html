@@ -1,6 +1,6 @@
-{% set can_view = submission.is_accessible_by(profile, check_contest=False) or is_in_editable_contest %}
-{% set _is_result_hidden = submission._is_result_hidden is defined and submission._is_result_hidden %}
-{% set is_hidden = in_hidden_subtasks_contest or _is_result_hidden %}
+{% set can_view = submission.is_accessible_by(profile) %}
+{% set is_hidden = submission._is_result_hidden|default(false) %}
+{% set partial = submission.batches|default([]) %}
 <img class="sub-user-img user-img" loading="lazy" src="{{gravatar(submission.user_id)}}">
 <div class="sub-details">
   <div class="sub-info{% if submission.status == 'G' %} sub-info-grading{% endif %}">
@@ -15,19 +15,15 @@
   <div class="sub-result">
     <div class="state {{ submission._result_class if is_hidden else submission.result_class }}">
       {% if is_hidden and submission.is_graded %}
-        {% if _is_result_hidden %}
+        {% if not partial %}
           <span class="status">{{ _('Hidden') }}</span>
-        {% elif in_hidden_subtasks_contest %}
+        {% else %}
           <span>
-            {% set ns = namespace(is_first=False) %}
-            {% for batch in submission.batches %}
-              {% if batch.id %}
-                {{ '+' if ns.is_first else '' }}
-                {% set ns.is_first = True %}
-                <span class={{'green' if batch.AC else 'red' }}>
-                  {{ batch.points|format_points }}
-                </span>
-              {% endif %}
+            {% for batch in partial %}
+              {{ '+' if not loop.first else '' }}
+              <span class={{'green' if batch.AC else 'red' }}>
+                {{ batch.points|format_points }}
+              </span>
             {% endfor %}
           </span>
         {% endif %}
@@ -41,7 +37,7 @@
       {%- if submission.is_graded -%}
         {%- if submission.status in ('IE', 'CE', 'AB') -%}
           ---
-        {%- elif _is_result_hidden -%}
+        {%- elif is_hidden and not partial -%}
           ?
         {%- else -%}
           {{ submission.case_points|format_points }} / {{ submission.case_total|format_points }}
