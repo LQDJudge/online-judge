@@ -249,14 +249,6 @@
     padding-bottom: 1em;
 }
 
-#content-right.problem-content-right .info-float {
-    scrollbar-width: none;
-
-    &::-webkit-scrollbar {
-        display: none;
-    }
-}
-
 .info-float {
     // Sidebar sections with visual grouping
     .sidebar-section {
@@ -551,8 +543,32 @@ ul.problem-list {
 #content.problem-detail-page {
     box-sizing: border-box;
     padding: $space-lg;
-    &.editing { width: 100%; }
+    width: 100%;
+    .problem-title {
+        gap: $space-sm;
+        margin-bottom: $space-sm;
+        .title-state { font-size: 1.3em; vertical-align: middle; }
+        .title-row { overflow-wrap: anywhere; }
+        .organization-tags { flex-wrap: wrap; min-width: 0; }
+        .view-pdf {
+            display: inline-flex;
+            align-items: center;
+            gap: $space-xs;
+            margin-left: auto;
+            padding-top: 0;
+            white-space: nowrap;
+        }
+    }
+    #open-editor { flex-shrink: 0; margin-left: $space-sm; }
+    &.editing #open-editor { display: none; }
+    // Leave room for the footer without pushing the sticky editor under the navbar.
+    &.editing #content-body { padding-bottom: 2em; }
+    @media (min-width: 800px) {
+        padding-inline: max(3.5vw, (100% - 1200px) / 2);
+        &.editing { padding-inline: clamp($space-xl, 2.5vw, $space-hero); }
+    }
     @media (max-width: 799px) {
+        #open-editor { display: none; }
         .view-pdf {
             font-size: 0;
             .pdf-icon { font-size: 14px; }
@@ -561,13 +577,15 @@ ul.problem-list {
     }
 }
 
+// The contest navbar can swap the workspace in and out without a page load.
+body:has(#problem-workspace) #dynamic-effects-container { display: none; }
+
 #problem-workspace {
     [hidden] { display: none !important; }
     display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(250px, 20vw, 280px);
-    gap: $space-lg;
+    grid-template-columns: minmax(0, 1fr) clamp(250px, 23vw, 300px);
+    gap: $space-xl;
 
-    #content-right #panel-details > .new-problem-info { display: none; }
     #panel-details {
         float: none;
         position: static;
@@ -579,7 +597,7 @@ ul.problem-list {
         .link-row {
             margin: 0;
             padding: 0;
-            a { padding: $space-xs; gap: $space-xs; }
+            a { display: flex; align-items: center; padding: $space-compact $space-xs; gap: $space-sm; }
         }
         summary + .link-row { margin-top: $space-xs; }
     }
@@ -609,8 +627,14 @@ ul.problem-list {
         padding: 0 0 0 $space-lg;
         border-left: 1px solid $border-light;
         max-width: none;
+
+        // Scroll with the statement instead of trapping the wheel in the sidebar.
+        .info-float {
+            position: static;
+            max-height: none;
+            overflow: visible;
+        }
     }
-    #open-editor { box-sizing: border-box; width: 100%; text-align: center; i { color: inherit; } }
     &.split {
         grid-template-columns: clamp(310px, var(--statement-width), calc(100% - 430px)) 16px minmax(0, 1fr);
         gap: 0;
@@ -640,14 +664,63 @@ ul.problem-list {
         top: calc($navbar_height + var(--contest-bar-height, 0px));
         z-index: 2;
         background: $surface-primary;
+        padding: 0;
+        border-width: 0 0 1px;
+        border-radius: 0;
+        a { min-height: 40px; padding-block: $space-sm; }
         container-type: inline-size;
-        ul { flex-wrap: nowrap; overflow-x: auto; }
-        @container (max-width: 510px) {
-            ul { width: 100%; gap: 0; justify-content: space-between; }
-            a { padding: $space-xs; font-size: 0.85em; }
-            i:not(.has-update) { display: none; }
+        @container (max-width: 380px) {
+            ul:has(#editorial-tab) {
+                gap: 0;
+                a { padding-inline: $space-xs; font-size: 0.9em; }
+                i:not(.has-update) { display: none; }
+            }
         }
     }
+    .new-problem-info {
+        container-type: inline-size;
+        position: relative;
+        overflow: hidden;
+        background: linear-gradient(135deg, #e9ecef, #d6d8db);
+        border: 1px solid #ced4da;
+        border-radius: $radius-xl;
+        box-shadow: $shadow-sm;
+        padding: $space-sm;
+        gap: $space-compact;
+        line-height: 1.4;
+
+        &::before {
+            content: '';
+            position: absolute;
+            inset: 0 0 auto;
+            height: 3px;
+            background: linear-gradient(90deg, $color-info, $color-success, $color-warning, $color-danger);
+        }
+        .info-block {
+            flex: 1 1 0;
+            justify-content: center;
+            padding: $space-compact $space-xs;
+            border-radius: $radius-sm;
+            background: rgba($surface-primary, 0.7);
+        }
+        .pi-name { font: inherit; }
+        .fa-check, .fa-server { color: $color-message-success-text; }
+        .fa-clock { color: $color-message-warning-text; }
+        .fa-file { color: $link_color; }
+
+        @container (max-width: 780px) {
+            .info-block { flex-basis: 28%; }
+            .info-block:nth-child(n+4) { flex-basis: 42%; }
+        }
+        @container (max-width: 480px) {
+            .info-block { flex-wrap: wrap; gap: 0 $space-xs; font-size: 0.9em; }
+            .info-block:nth-child(-n+3) .new-pi-value { width: 100%; text-align: center; }
+        }
+        @container (max-width: 340px) {
+            .info-block i { display: none; }
+        }
+    }
+
     #panel-history {
         container-type: inline-size;
         @container (max-width: 330px) {
@@ -675,7 +748,11 @@ ul.problem-list {
             top: calc($navbar_height_mobile + var(--contest-bar-height, 0px));
             width: calc(100% + 2 * #{$space-md});
             margin-inline: -$space-md;
-            padding: 0;
+            @media (max-width: 510px) {
+                ul { width: 100%; gap: 0; justify-content: space-between; }
+                a { padding: $space-xs; font-size: 0.85em; }
+                i:not(.has-update) { display: none; }
+            }
         }
     }
 }
@@ -706,7 +783,7 @@ ul.problem-list {
     align-self: start;
     position: sticky;
     top: calc($navbar_height + 6px + var(--contest-bar-height, 0px));
-    height: calc(100dvh - #{$navbar_height + 66px} - var(--contest-bar-height, 0px));
+    height: calc(100dvh - #{$navbar_height + 66px + $space-sm} - var(--contest-bar-height, 0px));
     display: flex;
     flex-direction: column;
     overflow: auto;
@@ -719,7 +796,7 @@ ul.problem-list {
         margin: 0;
     }
     #problem_submit { container-type: inline-size; }
-    #editor { min-height: 180px; }
+    #editor { min-height: min(180px, 18dvh); }
     #ace_source { display: block; height: 100% !important; }
     #language { width: clamp(110px, 18vw, 240px); margin: 0; }
     .select2-container { width: 100% !important; }
@@ -747,12 +824,9 @@ ul.problem-list {
     }
     .run-file-note { margin-right: auto; color: $text-secondary; }
     .run-result {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        align-items: baseline;
+        grid-column: 1 / -1;
         color: $text-secondary;
-        strong { color: $text-primary; }
+        &:empty { display: none; }
     }
     @container (width < 580px) {
         .run-file-note, #attempts-left { order: 1; }
@@ -765,10 +839,11 @@ ul.problem-list {
     #run-panel {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: $space-md;
-        padding: $space-sm;
-        label { font-weight: 600; }
+        column-gap: $space-md;
+        padding: 0 $space-sm $space-sm;
+        label, strong { display: block; font-weight: 600; margin: 0; }
         pre, textarea {
+            display: block;
             box-sizing: border-box;
             width: 100%;
             margin: $space-xs 0;
@@ -782,6 +857,7 @@ ul.problem-list {
             font: 14px/1.5 monospace;
         }
         pre { background: $background_light_gray; }
+        textarea { resize: vertical; }
         #run-output { color: $text-primary; }
         pre:empty:has(+ #run-error:not([hidden])) { display: none; }
     }

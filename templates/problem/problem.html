@@ -13,14 +13,6 @@
     {{ question_form.media.css }}
   {% endif %}
   <style>
-    .title-state {
-      font-size: 2em;
-      float: left;
-      width: 1.1em;
-      display: block;
-      margin-top: 0.16em;
-    }
-
     .info-float a {
       vertical-align: middle;
     }
@@ -135,7 +127,7 @@
         </a>
       {% endif %}
     {% endif %}
-    <h2 class="title-row" style="display: inline-block">{{ problem_title }}</h2>
+    <h2 class="title-row">{{ problem_title }}</h2>
     {% if problem.is_organization_private and not request.in_contest %}
       <span class="organization-tags">
         {% for org in problem.get_visible_organizations(request.user) %}
@@ -143,7 +135,6 @@
         {% endfor %}
       </span>
     {% endif %}
-    <span class="spacer"></span>
     {% if has_render %}
       <a aria-label="{{ _('View as PDF') }}" href="{{ url('problem_pdf', problem.code) }}" class="view-pdf" target="_blank">
     {% elif problem.pdf_description %}
@@ -151,12 +142,16 @@
     {% else %}
       <a aria-label="{{ _('View as PDF') }}" id="pdf_button" class="view-pdf" href='#'>
     {% endif %}
-    <span class="pdf-icon">
-      <span class="fa fa-file-pdf pdf-icon-logo"></span>
-      <span class="pdf-icon-bar"></span>
-    </span>
-    {{ _('View as PDF') }}
-  </a>
+      <span class="pdf-icon">
+        <span class="fa fa-file-pdf pdf-icon-logo"></span>
+        <span class="pdf-icon-bar"></span>
+      </span>
+      {{ _('View as PDF') }}
+    </a>
+    <a id="open-editor" class="button small btn-green"
+       href="{{ url('problem_submit', problem.code) if not editor_form or can_submit_to_problem else '#panel-source' }}">
+      <i class="fa fa-code"></i> {{ _('Open editor') }}
+    </a>
   </div>
 {% endblock %}
 
@@ -196,10 +191,6 @@
     </div>
     <aside id="content-right" class="problem-content-right">
       <div class="info-float">
-        <a id="open-editor" class="submit-btn btn btn-green btn-block btn-round"
-           href="{{ url('problem_submit', problem.code) if not editor_form or can_submit_to_problem else '#panel-source' }}">
-          <i class="fa fa-code"></i> {{ _('Open editor') }}
-        </a>
         {% if editor_form and not can_submit_to_problem %}
           <span class="btn-disabled">{{ _('0 submissions left') if submission_limit and not submissions_left else submission_disabled_message }}</span>
         {% endif %}

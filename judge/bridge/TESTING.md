@@ -376,9 +376,14 @@ Configure a shared Django cache with atomic `add` across web workers.
 A process-local cache only enforces quotas within one worker. If the
 cache is unavailable, new runs return 503. Polls and cancellations
 have a separate request budget and do not consume starts.
-Submitting for grading does not use this quota. The bridge only schedules
-workers advertising custom invocation protocol 1. The input box always
-feeds stdin, including on problems graded with named files.
+Submitting for grading does not use this quota.
+
+Run and Submit use the problem's grading languages. Run accepts source text
+only, so Scratch projects and output uploads are excluded. The bridge
+schedules workers advertising custom invocation protocol 1 that can grade
+the selected problem and language. Upgrade the judge workers before the
+web app because older protocol 1 workers only accept a subset of languages.
+The input box always feeds stdin, including on problems graded with named files.
 
 Use `python manage.py test judge.tests.test_editor_run judge.tests.test_contest_spectator_submit`
 for the local web and scheduling tests. The Linux live judge workflow also

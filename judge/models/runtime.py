@@ -90,6 +90,10 @@ class Language(models.Model):
         help_text=_('The extension of source files, e.g., "py" or "cpp".'),
     )
 
+    @property
+    def requires_upload(self):
+        return self.key in ("OUTPUT", "SCAT")
+
     def runtime_versions(self):
         runtimes = OrderedDict()
         # There be dragons here if two judges specify different priorities

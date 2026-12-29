@@ -14,6 +14,7 @@ from judge.bridge.judge_list import JudgeList
 from judge.models import (
     Comment,
     CommentLock,
+    Language,
     ContestParticipation,
     ContestSubmission,
     ProblemData,
@@ -203,6 +204,22 @@ class EditorRunTests(TestCase):
             )
             self.assertNotContains(
                 response, reverse("ranked_submissions", args=[self.problem.code])
+            )
+
+    def test_short_language_lists_expand_by_displayed_name(self):
+        self.join()
+        detail = reverse("problem_detail", args=[self.problem.code])
+        # PY3 is already allowed. Both C++ versions share one displayed name.
+        for extra, expanded in (
+            ([], True),
+            (["CPP17", "CPP20", "C", "JAVA8", "PAS"], True),
+            (["PERL"], False),
+        ):
+            self.problem.allowed_languages.add(*Language.objects.filter(key__in=extra))
+            cache.clear()
+            page = BeautifulSoup(self.client.get(detail).content, "html.parser")
+            self.assertEqual(
+                page.select_one("#allowed-langs").has_attr("open"), expanded
             )
 
     def test_workspace_submission_refreshes_limit_and_contest_history(self):
@@ -646,6 +663,31 @@ class EditorRunTests(TestCase):
             self.assertEqual(self.client.post(self.url, self.data).status_code, 202)
         self.problem.banned_users.add(self.user)
         self.assertEqual(self.client.post(self.url, self.data).status_code, 403)
+
+    @patch("judge.invocation.bridge", return_value={"status": "QUEUED"})
+    def test_run_uses_grading_languages_and_skips_uploads(self, bridge):
+        self.join()
+        for key in ("PYPY3", "SCAT", "OUTPUT"):
+            language = Language.objects.create(key=key, name=key, common_name=key)
+            self.judge.runtimes.add(language)
+            data = {**self.data, "language": key}
+            self.assertEqual(self.client.post(self.url, data).status_code, 400)
+            self.problem.allowed_languages.add(language)
+
+        page = BeautifulSoup(self.client.get(self.submit).content, "html.parser")
+        for key in ("SCAT", "OUTPUT"):
+            option = page.select_one(f'option[data-runtime="{key}"]')
+            self.assertEqual(option["data-upload"], "1")
+            response = self.client.post(self.url, {**self.data, "language": key})
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.json()["status"], "UNSUPPORTED")
+        bridge.assert_not_called()
+
+        option = page.select_one('option[data-runtime="PYPY3"]')
+        self.assertEqual(option["data-upload"], "0")
+        data = {**self.data, "language": "PYPY3"}
+        self.assertEqual(self.client.post(self.url, data).status_code, 202)
+        self.assertEqual(bridge.call_args.args[0]["request"]["language"], "PYPY3")
 
     def test_spectator_cannot_use_editor_as_bypass(self):
         self.join(ContestParticipation.SPECTATE)

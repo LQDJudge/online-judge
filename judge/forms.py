@@ -323,7 +323,7 @@ class ProblemSubmitForm(ModelForm):
                     reverse("submission_source_file", args=(self.source_file_name,))
                 )
             del self.files["source_file"]
-        if self.cleaned_data["language"].key in ("OUTPUT", "SCAT"):
+        if self.cleaned_data["language"].requires_upload:
             try:
                 filename = output_source_filename(self.cleaned_data.get("source", ""))
                 if self.request is None:

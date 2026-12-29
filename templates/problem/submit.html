@@ -35,7 +35,7 @@
                 {% for lang in form.fields.language.queryset %}
                   <option value="{{ lang.id }}" data-id="{{ lang.id }}" data-name="{{ lang.name }}"
                           data-runtime="{{ lang.key }}" data-extension="{{ lang.extension }}"
-                          data-runnable="{{ 1 if lang.key in run_languages else 0 }}"
+                          data-upload="{{ 1 if lang.requires_upload else 0 }}"
                           data-info="{{ lang.info }}" data-ace="{{ lang.ace }}"
                           data-judge-info="{{ runtime_versions(lang.runtime_versions()) }}"
                           {% if lang.id == default_lang.id %}selected{% endif %}>{{ lang.name }}</option>

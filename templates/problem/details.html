@@ -6,13 +6,32 @@
   </div>
 {% endmacro %}
 
-{% include "problem/limits.html" %}
-
 {% if not can_view_problem_editor and request.user.is_authenticated and (has_tickets or question_form) %}
   {{ action(url('problem_ticket_list', problem.code), 'inbox', _('My tickets'), num_open_tickets, not has_tickets) }}
 {% endif %}
 
 <div class="problem-properties">
+  {% set manage_submissions = problem.is_subs_manageable_by(request.user) %}
+  {% if can_view_problem_editor or manage_submissions or request.user.is_superuser %}
+    <details{% if request.profile.pk in problem.get_author_ids() %} open{% endif %}>
+      <summary>{{ _('Management') }}
+        {% if can_view_problem_editor and (num_open_tickets or question_form) %}
+          <span class="badge" title="{{ _('Manage tickets') }}" {% if not num_open_tickets %}hidden{% endif %}><span class="sr-only">{{ _('Manage tickets') }} </span><span data-ticket-count>{{ num_open_tickets }}</span></span>
+        {% endif %}
+      </summary>
+      {% if can_view_problem_editor %}
+        {{ action(url('problem_edit', problem.code), 'edit', _('Edit problem')) }}
+        {{ action(url('problem_ticket_list', problem.code), 'clipboard-list', _('Manage tickets'), num_open_tickets) }}
+      {% endif %}
+      {% if manage_submissions %}
+        {{ action(url('problem_manage_submissions', problem.code), 'table', _('Manage submissions')) }}
+      {% endif %}
+      {% if request.user.is_superuser %}
+        {{ action(url('problem_clone', problem.code), 'clone', _('Clone problem')) }}
+        {{ action(url('admin:judge_problem_change', problem.id), 'user-shield', _('Admin')) }}
+      {% endif %}
+    </details>
+  {% endif %}
   {% with authors=problem.get_authors() %}
     {% if authors %}
       <div class="problem-info-entry">
@@ -32,10 +51,11 @@
     {% endwith %}
   {% endif %}
   {% if show_languages %}
-    <details id="allowed-langs" open>
+    {% set langs = problem.languages_list() %}
+    <details id="allowed-langs"{% if 1 <= langs|length <= 5 %} open{% endif %}>
       <summary>{{ _('Allowed languages') }}</summary>
       <div class="toggled">
-        {% with usable=problem.usable_common_names, langs=problem.languages_list() %}
+        {% with usable=problem.usable_common_names %}
           {% for lang in langs %}
             {%- if lang in usable -%}
               {{ lang }}
@@ -63,27 +83,6 @@
       </details>
     {% endif %}
   {% endfor %}
-  {% set manage_submissions = problem.is_subs_manageable_by(request.user) %}
-  {% if can_view_problem_editor or manage_submissions or request.user.is_superuser %}
-    <details>
-      <summary>{{ _('Management') }}
-        {% if can_view_problem_editor and (num_open_tickets or question_form) %}
-          <span class="badge" title="{{ _('Manage tickets') }}" {% if not num_open_tickets %}hidden{% endif %}><span class="sr-only">{{ _('Manage tickets') }} </span><span data-ticket-count>{{ num_open_tickets }}</span></span>
-        {% endif %}
-      </summary>
-      {% if can_view_problem_editor %}
-        {{ action(url('problem_edit', problem.code), 'edit', _('Edit problem')) }}
-        {{ action(url('problem_ticket_list', problem.code), 'clipboard-list', _('Manage tickets'), num_open_tickets) }}
-      {% endif %}
-      {% if manage_submissions %}
-        {{ action(url('problem_manage_submissions', problem.code), 'table', _('Manage submissions')) }}
-      {% endif %}
-      {% if request.user.is_superuser %}
-        {{ action(url('problem_clone', problem.code), 'clone', _('Clone problem')) }}
-        {{ action(url('admin:judge_problem_change', problem.id), 'user-shield', _('Admin')) }}
-      {% endif %}
-    </details>
-  {% endif %}
   {% if can_view_problem_editor %}
     <details id="available-judges" {% if not available_judges %}open{% endif %}>
       <summary>{% trans trimmed count=available_judges|length %}Judge{% pluralize count %}Judges{% endtrans %}</summary>
@@ -102,7 +101,7 @@
     </details>
   {% endif %}
   {% if related_problems %}
-    <details>
+    <details{% if problem.id in completed_problem_ids %} open{% endif %}>
       <summary>{{ _('Recommended problems') }}</summary>
       {% include "problem/related_problems.html" %}
     </details>
