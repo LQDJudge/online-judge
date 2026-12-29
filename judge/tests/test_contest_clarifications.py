@@ -147,6 +147,21 @@ class ContestClarificationVisibilityTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), [])
 
+    def test_latest_poll_survives_a_delayed_tab_and_respects_visibility(self):
+        notice = ContestProblemClarification.objects.get(description=self.secret)
+        ContestProblemClarification.objects.filter(pk=notice.pk).update(
+            date=timezone.now() - timezone.timedelta(days=1)
+        )
+        url = self._ajax_url() + "?latest=1"
+        self.client.force_login(self.participant.user)
+        self.assertEqual(self.client.get(url).json(), {"latest": notice.pk})
+        update = ContestProblemClarification.objects.create(
+            contest=self.contest, description="Contest-wide correction"
+        )
+        self.assertEqual(self.client.get(url).json(), {"latest": update.pk})
+        self.client.force_login(self.outsider.user)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
     def test_contest_author_can_see_clarifications_without_joining(self):
         self.client.force_login(self.author.user)
 

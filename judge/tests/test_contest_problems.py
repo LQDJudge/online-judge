@@ -152,6 +152,18 @@ class ContestProblemsTest(TestCase):
         self.assertIsNone(hidden.select_one('td[solved="1"]'))
         self.assertIsNotNone(hidden.select_one("#contest-problems .fa-eye-slash"))
 
+    def test_editor_theme_follows_dark_mode_only_for_default_profile(self):
+        self._join()
+        url = reverse("problem_detail", args=[self.problem.code])
+        self.assertContains(self.client.get(url), 'data-theme="github"')
+        session = self.client.session
+        session["darkmode"] = True
+        session.save()
+        self.assertContains(self.client.get(url), 'data-theme="monokai"')
+        self.profile.ace_theme = "twilight"
+        self.profile.save(update_fields=["ace_theme"])
+        self.assertContains(self.client.get(url), 'data-theme="twilight"')
+
     def test_points_and_problemset_follow_contest_state(self):
         before_join = self._page("contest_problems")
         self.assertEqual(

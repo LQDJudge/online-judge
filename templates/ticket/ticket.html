@@ -2,37 +2,6 @@
 {% block media %}
   {{ super() }}
   {{ form.media.css }}
-  <style>
-    .save-btn:hover {
-      background-color: #0056b3 !important;
-    }
-
-    .featherlight .featherlight-content .django-select2 {
-      width: 100% !important;
-      min-height: 38px;
-    }
-
-    .ticket-history-link {
-      display: inline-block;
-      color: #007bff;
-      text-decoration: none;
-      padding: 4px 0;
-    }
-
-    .ticket-history-link:hover {
-      color: #0056b3;
-      text-decoration: underline;
-    }
-
-    .ticket-history-link i {
-      margin-right: 5px;
-    }
-
-    .close-ticket, .open-ticket {
-      margin-bottom: 1em;
-    }
-
-  </style>
 {% endblock %}
 
 {% block js_media %}

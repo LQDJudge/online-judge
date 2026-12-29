@@ -1,17 +1,4 @@
 {% extends "ticket/base.html" %}
-{% block media %}
-  {{ super() }}
-  <style>
-    #ticket-list .fa-check-circle {
-      color: #00a900;
-    }
-
-    #ticket-list .fa-exclamation-circle {
-      color: darkred;
-    }
-  </style>
-{% endblock %}
-
 {% block js_media %}
   <script type="text/javascript">
     window.filter_user_ids = {{filter_status.user_id}};

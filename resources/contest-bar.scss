@@ -16,7 +16,7 @@
     height: var(--contest-bar-height);
     padding: 0 $space-lg;
     font-size: 14px;
-    background: #fff9f1;
+    background: $color-soft-accent-bg;
     color: $text-primary;
     border-bottom: 1px solid $border-light;
 
@@ -51,7 +51,7 @@
     }
 
     // Partial navigation keeps the problem shortcuts alongside the contest tabs.
-    &:has(~ #page-container #problems-tab) .contest-actions { display: none; }
+    &:has(~ #page-container .left-sidebar[data-current-contest]) .contest-actions { display: none; }
 
     .problem-slot {
         position: relative;
@@ -98,6 +98,7 @@
     .attempted { color: $color-alert-warning-text; }
     .problem-buttons .solved { background: $color-message-success-bg; border-color: $color-message-success-border; }
     .problem-buttons .attempted { background: $color-message-warning-bg; border-color: $color-alert-warning-border; }
+    .problem-buttons .problem-name { display: none; }
     .problem-button .fa { font-size: 11px; margin-left: auto; }
     &:has(~ #page-container #problem-workspace) .problem-buttons [aria-current] {
         border-color: $theme_color;
@@ -110,6 +111,7 @@
         justify-content: center;
     }
     .jump > span { opacity: .32; }
+    .jump summary { font-variant-numeric: tabular-nums; }
     .jump > a, .jump > span { width: 32px; height: 32px; }
     details { position: relative; margin: 0; }
     summary {
@@ -140,6 +142,7 @@
             white-space: normal;
         }
         .full-list { justify-content: space-between; color: $link_color; border-bottom: 1px solid $border-light; }
+        .problem-name { overflow-wrap: anywhere; }
         b { min-width: 19px; text-align: right; }
         [aria-current], a:hover { background: $color-alert-warning-bg; color: $theme_color; }
     }
@@ -222,7 +225,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: $theme_color;
+    background: currentColor;
     margin-inline-start: $space-xs;
     vertical-align: middle;
 }

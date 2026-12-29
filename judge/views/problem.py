@@ -1200,7 +1200,12 @@ def editor_context(request, problem, form=None):
     )
     widget = form.fields["source"].widget
     widget.mode = default_lang.ace
-    widget.theme = profile.ace_theme
+    # Match the solution viewer in dark mode while retaining custom Ace themes.
+    widget.theme = (
+        "monokai"
+        if request.session.get("darkmode") and profile.ace_theme == "github"
+        else profile.ace_theme
+    )
     widget.toolbar = False
     policy = editor_policy(request, problem)
     next_time = policy.pop("next_valid_submit_time")

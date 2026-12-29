@@ -1921,6 +1921,16 @@ form.contest-join-pseudotab {
     padding-left: 5px;
 }
 
+@media (max-width: 799px) {
+    .contest-tabs + .middle-right-content { margin-inline: $space-sm; }
+}
+
+#clarification-form {
+    max-width: 750px;
+    margin: 0;
+    .select2-container { max-width: 100%; }
+}
+
 .contest-clarifications {
     margin-top: 1.25em;
 }
@@ -1929,14 +1939,15 @@ form.contest-join-pseudotab {
     margin: 0 0 0.85em;
 }
 
-.contest-clarifications-header {
+.contest-clarifications-header, .ticket-heading {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
-    margin-bottom: 0.7em;
+    flex-wrap: wrap;
+    gap: $space-sm;
+    margin-bottom: $space-md;
 
-    h2 {
+    h2, .action-btn {
         margin: 0;
     }
 }

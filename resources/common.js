@@ -236,16 +236,19 @@ function registerContestUpdates() {
         if (poll.busy) return;
         poll.busy = true;
         try {
-            const updates = await $.getJSON(url);
-            if (poll !== contestPoll) return;
+            const {latest} = await $.getJSON(url, {latest: 1});
+            if (poll !== contestPoll || !target.isConnected) return;
             const list = document.querySelector('.contest-clarifications');
-            const latest = Math.max(0, ...updates.map(item => item.id));
             if (list) {
-                if (updates.some(item => !list.querySelector('[data-update-id="' + item.id + '"]'))) {
+                if (latest && !list.querySelector('[data-update-id="' + latest + '"]')) {
                     const html = await $.get(location.href);
                     if (poll !== contestPoll || !list.isConnected) return;
                     const next = new DOMParser().parseFromString(html, 'text/html').querySelector('.contest-clarifications');
                     if (!next) return;
+                    // Keep previously expanded messages open when new notices arrive.
+                    for (const item of list.querySelectorAll('[data-update-id]')) {
+                        next.querySelector('[data-update-id="' + item.dataset.updateId + '"]')?.replaceWith(item);
+                    }
                     list.replaceWith(next);
                     renderKatex(next);
                     register_time($(next).find('.time-with-rel'));
@@ -799,10 +802,6 @@ function navigateTo(url, reload_container, force_new_page=false) {
         window.currentRequest.abort();
     }
 
-    const controller = new AbortController();
-    const signal = controller.signal;
-    window.currentRequest = controller;
-
     $(window).off("scroll");
 
     window.dispatchEvent(new Event('content:leave'));
@@ -815,11 +814,11 @@ function navigateTo(url, reload_container, force_new_page=false) {
         "#bodyend",
     ];
 
-    $.ajax({
+    // Abort the actual jQuery request if the user changes tabs again.
+    window.currentRequest = $.ajax({
         url: url,
         method: 'GET',
         dataType: 'html',
-        signal: signal,
         success: function (data) {
             let reload_content = $(data).find(reload_container).first();
             if (!reload_content.length) {

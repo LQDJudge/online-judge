@@ -1,19 +1,11 @@
-<style>
-  @media(max-width: 799px) {
-    .middle-right-content {
-      margin-left: 8px;
-      margin-right: 8px;
-    }
-  }
-</style>
-<div class="left-sidebar" {% if contest.use_clarifications and can_view_clarifications %}
-     data-updates="{{ url('contest_clarification_ajax', contest.key) }}"{% endif %}>
+{% set participating = request.in_contest and request.participation.contest_id == contest.id %}
+<div class="left-sidebar contest-tabs" {% if participating %}data-current-contest{% endif %}
+     {% if contest.use_clarifications and can_view_clarifications %}data-updates="{{ url('contest_clarification_ajax', contest.key) }}"{% endif %}>
   {% if can_access %}
     {{ make_tab_item('detail', 'fa fa-info-circle', url('contest_view', contest.key), _('Info')) }}
     {% if contest.can_see_problems(request.user) %}
       {{ make_tab_item('problems', 'fa fa-question-circle', url('contest_problems', contest.key), _('Problems')) }}
       {% if contest.use_clarifications and can_view_clarifications %}
-        {% set participating = request.in_contest and request.participation.contest_id == contest.id %}
         {{ make_tab_item('clarifications', 'fa fa-bullhorn', url('contest_updates', contest.key), _('Updates') if participating else _('Clarifications')) }}
         {% if can_manage_contest_activity %}
           {{ make_tab_item('tickets', 'fa fa-inbox', url('ticket_list') ~ '?contest=' ~ contest.key, _('Tickets')) }}

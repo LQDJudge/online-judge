@@ -105,6 +105,7 @@ from judge.models import (
 from judge.models.course import EDITABLE_ROLES
 from judge.models.contest import (
     get_contest_problem_ids,
+    get_latest_contest_clarification_id,
     get_recent_contest_clarification_data,
 )
 from judge.models.contest_review import ContestPublicRequest
@@ -1085,9 +1086,7 @@ class ContestUpdates(ContestMixin, TitleMixin, DetailView):
         context = super().get_context_data(**kwargs)
         context["problem_labels"] = contest_problem_labels(contest)
         context["clarifications"] = (
-            ContestProblemClarification.objects.filter(
-                Q(problem__contest=contest) | Q(contest=contest, problem__isnull=True)
-            )
+            ContestProblemClarification.for_contest(contest.pk)
             .select_related("problem__problem")
             .order_by("-date", "-pk")
         )
@@ -2614,6 +2613,11 @@ class ContestClarificationAjax(ContestMixin, DetailView):
             self.object, request
         ):
             return JsonResponse({"error": _("Access denied")}, status=403)
+
+        if request.GET.get("latest") == "1":
+            return JsonResponse(
+                {"latest": get_latest_contest_clarification_id(self.object.pk)}
+            )
 
         res = []
         for clarification in get_recent_contest_clarification_data(self.object.id):

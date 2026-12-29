@@ -1,4 +1,4 @@
-{% macro problem_links(compact=False) %}
+{% set problem_links %}
   {% for task, label in switch_problems %}
     {% set state, icon, status = '', '', '' %}
     {% if hide_progress or task.id in result_hidden_problem_ids %}
@@ -13,11 +13,11 @@
     <a class="problem-button {{ state }}" href="{{ url('problem_detail', task.code) }}"
        {% if loop.index0 == switch_index %}aria-current="page"{% endif %}
        title="{{ description }}" aria-label="{{ description }}" data-name="{{ label }}. {{ name }}">
-      <b>{{ label }}</b>{% if not compact %} {{ name }}{% endif %}
+      <b>{{ label }}</b> <span class="problem-name">{{ name }}</span>
       {% if icon %}<i class="fa fa-{{ icon }}" aria-hidden="true"></i>{% endif %}
     </a>
   {% endfor %}
-{% endmacro %}
+{% endset %}
 
 {% macro adjacent(index, rel, icon, caption) %}
   {% if 0 <= index < switch_problems|length %}
@@ -44,7 +44,7 @@
             <div class="problem-buttons">
               <a class="all-tasks" aria-label="{{ _('All problems') }}" title="{{ _('All problems') }}"
                  href="{{ url('contest_problems', active.key) }}"><i class="fa fa-list"></i></a>
-              {{ problem_links(True) }}
+              {{ problem_links }}
             </div>
           </div>
           <div class="jump">
@@ -56,7 +56,7 @@
               </summary>
               <div class="choices">
                 <a class="full-list" href="{{ url('contest_problems', active.key) }}">{{ _('All problems') }} <i class="fa fa-arrow-right"></i></a>
-                <div class="choices-scroll">{{ problem_links() }}</div>
+                <div class="choices-scroll">{{ problem_links }}</div>
               </div>
             </details>
             {{ adjacent(switch_index+1, 'next', 'right', _('Next problem')) }}
