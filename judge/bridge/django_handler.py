@@ -19,6 +19,7 @@ class DjangoHandler(ZlibPacketHandler):
         super().__init__(request, client_address, server)
 
         self.handlers = {
+            "editor-run": self.on_editor_run,
             "submission-request": self.on_submission,
             "terminate-submission": self.on_termination,
             "disconnect-judge": self.on_disconnect_request,
@@ -44,6 +45,18 @@ class DjangoHandler(ZlibPacketHandler):
             result = {"name": "bad-request"}
         self.send(result)
         raise Disconnect()
+
+    def on_editor_run(self, data):
+        runs = self.judges.invocations
+        args = (data["request-id"], data["user-id"], data["problem-id"])
+        action = data["action"]
+        if action == "start":
+            result = runs.enqueue(*args, data["request"])
+        elif action in ("status", "cancel"):
+            result = runs.lookup(*args, cancel=action == "cancel")
+        else:
+            return {"name": "bad-request"}
+        return {"name": "editor-run-result", "result": result}
 
     def on_submission(self, data):
         id = data["submission-id"]

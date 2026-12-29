@@ -20,6 +20,7 @@ from zipfile import ZipFile
 from celery.contrib.testing.worker import start_worker
 from django.db import close_old_connections
 from django.test import TransactionTestCase, override_settings, tag
+from django.urls import reverse
 
 from judge.bridge.django_handler import DjangoHandler
 from judge.bridge.judge_handler import JudgeHandler
@@ -43,7 +44,7 @@ class LiveReviewBridgeTest(TransactionTestCase):
     provider = test_review_queue_flow.ReviewQueueFlowTests.provider
     wait_for = test_review_queue_flow.ReviewQueueFlowTests.wait_for
 
-    def run_extraction(self, helper_source):
+    def start_judge(self):
         dirname = tempfile.mkdtemp(prefix="review-bridge-")
         self.addCleanup(shutil.rmtree, dirname, ignore_errors=True)
         root = Path(dirname).resolve()
@@ -136,6 +137,10 @@ class LiveReviewBridgeTest(TransactionTestCase):
             logfile.flush()
             logfile.seek(0)
             self.fail("Judge did not connect: " + logfile.read()[-5000:])
+        return django_address
+
+    def run_extraction(self, helper_source):
+        django_address = self.start_judge()
         context = build_problem_context(self.problem)
         config = type(
             "Config",
@@ -190,6 +195,36 @@ class LiveReviewBridgeTest(TransactionTestCase):
                 self.assertIn(self.problem.code, worker["problems"])
                 self.assertFalse(worker["working"])
                 return run.coordinator_stages.get(stage_id="extract_stats").output_json
+
+    def test_editor_run_through_real_bridge_and_python_sandbox(self):
+        self.problem.allowed_languages.add(self.author.language)
+        self.client.force_login(self.author.user)
+        address = self.start_judge()
+        url = reverse("problem_run", args=[self.problem.code])
+        with override_settings(BRIDGED_DJANGO_CONNECT=address):
+            response = self.client.post(
+                url,
+                {
+                    "action": "start",
+                    "language": "PY3",
+                    "source": "print(sum(map(int, input().split())))",
+                    "stdin": "12 30\n",
+                },
+            )
+            self.assertEqual(response.status_code, 202, response.content)
+            identity = response.json()["id"]
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                result = self.client.post(
+                    url, {"action": "status", "id": identity}
+                ).json()
+                if result["status"] not in ("RUNNING", "QUEUED"):
+                    break
+                time.sleep(0.1)
+            self.assertEqual(result["status"], "EXIT_ZERO", result)
+            self.assertEqual(result["stdout"].strip(), "42")
+            self.assertGreater(result["memory"], 0)
+            self.assertGreaterEqual(result["time"], 0)
 
     def test_live_bridge_judge_extraction(self):
         result = self.run_extraction(

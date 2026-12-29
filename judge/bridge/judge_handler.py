@@ -262,6 +262,7 @@ class JudgeHandler(ZlibPacketHandler):
         super().__init__(request, client_address, server)
 
         self.judges = judges
+        self._send_lock = threading.Lock()
         self.handlers = {
             "grading-begin": self.on_grading_begin,
             "grading-end": self.on_grading_end,
@@ -280,6 +281,9 @@ class JudgeHandler(ZlibPacketHandler):
             "validate-case": self.on_validate_case,
             "validate-end": self.on_validate_end,
             "validate-error": self.on_validate_error,
+            "custom-invocation-result": lambda packet: self.judges.invocations.complete(
+                self, packet
+            ),
             "test-statistics-result": self.on_test_statistics_result,
         }
         self._working = False
@@ -461,7 +465,8 @@ class JudgeHandler(ZlibPacketHandler):
                 db.connection.close()
 
     def send(self, data):
-        super().send(json.dumps(data, separators=(",", ":")))
+        with self._send_lock:
+            super().send(json.dumps(data, separators=(",", ":")))
 
     def on_handshake(self, packet):
         _ensure_connection()
@@ -478,6 +483,7 @@ class JudgeHandler(ZlibPacketHandler):
         self.timeout = 60
         self._update_supported_problems(packet["problems"])
         self.executors = packet["executors"]
+        self.invocation_protocol = packet.get("custom-invocation-protocol", 0)
         self.statistics_protocol = packet.get("test-statistics-protocol", 0)
         self.name = packet["id"]
 

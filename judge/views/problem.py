@@ -35,6 +35,7 @@ from django.views.generic import ListView, View, CreateView
 from django.views.generic.base import TemplateResponseMixin
 from django.views.generic.detail import SingleObjectMixin
 
+from judge import invocation
 from judge.views.comment import CommentableMixin
 from judge.auto_review.execution_freshness import solution_execution_hash
 from judge.forms import (
@@ -1099,12 +1100,76 @@ user_logger = logging.getLogger("judge.user")
 
 
 def last_nth_submitted_date_in_contest(profile, contest, n):
-    submissions = Submission.objects.filter(
-        user=profile, contest_object=contest
-    ).order_by("-id")[:n]
-    if submissions.count() >= n:
-        return submissions[n - 1].date
-    return None
+    return (
+        Submission.objects.filter(user=profile, contest_object=contest)
+        .order_by("-id")
+        .values_list("date", flat=True)[n - 1 : n]
+        .first()
+    )
+
+
+def has_too_many_submissions(request):
+    return (
+        not request.user.has_perm("judge.spam_submission")
+        and Submission.objects.filter(user=request.profile, was_rejudged=False)
+        .exclude(status__in=["D", "IE", "CE", "AB"])
+        .count()
+        >= settings.DMOJ_SUBMISSION_LIMIT
+    )
+
+
+def editor_policy(request, problem):
+    """Compute submission and run eligibility for rendering, admission and updates."""
+    profile = request.profile
+    participation = profile.current_contest
+    contest_problem = get_contest_problem(problem, profile) if participation else None
+    banned = (
+        not request.user.is_superuser
+        and problem.banned_users.filter(pk=profile.pk).exists()
+    )
+    restricted = bool(
+        contest_problem
+        and not can_submit_current_contest_problem(request, participation)
+    )
+    limit = contest_problem.max_submissions if contest_problem else None
+    left = None
+    if limit:
+        left = max(
+            0,
+            limit
+            - get_contest_submission_count(problem, profile, participation.virtual),
+        )
+    allowed = not banned and not restricted and left != 0
+    pending = allowed and has_too_many_submissions(request)
+    allowed = allowed and not pending
+    next_time = None
+    if participation and participation.contest.rate_limit:
+        last = last_nth_submitted_date_in_contest(
+            profile, participation.contest, participation.contest.rate_limit
+        )
+        if last and last + timezone.timedelta(minutes=1) > timezone.now():
+            next_time = last + timezone.timedelta(minutes=1)
+    return {
+        "contest_problem": contest_problem,
+        "submission_context": (
+            f"{participation.pk}:{contest_problem.pk}"
+            if contest_problem
+            else "practice"
+        ),
+        "submission_banned": banned,
+        "submission_restricted": restricted,
+        "submission_disabled_message": (
+            _("You’re spectating. You can edit code, but you can’t run or submit it.")
+            if restricted
+            else _("Submissions are disabled for this problem.")
+        ),
+        "submission_limit": limit,
+        "submissions_left": left,
+        "can_submit_to_problem": allowed,
+        "submission_busy": pending,
+        "next_valid_submit_time": next_time,
+        "can_run": allowed and invocation.supports_run(problem),
+    }
 
 
 @login_required
