@@ -2,7 +2,9 @@
 @use "sass:color";
 
 .actionbar {
+    container-type: inline-size;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
     padding: 0.5rem 0;
@@ -141,24 +143,35 @@
     }
 }
 
-// Mobile responsive
 @media (max-width: 799px) {
     .actionbar {
         gap: 0.25rem;
         padding: 0.4rem 0;
-
-        .actionbar-button {
-            padding: 0.5rem 0.75rem;
-            font-size: 0.8rem;
-
-            i {
-                font-size: 1rem;
-            }
-        }
     }
+}
 
+// A split problem pane can be narrower than a phone even on desktop.
+@container (max-width: 640px) {
+    .actionbar .actionbar-button {
+        padding: 0.5rem;
+        font-size: 0.8rem;
+
+        i { font-size: 1rem; }
+    }
+}
+
+@container (max-width: 520px) {
+    .actionbar .actionbar-block { flex: auto; }
+    .actionbar .actionbar-button {
+        min-height: 40px;
+        box-sizing: border-box;
+        padding: $space-xs clamp($space-xs, 2.5cqi, $space-md);
+    }
     .hide_texts_on_mobile .actionbar-text {
-        display: none;
+        position: absolute;
+        width: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
     }
 }
 

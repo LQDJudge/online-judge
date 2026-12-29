@@ -15,12 +15,10 @@
       <textarea id="run-input" spellcheck="false" rows="5" maxlength="262144"></textarea>
     </div>
     <div>
-      <div class="run-result">
-        <strong>{{ _('Output') }}</strong>
-        <small id="run-status" role="status"></small>
-      </div>
+      <strong>{{ _('Output') }}</strong>
       <pre id="run-output" aria-live="polite"></pre>
       <pre id="run-error" class="red" hidden></pre>
     </div>
+    <small class="run-result" id="run-status" role="status"></small>
   </div>
 </div>

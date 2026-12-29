@@ -2210,9 +2210,6 @@ ul.problem-list {
 #problem-workspace #content-right {
     border-left-color: var(--darkreader-border-e1e1e8, #373c3e);
 }
-#problem-workspace #open-editor i {
-    color: inherit;
-}
 #problem-workspace .editor-tools > button,
 #problem-workspace #toggle-run,
 #problem-workspace .editor-open {
@@ -2230,6 +2227,33 @@ ul.problem-list {
 #problem-workspace #editor-tabs {
     background-color: var(--darkreader-background-ffffff, #181a1b);
     background-image: none;
+}
+#problem-workspace .new-problem-info {
+    background-color: transparent;
+    background-image: linear-gradient(135deg, var(--darkreader-background-e9ecef, #232627), var(--darkreader-background-d6d8db, #2e3233));
+    border-bottom-color: var(--darkreader-border-ced4da, #3c4144);
+    border-left-color: var(--darkreader-border-ced4da, #3c4144);
+    border-right-color: var(--darkreader-border-ced4da, #3c4144);
+    border-top-color: var(--darkreader-border-ced4da, #3c4144);
+    box-shadow: var(--darkreader-background-00000014, rgba(0, 0, 0, 0.08)) 0px 1px 3px;
+}
+#problem-workspace .new-problem-info::before {
+    background-color: transparent;
+    background-image: linear-gradient(90deg, var(--darkreader-background-007bff, #0062cc), var(--darkreader-background-28a745, #208637), var(--darkreader-background-ffc107, #967000), var(--darkreader-background-e74c3c, #a22114));
+}
+#problem-workspace .new-problem-info .info-block {
+    background-color: var(--darkreader-background-ffffffb3, rgba(24, 26, 27, 0.7));
+    background-image: none;
+}
+#problem-workspace .new-problem-info .fa-check,
+#problem-workspace .new-problem-info .fa-server {
+    color: var(--darkreader-text-155724, #99e6ab);
+}
+#problem-workspace .new-problem-info .fa-clock {
+    color: var(--darkreader-text-856404, #fbd770);
+}
+#problem-workspace .new-problem-info .fa-file {
+    color: var(--darkreader-text-1958c1, #5ea5ea);
 }
 #problem-workspace #panel-history small {
     color: var(--darkreader-text-555555, #b2aca2);
@@ -2282,9 +2306,6 @@ ul.problem-list {
 }
 #panel-source .run-result {
     color: var(--darkreader-text-555555, #b2aca2);
-}
-#panel-source .run-result strong {
-    color: var(--darkreader-text-333333, #c8c3bc);
 }
 #panel-source #run-panel pre,
 #panel-source #run-panel textarea {

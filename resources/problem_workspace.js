@@ -3,6 +3,7 @@ $(function () {
     if (!root) return;
     const get = id => root.querySelector('#' + id);
     const mobile = matchMedia('(max-width: 799px)');
+    const openEditor = document.getElementById('open-editor');
     const left = get('content-left');
     const sidebar = get('content-right');
     const details = get('panel-details');
@@ -137,7 +138,7 @@ $(function () {
         if (!show) fullscreen(false);
         layout(show && mobile.matches ? 'source' : previous);
         if (anchor && !mobile.matches) window.scrollBy(0, anchor.getBoundingClientRect().top - top);
-        (show ? get('hide-editor') : mobile.matches ? get(active + '-tab') : get('open-editor')).focus({preventScroll: true});
+        (show ? get('hide-editor') : mobile.matches ? get(active + '-tab') : openEditor).focus({preventScroll: true});
     }
 
     function fullscreen(enabled) {
@@ -191,7 +192,7 @@ $(function () {
             resize(width + (e.key === 'ArrowLeft' ? -2 : 2));
             preference('width', width);
         };
-        get('open-editor').onclick = event => {
+        openEditor.onclick = event => {
             if (event.ctrlKey || event.metaKey || event.shiftKey) return;
             event.preventDefault();
             toggleEditor(true);
