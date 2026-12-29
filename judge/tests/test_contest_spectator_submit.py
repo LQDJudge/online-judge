@@ -179,6 +179,14 @@ class ContestSpectatorSubmitTest(TestCase):
         content = response.content.decode()
         self.assertIn('id="submit-button"', content)
         self.assertRegex(content, r'id="submit-button"[^>]*disabled')
+        self.assertNotContains(response, 'id="run-button"')
+        self.assertEqual(
+            self.client.post(
+                reverse("problem_run", args=[self.problem.code]),
+                {"action": "start", "language": "PY3", "source": "print(1)"},
+            ).status_code,
+            403,
+        )
 
     def test_problem_page_disables_submit_button_for_unprivileged_spectator(self):
         profile = self._profile("problem_page_spectator")

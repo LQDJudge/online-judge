@@ -14,14 +14,10 @@
   {% include "actionbar/media-js.html" %}
   {% include "contest/contest-datetime-js.html" %}
   {% include "contest/pdf-problemset-js.html" %}
-  {% include "contest/clarification-notification-js.html" %}
   <script type="text/javascript">
 
     $(function () {
       initContestProblemsetPdf('{{ url("contest_problemset", contest.key) }}');
-      {% if contest.use_clarifications and can_view_clarifications %}
-        window.register_contest_notification("{{url('contest_clarification_ajax', contest.key)}}");
-      {% endif %}
     });
   </script>
 {% endblock %}
@@ -58,18 +54,14 @@
         {% endif %}
       {% else %}
 {# Allow users to leave the contest #}
-        {% if in_contest %}
+        {% if in_contest and request.participation.requires_explicit_finish %}
           <form action="{{ url('contest_leave', contest.key) }}" method="post" class="contest-join-pseudotab">
             {% csrf_token %}
-            {% if request.participation.spectate %}
-              <input type="submit" class="action-btn large" value="{{ _('Stop spectating') }}">
-            {% elif request.participation.requires_explicit_finish %}
-              <input type="hidden" name="finish_attempt" value="{{ request.participation.pk }}" disabled>
-              <input type="submit" class="action-btn large" value="{{ _('End attempt') }}">
-            {% else %}
-              <input type="submit" class="action-btn large" value="{{ _('Leave contest') }}">
-            {% endif %}
+            <input type="hidden" name="finish_attempt" value="{{ request.participation.pk }}" disabled>
+            <input type="submit" class="action-btn large" value="{{ _('End attempt') }}">
           </form>
+        {% elif in_contest %}
+          <a class="action-btn large" href="{{ url('contest_problems', contest.key) }}">{{ _('Problems') }}</a>
         {% elif is_editor or is_tester or live_participation.ended %}
           <form action="{{ url('contest_join', contest.key) }}" method="post" class="contest-join-pseudotab">
             {% csrf_token %}
@@ -78,8 +70,8 @@
         {% else %}
           <form action="{{ url('contest_join', contest.key) }}" method="post" class="contest-join-pseudotab">
             {% csrf_token %}
-            <input type="submit" class="action-btn large {% if not has_joined %}join-warning{% endif %}"
-                   {% if contest.end_attempt_on_leave %}data-end-on-leave{% endif %}
+            <input type="submit" class="action-btn large {% if request.in_contest or (not has_joined and (contest.time_limit or contest.end_attempt_on_leave)) %}join-warning{% endif %}"
+                   {% if contest.time_limit %}data-timed{% endif %} {% if contest.end_attempt_on_leave %}data-end-on-leave{% endif %}
                    value="{{ _('Continue') if has_joined else _('Join contest') }}">
           </form>
         {% endif %}

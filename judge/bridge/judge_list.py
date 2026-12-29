@@ -7,6 +7,7 @@ from threading import RLock
 from django import db
 from django.utils import timezone
 
+from judge.bridge.invocations import InvocationQueue, Run
 from judge.bridge.jobs import StatisticsItem, SubmissionItem, ValidateItem
 from judge.bridge.utils import VanishedSubmission
 from judge.bridge.validation import pending_validations, reset_validation
@@ -63,6 +64,7 @@ class JudgeList:
         self._resetting = set()
         self._failed_resets = []
         self.lock = RLock()
+        self.invocations = InvocationQueue(self)
 
     @staticmethod
     def _is_user_tier(priority, user_id):
@@ -189,7 +191,7 @@ class JudgeList:
                     self._reserve(judge, item, tier)
                     return item
                 node = next_node
-        return None
+            return self.invocations.reserve(judge)
 
     def _dispatch(self, judge, item):
         """Perform socket I/O outside the scheduler lock."""
@@ -212,6 +214,9 @@ class JudgeList:
 
     def _handle_free_judge(self, judge):
         while (item := self._reserve_free_judge_work(judge)) is not None:
+            if isinstance(item, Run):
+                self.invocations.dispatch(judge, item)
+                return
             if isinstance(item, ValidateItem):
                 # A judge may reconnect between sweeps. Never do DB I/O under
                 # the scheduler lock or use a reservation lost during that I/O.
@@ -236,6 +241,7 @@ class JudgeList:
 
     def _remove_judge_locked(self, judge):
         self.judges.discard(judge)
+        self.invocations.disconnected(judge)
         if judge not in self._assignments:
             return None
         item, priority = self._release(judge)
@@ -535,6 +541,13 @@ class JudgeList:
                 "queued-validations": queued_validations,
                 "active-validations": len(self.validate_map),
             }
+            if detail or self.invocations.pending or self.invocations.active:
+                status.update(
+                    {
+                        "queued-runs": len(self.invocations.pending),
+                        "active-runs": len(self.invocations.active),
+                    }
+                )
             if not detail:
                 return status
 

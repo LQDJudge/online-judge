@@ -1,8 +1,11 @@
 {% set can_comment = request.user.is_authenticated and not comment_lock and not is_comment_muted %}
-<div id="comments" class="comment-area">
+<div id="comments{{ comment_suffix|default('') }}" class="comment-area"
+     data-content-type-id="{{ comment_content_type_id }}" data-object-id="{{ comment_object_id }}"
+     data-target-comment="{{ target_comment }}" data-new-user="{{ 1 if is_new_user else 0 }}"
+     data-muted="{{ 1 if is_comment_muted else 0 }}">
   <div class="comment-header-wrapper">
     <div style="display: flex; gap: 1em; align-items: center;">
-      <h2 id="comment-header">
+      <h2 id="comment-header{{ comment_suffix|default('') }}">
         <i style="padding-right: 0.3em" class="fa fa-comments"></i>{{ _('Comments') }}
         {% if all_comment_count > 0 %}
           <span class="comment-count-badge">({{ all_comment_count }})</span>
@@ -21,7 +24,7 @@
           {% endif %}
         </span>
         <i class="fa fa-chevron-down"></i>
-        <select id="comment-sort-combined" class="hidden-select">
+        <select id="comment-sort-combined{{ comment_suffix|default('') }}" class="hidden-select">
           <option value="time_desc" {% if sort_by == 'time' and sort_order == 'desc' %}selected{% endif %}>{{ _('Most recent') }}</option>
           <option value="time_asc" {% if sort_by == 'time' and sort_order == 'asc' %}selected{% endif %}>{{ _('Least recent') }}</option>
           <option value="score_desc" {% if sort_by == 'score' and sort_order == 'desc' %}selected{% endif %}>{{ _('Score') }}</option>
@@ -30,7 +33,7 @@
     </div>
   </div>
   {% if can_comment %}
-    <div id="new-comment-container"></div>
+    <div class="new-comment-container" id="new-comment-container{{ comment_suffix|default('') }}"></div>
   {% elif is_comment_muted %}
     <div class="alert alert-warning comment-muted-notice">
       {{ _('You are muted and cannot comment.') }}
@@ -38,12 +41,12 @@
   {% endif %}
 
   <!-- Comments will be loaded via AJAX -->
-  <div id="comment-loading">
+  <div class="comment-loading" id="comment-loading{{ comment_suffix|default('') }}">
     <i class="fa fa-spinner fa-pulse loading" style="font-size: 1.5em; margin: 1em;"></i>
     <span>{{ _('Loading comments...') }}</span>
   </div>
 
-  <ul class="top-level-comments" id="comment-0">
+  <ul class="top-level-comments" id="comment-0{{ comment_suffix|default('') }}">
     <!-- Comments will be inserted here via AJAX -->
   </ul>
 
@@ -61,159 +64,3 @@
     </div>
   {% endif %}
 </div>
-
-<script type="text/javascript">
-  $(document).ready(function() {
-    // Initialize comments on page load
-    function loadInitialComments() {
-      $('#comment-loading').show();
-      $('#comment-0').empty();
-
-      // Determine if we should load a specific comment or the default top-level comments
-      {% if target_comment != -1 %}
-        // Load a specific comment and its replies
-        $.ajax({
-          url: '{{ url("get_comments") }}',
-          data: {
-            content_type_id: {{ comment_content_type_id }},
-            object_id: {{ comment_object_id }},
-            target_comment: {{ target_comment }},
-            sort_by: '{{ sort_by }}',
-            sort_order: '{{ sort_order }}'
-          },
-          success: function(data) {
-            $('#comment-loading').hide();
-            $('#comment-0').html(data);
-            var urlParams = new URLSearchParams(window.location.search);
-            var targetComment = urlParams.get('target_comment');
-            var $targetComment = $(`#comment-${targetComment}`);
-
-            if ($targetComment.length) {
-              $targetComment.addClass('highlight_comment');
-              $('html, body').animate({
-                scrollTop: $targetComment.offset().top - 100
-              }, 500);
-            }
-            renderKatex($('#comments')[0]);
-            register_time($('.time-with-rel'));
-            register_comment_operations();
-          },
-          error: function() {
-            $('#comment-loading').hide();
-            $('#comment-0').html('<p class="error-message">{{ _("Error loading comments.") }}</p>');
-          }
-        });
-      {% else %}
-        // Load top-level comments
-        $.ajax({
-          url: '{{ url("get_comments") }}',
-          data: {
-            content_type_id: {{ comment_content_type_id }},
-            object_id: {{ comment_object_id }},
-            target_comment: -1,
-            sort_by: '{{ sort_by }}',
-            sort_order: '{{ sort_order }}'
-          },
-          success: function(data) {
-            $('#comment-loading').hide();
-
-            {% if has_comments %}
-              $('#comment-0').html(data);
-              renderKatex($('#comments')[0]);
-              register_time($('.time-with-rel'));
-              register_comment_operations();
-            {% else %}
-              // Show no comments message
-              $('.no-comments-message').show();
-            {% endif %}
-          },
-          error: function() {
-            $('#comment-loading').hide();
-            $('#comment-0').html('<p class="error-message">{{ _("Error loading comments.") }}</p>');
-          }
-        });
-      {% endif %}
-    }
-
-    // Load comments when the page is ready
-    loadInitialComments();
-
-    // Handle comment sorting
-    function reloadCommentsWithSort() {
-      var combinedSort = $('#comment-sort-combined').val();
-      var sortParts = combinedSort.split('_');
-      var sortBy = sortParts[0];
-      var sortOrder = sortParts[1];
-
-      $('#comment-loading').show();
-      $('#comment-0').empty();
-
-      $.ajax({
-        url: '{{ url("get_comments") }}',
-        data: {
-          content_type_id: {{ comment_content_type_id }},
-          object_id: {{ comment_object_id }},
-          sort_by: sortBy,
-          sort_order: sortOrder
-        },
-        success: function(data) {
-          $('#comment-loading').hide();
-          $('#comment-0').html(data);
-          renderKatex($('#comments')[0]);
-          register_time($('.time-with-rel'));
-          register_comment_operations();
-        },
-        error: function() {
-          $('#comment-loading').hide();
-          $('#comment-0').html('<p class="error-message">{{ _("Error loading comments.") }}</p>');
-        }
-      });
-    }
-
-    // Handle sort control change event
-    $('#comment-sort-combined').on('change', function() {
-      // Update the display text
-      var selectedText = $(this).find('option:selected').text();
-      $('.current-sort-text').text(selectedText);
-
-      reloadCommentsWithSort();
-    });
-
-    // Infinite scroll for comments - only on blog posts
-    var isBlogPost = window.location.pathname.startsWith('/post/');
-    if (isBlogPost) {
-      var isLoadingMore = false;
-      var infiniteScrollEnabled = true;
-
-      function checkShowMoreButton() {
-        if (!infiniteScrollEnabled || isLoadingMore) return;
-
-        var $showMoreButton = $('#comment-0 > .show_more_comment:visible');
-        if ($showMoreButton.length === 0) return;
-
-        // Check if button is visible in viewport
-        var buttonTop = $showMoreButton.offset().top;
-        var buttonBottom = buttonTop + $showMoreButton.outerHeight();
-        var viewportTop = $(window).scrollTop();
-        var viewportBottom = viewportTop + $(window).height();
-
-        // Trigger when button is within 200px of entering viewport
-        if (buttonTop - viewportBottom < 200) {
-          isLoadingMore = true;
-          $showMoreButton[0].click();
-
-          // Re-enable after a delay to allow new content to load
-          setTimeout(function() {
-            isLoadingMore = false;
-          }, 1000);
-        }
-      }
-
-      // Check on scroll
-      $(window).on('scroll', checkShowMoreButton);
-
-      // Check periodically in case button appears without scrolling
-      setInterval(checkShowMoreButton, 500);
-    }
-  });
-</script>

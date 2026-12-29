@@ -42,6 +42,7 @@ from judge.views import (
     organization,
     preview,
     problem,
+    invocation,
     problem_manage,
     ranked_submission,
     register,
@@ -423,6 +424,7 @@ urlpatterns = [
                     package_import.PackageImportFileView.as_view(),
                     name="problem_package_import_file",
                 ),
+                re_path(r"^/run$", invocation.editor_run, name="problem_run"),
                 re_path(r"^/submit$", problem.problem_submit, name="problem_submit"),
                 re_path(
                     r"^/resubmit/(?P<submission>\d+)$",
@@ -1316,9 +1318,19 @@ urlpatterns = [
                     name="contest_bulk_disqualify",
                 ),
                 re_path(
+                    r"^/updates$",
+                    contests.ContestUpdates.as_view(),
+                    name="contest_updates",
+                ),
+                re_path(
                     r"^/clarification$",
                     contests.NewContestClarificationView.as_view(),
                     name="new_contest_clarification",
+                ),
+                re_path(
+                    r"^/my-tickets$",
+                    ticket.ContestTicketInbox.as_view(),
+                    name="contest_my_tickets",
                 ),
                 re_path(
                     r"^/clarification/ajax$",

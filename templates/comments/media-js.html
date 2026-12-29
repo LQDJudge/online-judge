@@ -11,31 +11,28 @@
 
       // Configuration passed from Django
       var commentConfig = {
-        contentTypeId: {{ comment_content_type_id }},
-        objectId: {{ comment_object_id }},
         postUrl: '{{ url('comment_post') }}',
         previewUrl: '{{ url('comment_preview') }}',
         imageUploadUrl: '/pagedown/image-upload/',
-        isNewUser: {{ 'true' if is_new_user else 'false' }},
-        isCommentMuted: {{ 'true' if is_comment_muted else 'false' }},
         newUserMessage: '{{ _('You need to have solved at least one problem before your voice can be heard.')|escapejs }}',
         mutedMessage: '{{ _('You are muted and cannot comment.')|escapejs }}',
         placeholder: '{{ _('Write a comment...') }}'
       };
 
-      function commentPosted(xhr) {
+      function commentPosted(xhr, $area) {
         var value = xhr.getResponseHeader('X-Comment-Count');
         var count = value !== null && /^\d+$/.test(value) ? Number(value) : NaN;
         if (!Number.isSafeInteger(count)) return;
-        var $badge = $('.comment-count-badge');
+        var $badge = $area.find('.comment-count-badge');
         if ($badge.length) {
           $badge.text('(' + count + ')');
         } else {
-          $('#comment-header').append(' <span class="comment-count-badge">(' + count + ')</span>');
+          $area.find('.comment-header-wrapper h2').append(' <span class="comment-count-badge">(' + count + ')</span>');
         }
+        $area.closest('[role=tabpanel]').find('.actionbar-comment-count').text(count);
         document.dispatchEvent(new CustomEvent('lqdoj:comment-posted', {detail: {
-          contentTypeId: commentConfig.contentTypeId,
-          objectId: commentConfig.objectId,
+          contentTypeId: $area.data('content-type-id'),
+          objectId: $area.data('object-id'),
           count: count
         }}));
       }
@@ -76,12 +73,12 @@
       /**
        * Initialize the new comment form
        */
-      function initNewCommentForm() {
-        var $container = $('#new-comment-container');
+      function initNewCommentForm($area) {
+        var $container = $area.find('.new-comment-container');
         if ($container.length === 0) return;
 
         // Check if user is new and can't comment
-        if (commentConfig.isNewUser) {
+        if ($area.data('new-user')) {
           $container.html(`
             <div class="alert alert-info" style="margin-top: 1em;">
               ${commentConfig.newUserMessage}
@@ -89,7 +86,7 @@
           `);
           return;
         }
-        if (commentConfig.isCommentMuted) {
+        if ($area.data('muted')) {
           $container.html(`
             <div class="alert alert-warning" style="margin-top: 1em;">
               ${commentConfig.mutedMessage}
@@ -100,17 +97,17 @@
 
         // Create the minimal comment form container
         var formHtml = `
-          <div id="new-comment-form" class="new-comment-minimal">
-            <div id="new-comment-editor-container" class="editor-container"></div>
+          <div class="new-comment-minimal">
+            <div class="editor-container"></div>
           </div>
         `;
 
         $container.html(formHtml);
 
         // Create MarkdownEditor instance in minimal mode
-        var editorContainer = document.getElementById('new-comment-editor-container');
+        var editorContainer = $container.find('.editor-container')[0];
         var newCommentEditor = new MarkdownEditor(editorContainer, {
-          id: 'new-comment-editor',
+          id: 'new-comment-editor-' + $area.attr('id'),
           previewUrl: commentConfig.previewUrl,
           imageUploadUrl: commentConfig.imageUploadUrl,
           enableImageUpload: true,
@@ -126,7 +123,7 @@
         });
 
         // Store editor reference
-        $container.find('#new-comment-form').data('editor', newCommentEditor);
+        $container.find('.new-comment-minimal').data('editor', newCommentEditor);
 
         // Handle comment submission
         function submitNewComment() {
@@ -142,13 +139,13 @@
             csrfmiddlewaretoken: $.cookie('csrftoken'),
             parent: '',
             body: body,
-            content_type_id: commentConfig.contentTypeId,
-            object_id: commentConfig.objectId
+            content_type_id: $area.data('content-type-id'),
+            object_id: $area.data('object-id')
           };
 
           // Show loading
           var $loading = $(loading_gif);
-          $container.find('#new-comment-editor-container').append($loading);
+          $(editorContainer).append($loading);
 
           $.ajax({
             url: commentConfig.postUrl,
@@ -159,15 +156,14 @@
               newCommentEditor.reset();
 
               // Prepend new comment to the list
-              $('#comment-0').prepend(response);
-              $('.no-comments-message').hide();
+              $area.find('.top-level-comments').prepend(response);
+              $area.find('.no-comments-message').hide();
 
-              commentPosted(xhr);
+              commentPosted(xhr, $area);
 
               // Initialize new comment functionality
-              renderKatex($('#comments')[0]);
-              register_time($('.time-with-rel'));
-              register_comment_operations();
+              renderKatex($area[0]);
+              register_time($area.find('.time-with-rel'));
 
               $submitBtn.prop('disabled', false);
             },
@@ -186,9 +182,6 @@
         }
       }
 
-      // Initialize the new comment form (wait for MarkdownEditor to load)
-      waitForMarkdownEditor(initNewCommentForm);
-
       /**
        * Create and show a comment reply form
        * Uses MarkdownEditor class for clean, encapsulated editor creation
@@ -196,12 +189,13 @@
        * @param {number} parentId - ID of the comment being replied to
        */
       window.reply_comment = function (parentId) {
-        if (commentConfig.isCommentMuted) {
+        var $replyContainer = $('#comment-' + parentId + '-reply');
+        var $area = $replyContainer.closest('.comment-area');
+        if ($area.data('muted')) {
           alert(commentConfig.mutedMessage);
           return;
         }
 
-        var $replyContainer = $('#comment-' + parentId + '-reply');
         var formId = 'reply-form-' + parentId;
         var editorId = 'reply-editor-' + parentId;
 
@@ -256,8 +250,8 @@
               csrfmiddlewaretoken: $.cookie('csrftoken'),
               parent: parentId,
               body: body,
-              content_type_id: commentConfig.contentTypeId,
-              object_id: commentConfig.objectId
+              content_type_id: $area.data('content-type-id'),
+              object_id: $area.data('object-id')
             };
 
             // Show loading
@@ -269,7 +263,7 @@
               type: 'POST',
               data: formDataObj,
               success: function(response, textStatus, xhr) {
-                commentPosted(xhr);
+                commentPosted(xhr, $area);
                 // Clean up editor and form
                 editor.destroy();
                 $('#' + formId).remove();
@@ -383,9 +377,6 @@
           }
         });
       }
-      const queryString = window.location.search;
-      const urlParams = new URLSearchParams(queryString);
-      const target_comment = urlParams.get('comment-id');
 
       window.comment_get_replies = function (commentId) {
         var $showRepliesButton = $("#comment-" + commentId  + " .show_more_reply");
@@ -394,7 +385,7 @@
         var $childrenContainer = $("#comment-" + commentId + "-children");
         $childrenContainer.append(loading_gif);
 
-        var combinedSort = $('#comment-sort-combined').val() || 'time_desc';
+        var combinedSort = $childrenContainer.closest('.comment-area').find('.comment-sort-controls select').val() || 'time_desc';
         var sortParts = combinedSort.split('_');
 
         $.ajax({
@@ -408,9 +399,8 @@
           success: function(data) {
             $("#comment-" + commentId + "-children .loading").hide();
             $childrenContainer.html(data);
-            renderKatex($('#comments')[0]);
+            renderKatex($childrenContainer[0]);
             register_time($('.time-with-rel'));
-            register_comment_operations();
           }
         })
       }
@@ -646,7 +636,6 @@
                   $newEditLink.data('body', body);
 
                   // Re-register comment operations
-                  register_comment_operations();
                 },
                 error: function() {
                   console.log('Failed to fetch updated comment');
@@ -683,36 +672,20 @@
         }
       };
 
-      window.register_comment_operations = function() {
-        var $comments = $('#comments');
-
-        var $root = $('html, body');
-        $comments.find('a.comment-link').click(function () {
-          var href = $.attr(this, 'href');
-          $root.animate({
-            scrollTop: $(href).offset().top
-          }, 500, function () {
-            window.location.hash = href;
-          });
-          return false;
-        });
-      };
-
-      register_comment_operations();
-
-      window.comment_show_more = function (sourceId, currentOffset, highlightedCommentId) {
+      window.comment_show_more = function (button, sourceId, currentOffset, highlightedCommentId) {
+        var $area = $(button).closest('.comment-area');
         var $showMoreButton, $commentsContainer, url, requestData;
-        var combinedSort = $('#comment-sort-combined').val() || 'time_desc';
+        var combinedSort = $area.find('.comment-sort-controls select').val() || 'time_desc';
         var sortParts = combinedSort.split('_');
 
         if (sourceId == 0) {
-          $showMoreButton = $("#comment-0 .show_more_comment");
-          $commentsContainer = $("#comment-0");
+          $showMoreButton = $(button);
+          $commentsContainer = $area.find('.top-level-comments');
 
           url = '{{ url('get_comments') }}';
           requestData = {
-            content_type_id: {{ comment_content_type_id }},
-            object_id: {{ comment_object_id }},
+            content_type_id: $area.data('content-type-id'),
+            object_id: $area.data('object-id'),
             offset: currentOffset,
             target_comment: highlightedCommentId,
             sort_by: sortParts[0],
@@ -741,9 +714,8 @@
           success: function(data) {
             $commentsContainer.find(".loading").hide();
             $commentsContainer.append(data);
-            renderKatex($('#comments')[0]);
+            renderKatex($commentsContainer[0]);
             register_time($('.time-with-rel'));
-            register_comment_operations();
           }
         })
       }
@@ -808,16 +780,81 @@
         });
       };
 
-      $(window).on('hashchange', function () {
-        var hash = window.location.hash;
-        if (hash.startsWith('#')) {
-          var $comment = $(hash).addClass('highlight');
-          if ($comment) {
-            $(document).scrollTop($comment.position().top - 50);
-          }
-        }
-      }).trigger('hashchange');
+      function highlightComment($area, id) {
+        var $comment = $area.find('#comment-' + id).addClass('highlight_comment');
+        if ($comment.is(':visible')) $(document).scrollTop($comment.offset().top - 105);
+      }
 
+      // Each content object owns its list, sorting, requests and draft.
+      window.initCommentAreas = function(root) {
+        $(root).find('.comment-area[data-content-type-id]').each(function() {
+          var $area = $(this);
+          if ($area.data('initialized')) return;
+          $area.data('initialized', true);
+          var $sort = $area.find('.comment-sort-controls select');
+          var $list = $area.find('.top-level-comments');
+          var $loading = $area.find('.comment-loading');
+          var request;
+          function load(target) {
+            if (request) request.abort();
+            var sort = $sort.val().split('_');
+            $loading.show();
+            $list.empty();
+            request = $.get('{{ url("get_comments") }}', {
+              content_type_id: $area.data('content-type-id'),
+              object_id: $area.data('object-id'),
+              target_comment: target,
+              sort_by: sort[0],
+              sort_order: sort[1]
+            }).done(function(data) {
+              $list.html(data);
+              renderKatex($list[0]);
+              register_time($list.find('.time-with-rel'));
+              if (target > 0) highlightComment($area, target);
+            }).fail(function(xhr, status) {
+              if (status !== 'abort') $list.text('{{ _("Error loading comments.")|escapejs }}');
+            }).always(function() {
+              $loading.hide();
+            });
+          }
+          $sort.on('change', function() {
+            $area.find('.current-sort-text').text($sort.find('option:selected').text());
+            load(-1);
+          });
+          $area.on('click', 'a.comment-link', function(event) {
+            var href = this.getAttribute('href');
+            if (!/^#comment-\d+$/.test(href)) return;
+            event.preventDefault();
+            location.hash = href;
+          });
+          waitForMarkdownEditor(function() { initNewCommentForm($area); });
+          if (location.hash === '#comments' && $area.is(':visible')) this.scrollIntoView();
+          var hash = location.hash.match(/^#comment-(\d+)$/);
+          var target = $area.data('target-comment');
+          if (hash && !$area.closest('[hidden]').length) target = Number(hash[1]);
+          if (target > 0 || !$area.find('.no-comments-message').length) load(target);
+          else $loading.hide();
+
+          if (location.pathname.startsWith('/post/')) {
+            var observer = new IntersectionObserver(function(entries) {
+              entries.forEach(function(entry) {
+                if (entry.isIntersecting) {
+                  observer.unobserve(entry.target);
+                  entry.target.click();
+                }
+              });
+            }, {rootMargin: '200px'});
+            new MutationObserver(function() {
+              $list.children('.show_more_comment:visible').each(function() { observer.observe(this); });
+            }).observe($list[0], {childList: true});
+          }
+        });
+      };
+      initCommentAreas(document);
+      $(window).off('hashchange.comments').on('hashchange.comments', function() {
+        var hash = location.hash.match(/^#comment-(\d+)$/);
+        if (hash) highlightComment($('.comment-area:visible'), hash[1]);
+      });
     });
   </script>
 {% endcompress %}

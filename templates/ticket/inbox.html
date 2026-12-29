@@ -1,0 +1,63 @@
+{% macro problem_name(item) %}
+  {{ _('Problem') }} {{ problem_labels[item.object_id] }} · {{ item.linked_item.translated_name(LANGUAGE_CODE) }}
+{% endmacro %}
+
+{% if ticket %}
+  {% set can_reply = ticket.is_open and not request.profile.mute %}
+  <div class="inbox-heading">
+    <button type="button" class="review-text-button" data-back><i class="fa fa-chevron-left"></i> {{ _('My tickets') }}</button>
+    <div class="ticket-scope">{{ problem_name(ticket) }}</div>
+    <h3>{{ ticket.title }}</h3>
+  </div>
+  <div data-thread="{{ ticket.pk }}">
+    {% with inbox=true %}
+      {% for message in ticket_messages %}
+        {% include "ticket/message.html" %}
+      {% endfor %}
+    {% endwith %}
+  </div>
+  <div class="inbox-footer">
+    {% if can_reply %}
+      <button type="button" class="review-text-button" data-reply><i class="fa fa-reply"></i> {{ _('Reply') }}</button>
+    {% elif not ticket.is_open %}
+      <span class="gray">{{ _('Closed') }}</span>
+    {% endif %}
+    <a href="{{ url('ticket', ticket.pk) }}" target="_blank" rel="noopener">
+      {{ _('Open full ticket') }} <i class="fa fa-external-link"></i>
+    </a>
+  </div>
+  {% if can_reply %}
+    <form method="post" hidden>
+      {% csrf_token %}
+      <textarea name="body" rows="3" aria-label="{{ _('Reply') }}" placeholder="{{ _('Write a private reply…') }}" required></textarea>
+      <div class="review-dialog-actions">
+        <button type="button" class="action-btn outlined" data-cancel>{{ _('Cancel') }}</button>
+        <button type="submit" class="action-btn" data-sending="{{ _('Sending…') }}">{{ _('Send reply') }}</button>
+      </div>
+    </form>
+  {% endif %}
+{% else %}
+  <div class="inbox-heading">
+    <h3>{{ _('My tickets') }}</h3>
+    <div class="ticket-scope"><i class="fa fa-lock"></i> {{ _('Private questions') }} · {{ contest.name }}</div>
+  </div>
+  {% for item in tickets %}
+    <button type="button" data-ticket="{{ item.pk }}" {% if item.pk in unread %}class="unread"{% endif %}>
+      <span class="ticket-scope"><span>{{ problem_name(item) }}</span> {{ relative_time(item.latest.time if item.latest else item.time) }}</span>
+      <span class="ticket-subject">
+        <strong>{{ item.title }}</strong>
+        <small>
+          {% if item.pk in unread %}<i class="fa fa-circle"></i> {{ _('New reply') }}
+          {% elif not item.is_open %}{{ _('Closed') }}
+          {% elif item.latest and item.latest.user_id != request.profile.pk %}{{ _('Answered') }}
+          {% else %}{{ _('Awaiting reply') }}{% endif %}
+        </small>
+      </span>
+      {% if item.latest %}
+        <span class="ticket-preview">{% if item.latest.user_id == request.profile.pk %}{{ _('You') }}: {% endif %}{{ item.latest.body|truncate(160) }}</span>
+      {% endif %}
+    </button>
+  {% else %}
+    <p class="gray">{{ _('No questions yet. Use “Ask privately” on a problem to start a ticket.') }}</p>
+  {% endfor %}
+{% endif %}

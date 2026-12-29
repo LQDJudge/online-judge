@@ -15131,16 +15131,33 @@ msgstr "Trợ lý AI"
 msgid "Import"
 msgstr "Nhập"
 
-#: templates/problem/editorial.html:23
-msgid ""
-"Remember to use this editorial <b>only</b> when stuck, and <b>not to copy-"
-"paste code from it</b>. Please be respectful to the problem author and "
-"editorialist. <br><br> <b>Submitting an official solution before solving the"
-" problem yourself is a bannable offence.</b>"
-msgstr ""
-"Chỉ sử dụng khi thực sự cần thiết như một cách tôn trọng tác giả và người "
-"viết hướng dẫn này. <br><br> <b>Chép code từ bài hướng dẫn để nộp bài là "
-"hành vi có thể dẫn đến khóa tài khoản.</b>"
+#: templates/problem/editorial.html
+msgid "Use this editorial for guidance when you’re stuck. Submitting the official solution before solving the problem yourself can lead to a ban."
+msgstr "Chỉ tham khảo hướng dẫn khi bạn gặp khó khăn. Bạn có thể bị khóa tài khoản nếu nộp lời giải chính thức trước khi tự giải được bài."
+
+#: judge/views/problem.py
+msgid "You’re spectating. You can edit code, but you can’t run or submit it."
+msgstr "Bạn đang xem cuộc thi. Bạn có thể soạn mã nguồn nhưng không thể chạy thử hoặc nộp bài."
+
+#: templates/problem/solutions.html
+msgid "View editorial"
+msgstr "Xem hướng dẫn"
+
+#: judge/views/problem.py
+msgid "Editorial saved."
+msgstr "Đã lưu hướng dẫn."
+
+#: templates/problem/editorial.html
+msgid "Edit editorial"
+msgstr "Sửa hướng dẫn"
+
+#: templates/problem/editorial.html
+msgid "Editorial by"
+msgstr "Hướng dẫn bởi"
+
+#: templates/problem/problem.html
+msgid "Unable to load this tab."
+msgstr "Không thể tải nội dung thẻ này."
 
 #: templates/problem/import.html:16
 msgid "Uploading zip..."
@@ -23367,3 +23384,334 @@ msgstr "Xem trước ảnh"
 
 msgid "Remove image"
 msgstr "Bỏ ảnh"
+
+#: templates/problem/submit.html
+msgid "Editor"
+msgstr "Soạn thảo"
+
+
+#: templates/problem/submit.html
+msgid "Open file"
+msgstr "Mở tệp"
+
+#: templates/problem/submit.html
+msgid "Stop"
+msgstr "Dừng"
+
+#: templates/problem/submit.html
+msgid "Run with custom input (Ctrl/⌘ + Enter)"
+msgstr "Chạy thử với dữ liệu tự nhập (Ctrl/⌘ + Enter)"
+
+#: templates/problem/submit.html
+msgid "Submissions are disabled for this problem."
+msgstr "Bạn không thể nộp bài cho bài tập này."
+
+#: templates/problem/submit.html
+msgid "Refresh after one of your pending submissions finishes."
+msgstr "Tải lại trang sau khi một bài nộp của bạn được chấm xong."
+
+
+
+#: templates/problem/run.html
+msgid "Judges are busy. Try again in a few seconds."
+msgstr "Máy chấm đang bận. Vui lòng thử lại sau vài giây."
+
+#: templates/problem/run.html
+msgid "Run unavailable. Please try again."
+msgstr "Chưa thể chạy thử. Vui lòng thử lại."
+
+#: templates/problem/run.html
+msgid "A run is already in progress."
+msgstr "Bạn đang có một lượt chạy thử."
+
+#: templates/problem/run.html
+msgid "Runs are disabled. Refresh the page to see the current restrictions."
+msgstr "Chạy thử đang bị tắt. Tải lại trang để xem các giới hạn hiện tại."
+
+#: templates/problem/run.html
+msgid "Enter source code (up to 65536 characters) and at most 256 KiB of input."
+msgstr "Nhập mã nguồn (tối đa 65536 ký tự) và dữ liệu đầu vào (tối đa 256 KiB)."
+
+#: templates/problem/run.html
+msgid "Stopping…"
+msgstr "Đang dừng…"
+
+#: templates/problem/run.html
+msgid "Finished"
+msgstr "Đã chạy xong"
+
+#: templates/problem/run.html
+msgid "Queue timed out. Please try again."
+msgstr "Đã hết thời gian chờ. Vui lòng thử lại."
+
+#: templates/problem/run.html
+msgid "Compilation error"
+msgstr "Lỗi biên dịch"
+
+#: templates/problem/run.html
+msgid "Runtime error"
+msgstr "Lỗi khi chạy"
+
+#: templates/problem/run.html
+msgid "Previous draft"
+msgstr "Bản trước khi sửa"
+
+#: judge/views/problem.py
+msgctxt "editor action"
+msgid "Run"
+msgstr "Chạy thử"
+
+#: templates/problem/problem.html
+msgid "Open editor"
+msgstr "Mở trình soạn thảo"
+
+#: templates/problem/problem.html templates/problem/submit.html
+msgid "Hide editor"
+msgstr "Ẩn trình soạn thảo"
+
+#: templates/problem/problem.html
+msgid "Resize editor"
+msgstr "Điều chỉnh chiều rộng trình soạn thảo"
+
+#: templates/problem/submit.html
+msgid "Editor settings"
+msgstr "Cài đặt trình soạn thảo"
+
+#: templates/problem/submit.html
+msgid "Fullscreen"
+msgstr "Toàn màn hình"
+
+#: templates/problem/submit.html
+msgid "Font size"
+msgstr "Cỡ chữ"
+
+#: templates/problem/submit.html
+msgid "Word wrap"
+msgstr "Tự động xuống dòng"
+
+#: templates/problem/submit.html
+msgid "Console"
+msgstr "Dữ liệu"
+
+#: templates/problem/submit.html
+msgid "Submit for grading"
+msgstr "Nộp bài để chấm"
+
+#: templates/problem/submit.html
+msgid "Run uses stdin/stdout"
+msgstr "Chạy thử dùng stdin/stdout"
+
+#: templates/problem/submit.html
+msgid "Submit uses"
+msgstr "Khi nộp bài, máy chấm dùng"
+
+#: templates/problem/submit.html
+msgid "submissions left"
+msgstr "lượt nộp còn lại"
+
+#: templates/problem/submit.html
+msgid "1 submission left"
+msgstr "Còn 1 lượt nộp"
+
+#: templates/problem/history_rows.html
+msgid "Load into editor"
+msgstr "Mở trong trình soạn thảo"
+
+#: templates/problem/history.html
+msgid "View full list"
+msgstr "Xem tất cả"
+
+#: templates/problem/details.html
+msgid "Management"
+msgstr "Quản lý"
+
+#: templates/problem/history.html
+msgid "Unable to load submissions."
+msgstr "Không thể tải danh sách bài nộp."
+
+#: templates/problem/history.html
+msgid "Replace your current draft with this submission?"
+msgstr "Thay bản nháp hiện tại bằng bài nộp này?"
+
+#: templates/problem/submit.html
+msgid "Could not load the editor. Reopen it to try again."
+msgstr "Không thể tải trình soạn thảo. Hãy mở lại để thử lại."
+
+#: templates/problem/submit.html
+msgid "Check your submission history before trying again."
+msgstr "Kiểm tra lịch sử nộp bài trước khi thử lại."
+
+#: templates/problem/submit.html
+msgid "Same code as"
+msgstr "Mã nguồn trùng với bài nộp"
+
+#: templates/problem/submit.html
+msgid "Submit again"
+msgstr "Vẫn nộp lại"
+
+#: judge/views/problem.py
+msgctxt "problem tab"
+msgid "Statement"
+msgstr "Đề bài"
+
+#: judge/views/problem.py templates/problem/submit.html
+msgid "Your contest changed. Reload the page before submitting."
+msgstr "Kỳ thi của bạn đã thay đổi. Hãy tải lại trang trước khi nộp bài."
+
+#: judge/views/problem.py
+msgid "This language is unavailable for this problem."
+msgstr "Ngôn ngữ này không khả dụng cho bài tập này."
+
+#: templates/contest/bar.html
+msgid "Spectating"
+msgstr "Đang xem"
+
+#: templates/contest/bar.html
+msgid "Leave"
+msgstr "Rời thi"
+
+#: templates/contest/bar.html
+msgid "Current contest"
+msgstr "Kỳ thi hiện tại"
+
+#: templates/contest/bar.html
+msgid "All problems"
+msgstr "Tất cả bài tập"
+
+#: templates/contest/bar.html
+msgid "Solved"
+msgstr "Đã giải"
+
+#: templates/contest/bar.html
+msgid "Attempted"
+msgstr "Đã thử"
+
+#: templates/contest/bar.html
+msgid "Previous problem"
+msgstr "Bài trước"
+
+#: templates/contest/bar.html
+msgid "Next problem"
+msgstr "Bài sau"
+
+#: templates/contest/bar.html
+msgid "Switch problem"
+msgstr "Chuyển bài"
+
+#: templates/contest/bar.html templates/contest/contest-tabs.html templates/contest/updates.html
+msgid "Updates"
+msgstr "Thông báo"
+
+#: templates/contest/bar.html
+msgid "Ends"
+msgstr "Đến"
+
+#: templates/problem/statement.html
+msgid "Notices"
+msgstr "Thông báo"
+
+#: templates/problem/statement.html
+msgid "Ask privately"
+msgstr "Hỏi riêng"
+
+#: templates/ticket/ticket.html templates/contest/clarification.html templates/contest/updates.html
+msgid "New clarification"
+msgstr "Thông báo mới"
+
+#: templates/contest/clarification.html
+msgid "Everyone in this contest can read this message."
+msgstr "Mọi người trong kỳ thi đều có thể đọc thông báo này."
+
+#: templates/contest/clarification.html
+msgid "Publish clarification"
+msgstr "Đăng thông báo"
+
+#: templates/ticket/list.html templates/ticket/ticket.html
+msgid "Problem tickets"
+msgstr "Câu hỏi về bài tập"
+
+#: templates/ticket/list.html
+msgid "All site tickets"
+msgstr "Tất cả báo cáo"
+
+#: templates/ticket/list.html
+msgid "Reused problems may include questions from other contests."
+msgstr "Bài tập được dùng lại có thể có câu hỏi từ các kỳ thi khác."
+
+#: templates/ticket/list.html
+msgid "Desktop notifications"
+msgstr "Thông báo trên máy tính"
+
+#: templates/ticket/ticket.html
+#, python-format
+msgid "Reply to %(user)s"
+msgstr "Trả lời %(user)s"
+
+#: templates/ticket/ticket.html
+msgid "Send reply"
+msgstr "Gửi trả lời"
+
+#: templates/ticket/ticket.html
+msgid "Visible to the student and staff with ticket access."
+msgstr "Chỉ người hỏi và nhân viên có quyền truy cập mới xem được câu trả lời."
+
+#: templates/ticket/new_problem.html
+msgid "The problem authors and authorized staff can read your ticket."
+msgstr "Tác giả bài tập và nhân viên có quyền truy cập có thể đọc câu hỏi của bạn."
+
+#: judge/views/contests.py
+#, python-format
+msgid "Updates for %s"
+msgstr "Thông báo của %s"
+
+#: templates/contest/bar.html
+msgid "M j, H:i"
+msgstr "d/m H:i"
+
+msgid "Subject"
+msgstr "Tiêu đề"
+
+msgid "Send question"
+msgstr "Gửi câu hỏi"
+
+msgid "Sending…"
+msgstr "Đang gửi…"
+
+msgid "Question sent."
+msgstr "Đã gửi câu hỏi."
+
+msgid "View ticket"
+msgstr "Xem câu hỏi"
+
+msgid "Could not confirm delivery. Check your tickets before trying again."
+msgstr "Chưa xác nhận được câu hỏi đã gửi hay chưa. Hãy kiểm tra danh sách câu hỏi trước khi gửi lại."
+
+msgid "You cannot send a ticket while your account is muted."
+msgstr "Bạn không thể gửi câu hỏi khi tài khoản đang bị cấm chat."
+
+msgid "New reply on Problem"
+msgstr "Phản hồi mới cho bài"
+
+msgid "Could not load your tickets."
+msgstr "Không thể tải danh sách câu hỏi của bạn."
+
+msgid "Open full ticket"
+msgstr "Xem chi tiết"
+
+msgid "Write a private reply…"
+msgstr "Viết phản hồi riêng…"
+
+msgid "Private questions"
+msgstr "Câu hỏi riêng"
+
+msgid "New reply"
+msgstr "Phản hồi mới"
+
+msgid "Answered"
+msgstr "Đã trả lời"
+
+msgid "Awaiting reply"
+msgstr "Chờ trả lời"
+
+msgid "No questions yet. Use “Ask privately” on a problem to start a ticket."
+msgstr "Bạn chưa có câu hỏi nào. Chọn “Hỏi riêng” trên trang bài tập để đặt câu hỏi."

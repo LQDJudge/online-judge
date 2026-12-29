@@ -601,6 +601,8 @@
 // Comment header with title and sort controls
 .comment-header-wrapper {
     display: flex;
+    flex-wrap: wrap;
+    gap: $space-sm;
     justify-content: space-between;
     align-items: center;
     padding-top: 0.5rem;
@@ -666,14 +668,7 @@
 
 // Mobile styles for comment sorting
 @media (max-width: 799px) {
-    .comment-header-wrapper {
-        flex-direction: column;
-        gap: 1rem;
-        align-items: flex-start;
-    }
-
     .comment-sort-controls {
-        margin-left: 0;
 
         .sort-label {
             font-size: 0.85rem;

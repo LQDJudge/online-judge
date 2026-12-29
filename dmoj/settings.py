@@ -84,6 +84,11 @@ DMOJ_STATS_LANGUAGE_THRESHOLD = 10
 DMOJ_SUBMISSIONS_REJUDGE_LIMIT = 10
 # Maximum number of submissions a single user can queue without the `spam_submission` permission
 DMOJ_SUBMISSION_LIMIT = 3
+
+# Custom editor runs share idle judges.
+INVOCATION_JUDGE_PERCENT = 20
+INVOCATION_QUEUE_SIZE = 32
+INVOCATION_COOLDOWN = 3
 DMOJ_BLOG_NEW_PROBLEM_COUNT = 7
 DMOJ_BLOG_NEW_CONTEST_COUNT = 7
 DMOJ_BLOG_RECENTLY_ATTEMPTED_PROBLEMS_COUNT = 7
@@ -588,6 +593,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
 CHUNK_UPLOAD_DIR = "/tmp/chunk_upload_tmp"
 
 # Rate limit
+RL_EDITOR_RUN = [f"1/{INVOCATION_COOLDOWN}s", "10/m", "120/h"]
 RL_VOTE = "200/h"
 RL_COMMENT = "30/h"
 RL_EMAIL_CHANGE = "5/h"

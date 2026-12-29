@@ -367,3 +367,26 @@ python3 manage.py stress_bridge --count 50 --concurrency 10
 For socket, queue, or reconnect changes, also run at least one fault-proxy test.
 For reliability changes that claim recovery from stalled or broken judges, run
 both a network fault test and a process pause/resume test.
+
+## Editor runs
+
+Run starts use the shared `@ratelimit` decorator with `RL_EDITOR_RUN`
+(defaults of one every three seconds, ten per minute and 120 per hour).
+Configure a shared Django cache with atomic `add` across web workers.
+A process-local cache only enforces quotas within one worker. If the
+cache is unavailable, new runs return 503. Polls and cancellations
+have a separate request budget and do not consume starts.
+Submitting for grading does not use this quota. The bridge only schedules
+workers advertising custom invocation protocol 1. The input box always
+feeds stdin, including on problems graded with named files.
+
+Use `python manage.py test judge.tests.test_editor_run judge.tests.test_contest_spectator_submit`
+for the local web and scheduling tests. The Linux live judge workflow also
+exercises a Python program through the web endpoint, bridge and sandbox.
+
+Watch the `queued-runs` and `active-runs` fields in detailed bridge status.
+By default, at most 20% of online workers can run editor jobs, rounded down
+with a minimum of one idle worker for small installations. The pending queue
+holds 32 requests for up to 15 seconds. Completed results stay in bridge
+memory for up to 90 seconds or 256 results, whichever comes first. A bridge
+restart drops editor runs. A judge disconnect ends the run without retrying.

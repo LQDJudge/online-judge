@@ -156,7 +156,7 @@
   {% else %}
     <form action="{{ url('contest_join', contest.key) }}" method="post">
       {% csrf_token %}
-      <input type="submit" class="action-btn full join-warning" {% if contest.end_attempt_on_leave %}data-end-on-leave{% endif %} value="{{ _('Join') }}">
+      <input type="submit" class="action-btn full{% if contest.time_limit or contest.end_attempt_on_leave or request.in_contest %} join-warning{% endif %}" {% if contest.time_limit %}data-timed{% endif %} {% if contest.end_attempt_on_leave %}data-end-on-leave{% endif %} value="{{ _('Join') }}">
     </form>
   {% endif %}
 {% endmacro %}

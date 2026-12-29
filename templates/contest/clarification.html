@@ -1,5 +1,5 @@
 {% extends "two-column-content.html" %}
-{% set page_type = 'problems' %}
+{% set page_type = 'clarifications' %}
 
 {% block left_sidebar %}
   {% set title = contest.name %}
@@ -8,27 +8,6 @@
 
 {% block two_col_media %}
   {{ form.media.css }}
-  <style>
-    form#clarification-form {
-      display: block;
-      margin: 0;
-      width: 100%;
-      max-width: 750px;
-      padding-top: 1em;
-    }
-
-    #id_title {
-      width: 100%;
-    }
-
-    #problem-select {
-      max-width: 100%;
-    }
-
-    form#clarification-form .submit {
-      margin: 10px 0 0 auto;
-    }
-  </style>
 {% endblock %}
 
 {% block js_media %}
@@ -41,28 +20,33 @@
 {% endblock %}
 
 {% block middle_content %}
-  <h2 class="contest-form-title">{{ content_title or title }}</h2>
-  <form id="clarification-form" action="" method="POST" class="form-area">
+  <div class="contest-parent"><a href="{{url('contest_view', contest.key)}}">{{contest.name}}</a> / <a href="{{ url('contest_updates', contest.key) }}">{{ _('Clarifications') }}</a></div>
+  <h2 class="contest-form-title">{{ _('New clarification') }}</h2>
+  <form id="clarification-form" action="" method="POST">
     {% csrf_token %}
     {% if form.body.errors %}
       <div class="form-errors">
         {{ form.body.errors }}
       </div>
     {% endif %}
-    <h4>
-      <span>{{_('Target')}}: </span>
+    <div class="form-row">
+      <label for="problem-select">{{ _('Applies to') }}</label>
       <select name="problem" id="problem-select">
         <option value="__contest__" class="point-dropdown">
           {{ _('Entire contest') }}
         </option>
         {% for problem in problems %}
-          <option value="{{ problem.problem.code }}" class="point-dropdown">
-            {{ problem.order }}. {{problem.problem.name}}
+          <option value="{{ problem.problem.code }}" class="point-dropdown" {% if (request.POST.get('problem') or request.GET.get('problem')) == problem.problem.code %}selected{% endif %}>
+            {{ problem_labels[problem.problem_id] }}. {{problem.problem.name}}
           </option>
         {% endfor %}
       </select>
-    </h4>
+    </div>
+    <p>{{ _('Everyone in this contest can read this message.') }}</p>
     <div class="body-block">{{ form.body }}</div>
-    <button type="submit" class="action-btn">{{ _('Create') }}</button>
+    <div class="form-submit-group">
+      <a class="action-btn outlined cancel" href="{{ url('contest_updates', contest.key) }}">{{ _('Cancel') }}</a>
+      <button type="submit" class="action-btn">{{ _('Publish clarification') }}</button>
+    </div>
   </form>
 {% endblock %}

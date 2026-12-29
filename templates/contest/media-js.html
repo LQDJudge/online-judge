@@ -389,7 +389,13 @@
     {% else %}
       {% if not contest.ended %}
         clearInterval(window.rankingInterval);
-        window.rankingInterval = setInterval(update_ranking, 60 * 1000);
+        if (document.getElementById("ranking-container")) {
+          window.rankingInterval = setInterval(update_ranking, 60 * 1000);
+          window.addEventListener('content:leave', () => {
+            clearInterval(window.rankingInterval);
+            rankingRequest?.abort();
+          }, {once: true});
+        }
       {% endif %}
     {% endif %}
   });

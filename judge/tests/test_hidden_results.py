@@ -2,6 +2,8 @@ import csv
 import json
 from io import StringIO
 
+from bs4 import BeautifulSoup
+
 from django.contrib.auth.models import AnonymousUser, User
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
@@ -509,8 +511,17 @@ class HiddenContestResultTest(TestCase):
         response = self.client.get(reverse("user_problems", args=[self.user.username]))
 
         self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, "Hidden Problem")
-        self.assertNotContains(response, f"/problem/{self.problem.code}")
+        # The participant can navigate to the problem, but cannot see its result.
+        page = BeautifulSoup(response.content, "html.parser")
+        bar = page.select_one("#contest-context").extract()
+        shortcuts = bar.select(f'a[href="/problem/{self.problem.code}"]')
+        self.assertTrue(shortcuts)
+        for link in shortcuts:
+            self.assertIn("hidden-result", link["class"])
+            self.assertNotIn("solved", link["class"])
+            self.assertNotIn("attempted", link["class"])
+        self.assertNotIn("Hidden Problem", str(page))
+        self.assertNotIn(f"/problem/{self.problem.code}", str(page))
 
     def test_latest_attempted_problems_hide_public_hidden_best_submission(self):
         attempted_problem = Problem.objects.create(

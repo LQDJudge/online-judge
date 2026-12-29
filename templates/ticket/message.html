@@ -1,19 +1,25 @@
-<section id="message-{{ message.id }}" class="message">
+<section {% if inbox %}data-message="{{ message.id }}"{% else %}id="message-{{ message.id }}"{% endif %}
+         class="message{% if inbox and message.user_id != request.profile.pk %} staff-reply{% endif %}">
 
   <div class="detail">
     <div class="header">
-      <div class="info">
-        <a class="user-container" href="{{ url('user_page', message.user.username) }}" class="user">
-          <img loading="lazy" src="{{ gravatar(message.user_id, 135) }}" class="gravatar">
-          <span class="username {{ message.user.css_class }}">{{ message.user.username }}</span>
-        </a>
-      </div>
-      <div class="spacer"></div>
-      <div class="send-time">
-        <div class="relative-time"></div>
-        <div class="message-date">{{ message.time|date('DATE_FORMAT') }}</div>
-        <div class="message-time">{{ message.time|time('TIME_FORMAT') }}</div>
-      </div>
+      {% if inbox %}
+        <strong>{{ _('You') if message.user_id == request.profile.pk else message.user.username }}</strong>
+        {{ relative_time(message.time) }}
+      {% else %}
+        <div class="info">
+          <a class="user-container" href="{{ url('user_page', message.user.username) }}" class="user">
+            <img loading="lazy" src="{{ gravatar(message.user_id, 135) }}" class="gravatar">
+            <span class="username {{ message.user.css_class }}">{{ message.user.username }}</span>
+          </a>
+        </div>
+        <div class="spacer"></div>
+        <div class="send-time">
+          <div class="relative-time"></div>
+          <div class="message-date">{{ message.time|date('DATE_FORMAT') }}</div>
+          <div class="message-time">{{ message.time|time('TIME_FORMAT') }}</div>
+        </div>
+      {% endif %}
     </div>
     <div class="content content-description">
       {{ message.body|markdown|reference|str|safe }}

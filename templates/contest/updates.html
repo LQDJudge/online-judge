@@ -1,0 +1,77 @@
+{% extends "two-column-content.html" %}
+{% set page_type = 'clarifications' %}
+
+{% block left_sidebar %}
+  {% include "contest/contest-tabs.html" %}
+{% endblock %}
+
+{% block middle_content %}
+  {% if can_manage_contest_activity %}
+    <a href="{{ url('contest_view', contest.key) }}">{{ contest.name }}</a>
+  {% endif %}
+  <section class="contest-clarifications">
+    <div class="contest-clarifications-header">
+      <h2>
+        {{ (_('Updates') if request.in_contest and request.participation.contest_id == contest.id else _('Clarifications')) }}
+      </h2>
+      {% if can_manage_contest_activity %}
+        <a href="{{url('new_contest_clarification', contest.key)}}"
+           class="action-btn small"
+           aria-label="{{ _('New clarification') }}">
+          {{ _('New clarification') }}
+        </a>
+      {% endif %}
+    </div>
+    {% if clarifications %}
+      <ol class="contest-clarification-list">
+        {% for clarification in clarifications %}
+          <li class="contest-clarification" data-update-id="{{ clarification.pk }}">
+            <div class="contest-clarification-meta">
+              {% if clarification.problem %}
+                {% set problem = clarification.problem.problem %}
+                <a href="{{ url('problem_detail', problem.code) }}" class="contest-clarification-problem">
+                  <span class="contest-clarification-problem-code">{{problem_labels[clarification.problem.problem_id]}}</span>
+                  <span class="contest-clarification-problem-name">{{ problem.translated_name(LANGUAGE_CODE) }}</span>
+                </a>
+              {% else %}
+                <span class="contest-clarification-problem">
+                  <span class="contest-clarification-problem-code"><i class="fa fa-bullhorn"></i></span>
+                  <span class="contest-clarification-problem-name">{{ _('Entire contest') }}</span>
+                </span>
+              {% endif %}
+              <span class="time contest-clarification-time">{{ relative_time(clarification.date) }}</span>
+            </div>
+            <div class="contest-clarification-body content-description">
+              {% set lines = clarification.description.split('\n') %}
+              {% set needs_truncation = clarification.description|length > 300 or lines|length > 3 %}
+              {% if needs_truncation %}
+                {% set truncated_body = lines[:3]|join('\n') %}
+                {% if truncated_body|length > 300 %}
+                  {% set truncated_body = truncated_body[:300] + '...' %}
+                {% else %}
+                  {% set truncated_body = truncated_body + '...' %}
+                {% endif %}
+                <div class="contest-clarification-truncated">
+                  {{ truncated_body|markdown|reference|str|safe }}
+                  <button type="button" class="contest-clarification-more"
+                          onclick="var p=this.closest('.contest-clarification-body'),t=p.querySelector('.contest-clarification-truncated'),f=p.querySelector('.contest-clarification-full');t.style.display='none';f.style.display='';">
+                    {{ _('Show more') }}
+                  </button>
+                </div>
+                <div class="contest-clarification-full" style="display:none">
+                  {{ clarification.description|markdown|reference|str|safe }}
+                </div>
+              {% else %}
+                {{ clarification.description|markdown|reference|str|safe }}
+              {% endif %}
+            </div>
+          </li>
+        {% endfor %}
+      </ol>
+    {% else %}
+      <p class="contest-clarification-empty">
+        {{ _('No clarifications have been made at this time.') }}
+      </p>
+    {% endif %}
+  </section>
+{% endblock %}

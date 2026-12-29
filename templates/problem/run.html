@@ -1,0 +1,26 @@
+<div id="editor-run" data-url="{{ url('problem_run', problem.code) }}" data-cooldown="{{ run_cooldown }}"
+     data-busy="{{ _('Judges are busy. Try again in a few seconds.') }}"
+     data-failed="{{ _('Run unavailable. Please try again.') }}"
+     data-pending="{{ _('A run is already in progress.') }}"
+     data-disabled="{{ _('Runs are disabled. Refresh the page to see the current restrictions.') }}"
+     data-invalid="{{ _('Enter source code (up to 65536 characters) and at most 256 KiB of input.') }}"
+     data-queued="{{ _('Queued') }}" data-running="{{ _('Running…') }}" data-stopping="{{ _('Stopping…') }}"
+     data-exit_zero="{{ _('Finished') }}" data-cancelled="{{ _('Cancelled') }}"
+     data-expired="{{ _('Queue timed out. Please try again.') }}"
+     data-compile_error="{{ _('Compilation error') }}" data-exit_nonzero="{{ _('Runtime error') }}"
+     data-previous="{{ _('Previous draft') }}">
+  <div id="run-panel" hidden>
+    <div>
+      <label for="run-input">{{ _('Input') }}</label>
+      <textarea id="run-input" spellcheck="false" rows="5" maxlength="262144"></textarea>
+    </div>
+    <div>
+      <div class="run-result">
+        <strong>{{ _('Output') }}</strong>
+        <small id="run-status" role="status"></small>
+      </div>
+      <pre id="run-output" aria-live="polite"></pre>
+      <pre id="run-error" class="red" hidden></pre>
+    </div>
+  </div>
+</div>

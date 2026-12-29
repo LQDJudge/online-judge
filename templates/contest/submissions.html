@@ -3,17 +3,6 @@
   {% include "contest/contest-tabs.html" %}
 {% endblock %}
 
-{% block submission_extra_js %}
-  {% if contest.use_clarifications and can_view_clarifications %}
-    {% include "contest/clarification-notification-js.html" %}
-    <script type="text/javascript">
-      $(function () {
-        window.register_contest_notification("{{url('contest_clarification_ajax', contest.key)}}");
-      });
-    </script>
-  {% endif %}
-{% endblock %}
-
 {% block submission_filter_action %}
   {{- request.path if contest_submission_username else url('contest_submissions', contest.key) -}}
 {% endblock %}
