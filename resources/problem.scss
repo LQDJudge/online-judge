@@ -637,7 +637,7 @@ ul.problem-list {
     [aria-expanded=true] .fa-chevron-right { transform: rotate(90deg); }
     #editor-tabs {
         position: sticky;
-        top: $navbar_height;
+        top: calc($navbar_height + var(--contest-bar-height, 0px));
         z-index: 2;
         background: $surface-primary;
         container-type: inline-size;
@@ -672,7 +672,7 @@ ul.problem-list {
     @media (max-width: 799px) {
         display: block;
         #editor-tabs {
-            top: $navbar_height_mobile;
+            top: calc($navbar_height_mobile + var(--contest-bar-height, 0px));
             width: calc(100% + 2 * #{$space-md});
             margin-inline: -$space-md;
             padding: 0;
@@ -705,8 +705,8 @@ ul.problem-list {
 #panel-source {
     align-self: start;
     position: sticky;
-    top: $navbar_height + 6px;
-    height: calc(100dvh - #{$navbar_height + 66px});
+    top: calc($navbar_height + 6px + var(--contest-bar-height, 0px));
+    height: calc(100dvh - #{$navbar_height + 66px} - var(--contest-bar-height, 0px));
     display: flex;
     flex-direction: column;
     overflow: auto;
@@ -786,7 +786,7 @@ ul.problem-list {
         pre:empty:has(+ #run-error:not([hidden])) { display: none; }
     }
     @media (max-width: 799px) {
-        height: calc(100dvh - 165px);
+        height: calc(100dvh - 165px - var(--contest-bar-height, 0px));
         position: static;
         .editor-tools strong { display: none; }
         #language { margin-right: auto; }
@@ -1115,14 +1115,6 @@ input[name*="generator_args"] {
     margin-top: 1em;
     margin-bottom: 1em;
 }
-#clarification_header {
-    color: red;
-    cursor: pointer;
-}
-#clarification_header:hover {
-    color: orange;
-}
-
 #comment-announcement {
     margin-top: 1em;
     background-color: lightgray;
@@ -3203,3 +3195,25 @@ input[name*="generator_args"] {
         }
     }
 }
+
+.problem-help {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: $space-compact $space-relaxed;
+    margin-bottom: $space-md;
+    font-size: 14px;
+
+    #clarification_header {
+        font: inherit;
+        padding: 0;
+        border: 0;
+        background: none;
+        box-shadow: none;
+        color: $link_color;
+        cursor: pointer;
+        &:hover { text-decoration: underline; }
+    }
+}
+
+#problem-clarifications { scroll-margin-top: calc(120px + var(--contest-bar-height, 0px)); }

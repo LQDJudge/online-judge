@@ -1377,7 +1377,7 @@ class ContestProblemClarification(models.Model):
 
 
 @cache_wrapper(
-    prefix="ccrp1",
+    prefix="ccrp2",
     timeout=CONTEST_CLARIFICATION_CACHE_SECONDS,
     expected_type=list,
 )
@@ -1397,10 +1397,8 @@ def get_recent_contest_clarification_data(contest_id):
         problem_order_by_id = {
             contest_problem_id: index
             for index, contest_problem_id in enumerate(
-                ContestProblem.objects.filter(
-                    contest_id=contest_id, problem__isnull=False
-                )
-                .order_by("order")
+                ContestProblem.objects.filter(contest_id=contest_id)
+                .order_by("order", "id")
                 .values_list("id", flat=True)
             )
         }
@@ -1410,6 +1408,7 @@ def get_recent_contest_clarification_data(contest_id):
         if clarification.problem_id:
             data.append(
                 {
+                    "id": clarification.pk,
                     "contest_wide": False,
                     "problem_index": problem_order_by_id[clarification.problem_id],
                     "problem__name": clarification.problem.problem.name,
@@ -1419,6 +1418,7 @@ def get_recent_contest_clarification_data(contest_id):
         else:
             data.append(
                 {
+                    "id": clarification.pk,
                     "contest_wide": True,
                     "problem_index": None,
                     "problem__name": "",

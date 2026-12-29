@@ -1,3 +1,4 @@
+import json
 from datetime import timedelta
 
 from django.conf import settings
@@ -75,6 +76,23 @@ class ContestProblemsTest(TestCase):
         self.profile.save(update_fields=["current_contest"])
         return participation
 
+    def _shortcuts(self):
+        response = self.client.get(reverse("problem_detail", args=[self.problem.code]))
+        self.assertEqual(response.status_code, 200)
+        return BeautifulSoup(response.content, "html.parser").select_one(
+            "#contest-context"
+        )
+
+    def _editor_progress(self):
+        response = self.client.get(
+            reverse(
+                "contest_user_submissions",
+                args=[self.contest.key, self.profile.username, self.problem.code],
+            ),
+            {"editor": "1", "policy": "1"},
+        )
+        return json.loads(response["X-Editor-Policy"]).get("progress")
+
     def test_progress_and_link_use_the_current_contest(self):
         practice = Submission.objects.create(
             user=self.profile,
@@ -89,6 +107,10 @@ class ContestProblemsTest(TestCase):
             defaults={"submission": practice, "points": 100, "case_total": 100},
         )
         participation = self._join()
+        self.assertIsNotNone(
+            self._shortcuts().select_one(".problem-button[aria-current]")
+        )
+        self.assertIsNone(self._shortcuts().select_one(".solved"))
         self.assertIsNotNone(
             self._page("contest_problems").select_one('td[solved="-1"]')
         )
@@ -109,6 +131,8 @@ class ContestProblemsTest(TestCase):
         )
         contest_completed_ids.dirty(participation)
         contest_attempted_ids.dirty(participation)
+        self.assertIsNotNone(self._shortcuts().select_one(".solved[aria-current]"))
+        self.assertEqual(self._editor_progress(), "solved")
         solved = self._page("contest_problems").select_one('td[solved="1"] a')
         self.assertEqual(
             solved["href"],
@@ -120,6 +144,10 @@ class ContestProblemsTest(TestCase):
 
         self.entry.is_result_hidden = True
         self.entry.save(update_fields=["is_result_hidden"])
+        shortcuts = self._shortcuts()
+        self.assertIsNone(shortcuts.select_one(".solved"))
+        self.assertIsNotNone(shortcuts.select_one(".hidden-result[aria-current]"))
+        self.assertIsNone(self._editor_progress())
         hidden = self._page("contest_problems")
         self.assertIsNone(hidden.select_one('td[solved="1"]'))
         self.assertIsNotNone(hidden.select_one("#contest-problems .fa-eye-slash"))

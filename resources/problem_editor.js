@@ -273,6 +273,7 @@ $(function () {
             saving = setTimeout(saveDraft, 300);
         });
         window.addEventListener('pagehide', () => saveDraft());
+        window.addEventListener('content:leave', () => saveDraft(), {once: true});
     });
     if (!pane.hidden) initialize();
 

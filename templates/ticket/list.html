@@ -1,5 +1,6 @@
-{% extends "base.html" %}
+{% extends "ticket/base.html" %}
 {% block media %}
+  {{ super() }}
   <style>
     #ticket-list .fa-check-circle {
       color: #00a900;
@@ -50,13 +51,12 @@
       var $tbody = $('#ticket-list').find('tbody');
 
       function new_ticket(ticket) {
-        console.log('Fetching data for: ' + ticket.id);
+        if ($('#filter-status').val() === 'closed') return;
         $.ajax({
           url: '{{ url('ticket_ajax') }}',
-          data: {id: ticket.id},
+          data: {id: ticket.id, contest: $('#filter-form [name=contest]').val()},
           success: function (data) {
-            console.log('Got data for: ' + ticket.id);
-            console.log(data);
+            if (!$tbody[0].isConnected || $('#ticket-' + ticket.id).length) return;
             $tbody.find('.ticket-list-empty').remove();
             $tbody.prepend($(data.row));
             notify('ticket', data.notification.title, {
@@ -217,15 +217,29 @@
   {% if last_msg %}
     <script type="text/javascript">
       $(function () {
-        load_dynamic_update({{last_msg}});
+        const receiver = load_dynamic_update({{last_msg}});
+        window.addEventListener('content:leave', () => receiver.destroy(), {once: true});
       });
     </script>
   {% endif %}
 {% endblock %}
 
-{% block body %}
-  <div class="ticket-list-page">
+{% block middle_content %}
+  {% if contest %}
+    <a href="{{ url('contest_view', contest.key) }}">{{ contest.name }}</a>
+    <div class="ticket-heading">
+      <h2>{{ _('Problem tickets') }}</h2>
+      <a href="{{ url('ticket_list') }}">{{ _('All site tickets') }}</a>
+    </div>
+    <p class="ticket-scope">{{ _('Reused problems may include questions from other contests.') }}</p>
+  {% endif %}
+  <div class="ticket-list-page{% if contest %} contest-tickets{% endif %}">
+    {% if contest %}
+      <details class="ticket-filters">
+        <summary>{{ {'open': _('Open'), 'closed': _('Closed')}.get(filter_status.status, _('All')) }} ({{ page_obj.paginator.count }}) <i class="fa fa-angle-down"></i></summary>
+    {% endif %}
     <form id="filter-form" method="get" class="edit-form-surface ticket-list-filters">
+      {% if contest %}<input type="hidden" name="contest" value="{{ contest.key }}">{% endif %}
       <div class="ticket-filter-fields">
         <div>
           <label for="filter-status">{{ _('Status') }}</label>
@@ -260,10 +274,11 @@
         <button type="submit" class="action-btn small">{{ _('Apply') }}</button>
       </div>
     </form>
+    {% if contest %}</details>{% endif %}
 
     <label class="ticket-list-checkbox ticket-notification-setting">
       <input id="desktop-notification" type="checkbox">
-      {{ _('Use desktop notification') }}
+      {{ _('Desktop notifications') }}
     </label>
 
     {% if can_edit_all %}
@@ -278,15 +293,20 @@
       </div>
     {% endif %}
     <div class="ticket-list-table">
-      <table id="ticket-list" class="table striped">
+      <table id="ticket-list" class="table striped{% if contest %} modern{% endif %}">
         <thead>
           <tr>
             {% if can_edit_all %}
               <th scope="col"><input type="checkbox" id="select-all" aria-label="{{ _('Select All') }}"></th>
             {% endif %}
             <th scope="col"><span class="sr-only">{{ _('Status') }}</span></th>
-            <th scope="col">{{ _('ID') }}</th>
-            <th scope="col">{{ _('Title') }}</th>
+            {% if contest %}
+              <th scope="col" class="subject">{{ _('Question') }}</th>
+              <th scope="col" class="linked">{{ _('Problem') }}</th>
+            {% else %}
+              <th scope="col">{{ _('ID') }}</th>
+              <th scope="col">{{ _('Title') }}</th>
+            {% endif %}
             <th scope="col">{{ _('User') }}</th>
             <th scope="col">{{ _('Assignees') }}</th>
           </tr>

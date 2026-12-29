@@ -1,0 +1,14 @@
+{% extends "two-column-content.html" if contest else "base.html" %}
+{% set page_type = 'tickets' %}
+
+{% block left_sidebar %}
+  {% include "contest/contest-tabs.html" %}
+{% endblock %}
+
+{% block body %}
+  {% if contest %}
+    {{ super() }}
+  {% else %}
+    {{ self.middle_content() }}
+  {% endif %}
+{% endblock %}

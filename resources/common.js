@@ -79,7 +79,7 @@ function count_down(label) {
     }
 
     var timer = setInterval(function () {
-        var time = Math.round((end_time - Date.now()) / 1000);
+        var time = Math.max(0, Math.round((end_time - Date.now()) / 1000));
         if (time <= 0) {
             clearInterval(timer);
             setTimeout(function() {
@@ -220,32 +220,49 @@ window.register_notify = function (type, options) {
     status_change();
 };
 
-window.notify_clarification = function(msg) {
-    var targetLabel = msg.target_label;
-    if (!targetLabel) {
-        targetLabel = msg.contest_wide ? msg.problem__name : `Problem ${msg.order} (${msg.problem__name})`;
-    }
-    var message = targetLabel + ':\n' + msg.description;
-    alert(message);
-}
+// A partial page change can replace the sidebar while keeping the contest bar.
+let contestPoll;
+function registerContestUpdates() {
+    const target = document.querySelector('.left-sidebar[data-updates]') ||
+        document.querySelector('#contest-context[data-updates]');
+    const url = target?.dataset.updates;
+    if (contestPoll) clearInterval(contestPoll.timer);
+    contestPoll = null;
+    if (!url) return;
 
-window.register_contest_notification = function(url) {
-    function get_clarifications() {
-        $.get(url)
-            .fail(function() {
-                console.log("Fail to update clarification");
-            })
-            .done(function(data) {
-                for (i of data) {
-                    window.notify_clarification(i);
+    const poll = {};
+    contestPoll = poll;
+    async function get_clarifications() {
+        if (poll.busy) return;
+        poll.busy = true;
+        try {
+            const updates = await $.getJSON(url);
+            if (poll !== contestPoll) return;
+            const list = document.querySelector('.contest-clarifications');
+            const latest = Math.max(0, ...updates.map(item => item.id));
+            if (list) {
+                if (updates.some(item => !list.querySelector('[data-update-id="' + item.id + '"]'))) {
+                    const html = await $.get(location.href);
+                    if (poll !== contestPoll || !list.isConnected) return;
+                    const next = new DOMParser().parseFromString(html, 'text/html').querySelector('.contest-clarifications');
+                    if (!next) return;
+                    list.replaceWith(next);
+                    renderKatex(next);
+                    register_time($(next).find('.time-with-rel'));
                 }
-                if (data.status == 403) {
-                    console.log("Fail to retrieve data");
-                }
-            })
+                if (latest) sessionStorage.setItem(url, latest);
+            }
+            const unread = !list && latest > Number(sessionStorage.getItem(url));
+            target.querySelector('#clarifications-tab, .context-notices')?.classList.toggle('recent-notice', unread);
+        } catch (error) {
+            // A transient error can wait for the next poll.
+            if (error.status === 403) clearInterval(poll.timer);
+        } finally {
+            poll.busy = false;
+        }
     }
     get_clarifications();
-    setInterval(get_clarifications, 60 * 1000);
+    poll.timer = setInterval(get_clarifications, 60000);
 }
 
 $.fn.textWidth = function () {
@@ -788,6 +805,7 @@ function navigateTo(url, reload_container, force_new_page=false) {
 
     $(window).off("scroll");
 
+    window.dispatchEvent(new Event('content:leave'));
     replaceLoadingPage(reload_container);
 
     const toUpdateElementsBeforeContent = [
@@ -910,6 +928,7 @@ function registerNavigation() {
 }
 
 function onWindowReady() {
+    registerContestUpdates();
     // Mobile management navigation scrolls horizontally. Keep its current item visible.
     function centerCurrentItem() {
         const currentItem = document.querySelector('.left-sidebar-item.active');

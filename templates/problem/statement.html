@@ -1,12 +1,19 @@
 <div class="content-description screen">
-  {% if contest_problem and contest_problem.contest.use_clarifications and has_clarifications %}
-    <div id="clarification_header_container">
-      <i class="fa fa-question-circle"></i>
-      <a id="clarification_header">
-        {% trans trimmed length=clarifications|length %}
-          This problem has {{length}} clarification(s)
-        {% endtrans %}
-      </a>
+  {% if contest_problem and contest_problem.contest.use_clarifications %}
+    <div class="problem-help">
+      {% if has_clarifications %}
+        <button type="button" id="clarification_header" aria-controls="problem-clarifications"><i class="fa fa-bullhorn"></i> {{ _('Notices') }} ({{ clarifications|length }})</button>
+      {% endif %}
+      {% if request.user.is_authenticated and not request.profile.mute and request.profile.current_contest.live %}
+        <a href="{{ url('new_problem_ticket', problem.code) }}" class="ticket-link">
+          <i class="fa fa-flag"></i> {{ _('Ask privately') }}
+        </a>
+      {% endif %}
+      {% if request.user.is_authenticated and (has_tickets or can_view_problem_editor) %}
+        <a href="{{ url('problem_ticket_list', problem.code) }}"><i class="fa fa-inbox"></i>
+          {{ _('Manage tickets') if can_view_problem_editor else _('My tickets') }}{% if num_open_tickets %} ({{ num_open_tickets }}){% endif %}
+        </a>
+      {% endif %}
     </div>
   {% endif %}
   {% include "problem/limits.html" %}
@@ -29,20 +36,14 @@
   {% include "problem/attachment_section.html" %}
 </div>
   {% if request.user.is_authenticated and not request.profile.mute %}
-    {%- if contest_problem and contest_problem.contest.use_clarifications and request.profile.current_contest.live -%}
-      <a href="{{ url('new_problem_ticket', problem.code) }}" class="clarify">
-        <i class="fa fa-flag" style="margin-right:0.5em"></i>
-        {{ _('Request clarification') }}
-      </a>
-      <div style="clear: both"></div>
-    {%- else -%}
+    {% if not (contest_problem and contest_problem.contest.use_clarifications and request.profile.current_contest.live) %}
       {% set actionbar_report_url = url('new_problem_ticket', problem.code) %}
       {% include "actionbar/list.html" %}
     {%- endif -%}
   {% endif %}
 
   {% if contest_problem and contest_problem.contest.use_clarifications %}
-    <div class="clarifications-area">
+    <div id="problem-clarifications" tabindex="-1" class="clarifications-area">
       <h2><i class="fa fa-question-circle"></i> {{ _('Clarifications') }}</h2>
       {% if has_clarifications %}
         {% for clarification in clarifications %}

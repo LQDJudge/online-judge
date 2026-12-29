@@ -69,12 +69,6 @@
     {% include "comments/media-js.html" %}
   {% endif %}
   {% include "actionbar/media-js.html" %}
-  {% if request.in_contest %}
-    {% include "contest/clarification-notification-js.html" %}
-    <script type="text/javascript">
-      window.register_contest_notification("{{url('contest_clarification_ajax', request.participation.contest.key)}}");
-    </script>
-  {% endif %}
   <script type="text/javascript">
     $(function() {
       $('#pdf_button').click(async function(e) {
@@ -99,7 +93,7 @@
         }
       });
       $('#clarification_header').on('click', function() {
-        $('#clarification_header_container').hide();
+        document.getElementById('problem-clarifications').focus({preventScroll: true});
         document.querySelector('.clarifications-area').scrollIntoView();
       })
 

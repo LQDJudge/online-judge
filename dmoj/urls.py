@@ -1318,6 +1318,11 @@ urlpatterns = [
                     name="contest_bulk_disqualify",
                 ),
                 re_path(
+                    r"^/updates$",
+                    contests.ContestUpdates.as_view(),
+                    name="contest_updates",
+                ),
+                re_path(
                     r"^/clarification$",
                     contests.NewContestClarificationView.as_view(),
                     name="new_contest_clarification",

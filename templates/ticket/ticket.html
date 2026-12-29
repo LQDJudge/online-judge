@@ -1,5 +1,6 @@
-{% extends "base.html" %}
+{% extends "ticket/base.html" %}
 {% block media %}
+  {{ super() }}
   {{ form.media.css }}
   <style>
     .save-btn:hover {
@@ -48,6 +49,8 @@
         else
           $status.removeClass('fa-exclamation-circle').addClass('fa-check-circle');
         $('.close-ticket').toggle(open);
+        $('.closed-status').toggle(!open);
+        if (open || !$('#composer textarea').val()) $('#composer').prop('open', open);
         $('.open-ticket').toggle(!open);
       }
 
@@ -169,9 +172,11 @@
         }
       });
 
-      $(window).on('beforeunload', function () {
+      $(window).on('beforeunload', decrease_page_ref);
+      window.addEventListener('content:leave', () => {
+        $(window).off('beforeunload', decrease_page_ref);
         decrease_page_ref();
-      });
+      }, {once: true});
 
       function ticket_status(ticket) {
         update_ticket_state(ticket.open);
@@ -219,7 +224,8 @@
   {% if last_msg %}
     <script type="text/javascript">
       $(function () {
-        load_dynamic_update({{last_msg}});
+        const receiver = load_dynamic_update({{last_msg}});
+        window.addEventListener('content:leave', () => receiver.destroy(), {once: true});
       });
     </script>
   {% endif %}
@@ -232,22 +238,54 @@
   <span class="title">{{ ticket.title }}</span><small>#{{ ticket.id }}</small>
 {% endblock %}
 
-{% block body %}
-  <div class="ticket-container">
+{% macro status_controls() %}
+  <button data-ajax="{{ url('ticket_close', ticket.id) }}" data-open="0" class="action-btn {% if contest %}small outlined {% endif %}close-ticket"
+    {% if not ticket.is_open %}style="display: none"{% endif %}>{{ _('Close ticket') }}</button>
+  <button data-ajax="{{ url('ticket_open', ticket.id) }}" data-open="1" class="action-btn {% if contest %}small outlined {% endif %}open-ticket"
+    {% if ticket.is_open %}style="display: none"{% endif %}>{{ _('Reopen ticket') }}</button>
+{% endmacro %}
+
+{% block middle_content %}
+  {% if contest %}
+    <a href="{{ url('contest_view', contest.key) }}">{{ contest.name }}</a> /
+    <a href="{{ url('ticket_list') }}?contest={{ contest.key }}">{{ _('Problem tickets') }}</a>
+    <div class="ticket-heading">
+      <h2>{{ ticket.title }} <small>#{{ ticket.id }}</small></h2>
+      <div>
+        <span class="closed-status" {% if ticket.is_open %}style="display:none"{% endif %}>{{ _('Closed') }}</span>
+        {{ status_controls() }}
+      </div>
+    </div>
+    <div class="ticket-heading">
+      <a href="{{ ticket.linked_item.get_absolute_url() }}">{{ problem_labels[ticket.object_id] }}. {{ ticket.linked_item.translated_name(LANGUAGE_CODE) }}</a>
+      <a class="publish-link" href="{{ url('new_contest_clarification', contest.key) }}?problem={{ ticket.linked_item.code }}">
+        <i class="fa fa-bullhorn"></i> {{ _('New clarification') }}
+      </a>
+    </div>
+  {% endif %}
+  <div class="ticket-container{% if contest %} contest-thread{% endif %}">
     <div class="ticket-messages">
       <main id="messages" class="messages">
         {% for message in ticket_messages %}
           {% include "ticket/message.html" %}
         {% endfor %}
       </main>
-      <hr>
+      {% if contest %}
+        <details id="composer" {% if ticket.is_open or form.errors %}open{% endif %}>
+          <summary>{{ _('Reply to %(user)s', user=ticket.user.username) }}</summary>
+          <p class="ticket-scope">{{ _('Visible to the student and staff with ticket access.') }}</p>
+      {% else %}
+        <hr>
+      {% endif %}
       <section class="message new-message">
+        {% if not contest %}
         <div class="info">
           <a href="{{ url('user_page', request.user.username) }}" class="user">
             <img loading="lazy" src="{{ gravatar(request.profile.id, 135) }}" class="gravatar">
             <div class="username {{ request.profile.css_class }}">{{ request.user.username }}</div>
           </a>
         </div>
+        {% endif %}
         <div class="detail">
           <form action="" method="post">
             {% csrf_token %}
@@ -258,23 +296,23 @@
               </div>
             {% endif %}
             <div class="body-block">{{ form.body }}</div>
-            <button type="submit" class="action-btn">{{ _('Post') }}</button>
+            <button type="submit" class="action-btn">{{ _('Send reply') if contest else _('Post') }}</button>
           </form>
         </div>
       </section>
+      {% if contest %}</details>{% endif %}
     </div>
     <aside class="ticket-sidebar">
       <div class="ticket-info">
-        <button data-ajax="{{ url('ticket_close', ticket.id) }}" data-open="0" class="action-btn close-ticket"
-                {% if not ticket.is_open %}style="display: none"{% endif %}>{{ _('Close ticket') }}</button>
-        <button data-ajax="{{ url('ticket_open', ticket.id) }}" data-open="1" class="action-btn open-ticket"
-                {% if ticket.is_open %}style="display: none"{% endif %}>{{ _('Reopen ticket') }}</button>
+        {% if not contest %}
+          {{ status_controls() }}
         <div class="info-box">
           <div class="info-title">{{ _('Associated object') }}</div>
           <div class="info-data">
             <a href="{{ ticket.linked_item.get_absolute_url() }}">{{ ticket.linked_item }}</a>
           </div>
         </div>
+        {% endif %}
         <div class="info-box">
           <div class="info-title">{{ _('Assignees') }}
             {% if can_edit_assignees %}
@@ -311,6 +349,7 @@
         <div class="info-box">
           <div class="info-title">{{ _('Actions') }}</div>
           <div class="info-data">
+            {% if not contest %}
             {% if ticket.content_type.model == 'problem' %}
               <a href="{{ url('problem_ticket_list', ticket.linked_item.code) }}" class="ticket-history-link">
                 <i class="fa fa-arrow-left"></i> {{ _('Ticket list') }}
@@ -325,6 +364,7 @@
               </a>
             {% endif %}
             <br>
+            {% endif %}
             <a href="{{ url('ticket_logs', ticket.id) }}" class="ticket-history-link">
               <i class="fa fa-history"></i> {{ _('View history') }}
             </a>

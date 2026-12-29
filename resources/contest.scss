@@ -1806,12 +1806,12 @@
     #contest-problems {
         th.problem {
             width: 42%;
-            text-align: center;
+            text-align: left;
         }
 
         td.problem {
             padding: $space-sm $space-md;
-            text-align: center;
+            text-align: left;
         }
 
         th.problem-order,
@@ -1830,6 +1830,16 @@
             padding-left: $space-sm;
             text-align: center;
             white-space: nowrap;
+        }
+
+        [solved="-1"] i { color: $surface-disabled; }
+
+        @media (max-width: 799px) {
+            .pcode, .users { display: none; }
+            th, td { padding: $space-sm $space-tight; }
+            th.problem, td.problem { width: auto; padding: $space-sm $space-compact; }
+            th.problem-order, td.problem-order, th.solved, td[solved] { width: 22px; min-width: 22px; }
+            th.points, td.p { width: 48px; }
         }
 
         .contest-problem-name {
@@ -1928,18 +1938,6 @@ form.contest-join-pseudotab {
 
     h2 {
         margin: 0;
-    }
-}
-
-.contest-clarifications-add {
-    color: $theme_color;
-    font-size: 1.25rem;
-    line-height: 1;
-    text-decoration: none;
-
-    &:hover {
-        color: $widget_black;
-        text-decoration: none;
     }
 }
 

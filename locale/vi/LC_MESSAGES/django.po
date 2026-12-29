@@ -23561,3 +23561,109 @@ msgstr "Kỳ thi của bạn đã thay đổi. Hãy tải lại trang trước k
 #: judge/views/problem.py
 msgid "This language is unavailable for this problem."
 msgstr "Ngôn ngữ này không khả dụng cho bài tập này."
+
+#: templates/contest/bar.html
+msgid "Spectating"
+msgstr "Đang xem"
+
+#: templates/contest/bar.html
+msgid "Leave"
+msgstr "Rời thi"
+
+#: templates/contest/bar.html
+msgid "Current contest"
+msgstr "Kỳ thi hiện tại"
+
+#: templates/contest/bar.html
+msgid "All problems"
+msgstr "Tất cả bài tập"
+
+#: templates/contest/bar.html
+msgid "Solved"
+msgstr "Đã giải"
+
+#: templates/contest/bar.html
+msgid "Attempted"
+msgstr "Đã thử"
+
+#: templates/contest/bar.html
+msgid "Previous problem"
+msgstr "Bài trước"
+
+#: templates/contest/bar.html
+msgid "Next problem"
+msgstr "Bài sau"
+
+#: templates/contest/bar.html
+msgid "Switch problem"
+msgstr "Chuyển bài"
+
+#: templates/contest/bar.html templates/contest/contest-tabs.html templates/contest/updates.html
+msgid "Updates"
+msgstr "Thông báo"
+
+#: templates/contest/bar.html
+msgid "Ends"
+msgstr "Đến"
+
+#: templates/problem/statement.html
+msgid "Notices"
+msgstr "Thông báo"
+
+#: templates/problem/statement.html
+msgid "Ask privately"
+msgstr "Hỏi riêng"
+
+#: templates/ticket/ticket.html templates/contest/clarification.html templates/contest/updates.html
+msgid "New clarification"
+msgstr "Thông báo mới"
+
+#: templates/contest/clarification.html
+msgid "Everyone in this contest can read this message."
+msgstr "Mọi người trong kỳ thi đều có thể đọc thông báo này."
+
+#: templates/contest/clarification.html
+msgid "Publish clarification"
+msgstr "Đăng thông báo"
+
+#: templates/ticket/list.html templates/ticket/ticket.html
+msgid "Problem tickets"
+msgstr "Câu hỏi về bài tập"
+
+#: templates/ticket/list.html
+msgid "All site tickets"
+msgstr "Tất cả báo cáo"
+
+#: templates/ticket/list.html
+msgid "Reused problems may include questions from other contests."
+msgstr "Bài tập được dùng lại có thể có câu hỏi từ các kỳ thi khác."
+
+#: templates/ticket/list.html
+msgid "Desktop notifications"
+msgstr "Thông báo trên máy tính"
+
+#: templates/ticket/ticket.html
+#, python-format
+msgid "Reply to %(user)s"
+msgstr "Trả lời %(user)s"
+
+#: templates/ticket/ticket.html
+msgid "Send reply"
+msgstr "Gửi trả lời"
+
+#: templates/ticket/ticket.html
+msgid "Visible to the student and staff with ticket access."
+msgstr "Chỉ người hỏi và nhân viên có quyền truy cập mới xem được câu trả lời."
+
+#: templates/ticket/new_problem.html
+msgid "The problem authors and authorized staff can read your ticket."
+msgstr "Tác giả bài tập và nhân viên có quyền truy cập có thể đọc câu hỏi của bạn."
+
+#: judge/views/contests.py
+#, python-format
+msgid "Updates for %s"
+msgstr "Thông báo của %s"
+
+#: templates/contest/bar.html
+msgid "M j, H:i"
+msgstr "d/m H:i"

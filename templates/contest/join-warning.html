@@ -1,8 +1,8 @@
 $('.join-warning').on('click', function () {
-const lines = [
-{{ _('Are you sure you want to join?')|tojson }},
-{{ _('Joining a contest for the first time starts your timer, after which it becomes unstoppable.')|tojson }}
-];
+const lines = [{{ _('Are you sure you want to join?')|tojson }}];
+if (this.hasAttribute('data-timed')) {
+lines.push({{ _('Joining a contest for the first time starts your timer, after which it becomes unstoppable.')|tojson }});
+}
 if (this.hasAttribute('data-end-on-leave')) {
 lines.push({{ _('Leaving this contest permanently ends your official attempt.')|tojson }});
 }

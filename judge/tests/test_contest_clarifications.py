@@ -1,4 +1,5 @@
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -12,6 +13,8 @@ from judge.models import (
     Problem,
     ProblemGroup,
     Profile,
+    Ticket,
+    TicketMessage,
 )
 
 
@@ -34,6 +37,9 @@ class ContestClarificationVisibilityTest(TestCase):
         )
 
     def setUp(self):
+        # The test database can reuse contest and user ids between roles.
+        cache.clear()
+        self.addCleanup(cache.clear)
         self.participant = self._profile("clar_participant")
         self.outsider = self._profile("clar_outsider")
         self.author = self._profile("clar_author")
@@ -90,6 +96,9 @@ class ContestClarificationVisibilityTest(TestCase):
     def _problems_url(self):
         return reverse("contest_problems", args=[self.contest.key])
 
+    def _updates_url(self):
+        return reverse("contest_updates", args=[self.contest.key])
+
     def _ajax_url(self):
         return reverse("contest_clarification_ajax", args=[self.contest.key])
 
@@ -101,6 +110,7 @@ class ContestClarificationVisibilityTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, self.secret)
         self.assertNotContains(response, "/clarification/ajax")
+        self.assertEqual(self.client.get(self._updates_url()).status_code, 403)
 
     def test_ajax_hides_clarifications_from_non_participant(self):
         self.client.force_login(self.outsider.user)
@@ -116,7 +126,9 @@ class ContestClarificationVisibilityTest(TestCase):
         problems_response = self.client.get(self._problems_url())
         ajax_response = self.client.get(self._ajax_url())
 
-        self.assertContains(problems_response, self.secret)
+        self.assertNotContains(problems_response, self.secret)
+        self.assertContains(problems_response, self._updates_url())
+        self.assertContains(self.client.get(self._updates_url()), self.secret)
         self.assertContains(problems_response, "/clarification/ajax")
         self.assertContains(ajax_response, self.secret)
         ajax_data = ajax_response.json()[0]
@@ -141,6 +153,60 @@ class ContestClarificationVisibilityTest(TestCase):
         problems_response = self.client.get(self._problems_url())
         ajax_response = self.client.get(self._ajax_url())
 
-        self.assertContains(problems_response, self.secret)
+        self.assertNotContains(problems_response, self.secret)
+        self.assertContains(problems_response, self._updates_url())
+        self.assertContains(self.client.get(self._updates_url()), self.secret)
         self.assertContains(problems_response, "/clarification/ajax")
         self.assertContains(ajax_response, self.secret)
+
+    def test_publishing_requires_manager_even_on_direct_post(self):
+        url = reverse("new_contest_clarification", args=[self.contest.key])
+        data = {"body": "Published correction", "problem": self.problem.code}
+        self.client.force_login(self.participant.user)
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        self.assertNotContains(self.client.get(self._updates_url()), data["body"])
+
+        self.client.force_login(self.author.user)
+        self.assertRedirects(self.client.post(url, data), self._updates_url())
+        self.client.force_login(self.participant.user)
+        self.assertContains(self.client.get(self._updates_url()), data["body"])
+
+    def test_disabled_updates_have_no_read_or_write_endpoint(self):
+        self.contest.use_clarifications = False
+        self.contest.save()
+        self.client.force_login(self.author.user)
+        self.assertEqual(self.client.get(self._updates_url()).status_code, 403)
+        self.assertEqual(self.client.get(self._ajax_url()).status_code, 403)
+        url = reverse("new_contest_clarification", args=[self.contest.key])
+        self.assertEqual(
+            self.client.post(url, {"body": "No", "problem": "__contest__"}).status_code,
+            403,
+        )
+
+    def test_contest_ticket_queue_preserves_ticket_permissions_and_problem_scope(self):
+        queue = reverse("ticket_list") + "?contest=" + self.contest.key
+        ticket = Ticket.objects.create(
+            user=self.participant, linked_item=self.problem, title="Private question"
+        )
+        TicketMessage.objects.create(
+            user=self.participant, ticket=ticket, body="Private text"
+        )
+        thread = reverse("ticket", args=[ticket.pk]) + "?contest=" + self.contest.key
+        self.client.force_login(self.participant.user)
+        self.assertEqual(self.client.get(queue).status_code, 403)
+        self.client.force_login(self.author.user)
+        self.assertNotContains(self.client.get(queue), ticket.title)
+        self.assertEqual(self.client.get(thread).status_code, 403)
+        ticket.assignees.add(self.author)
+        self.assertContains(self.client.get(queue), ticket.title)
+        self.assertContains(self.client.get(thread), "Private text")
+        ajax = reverse("ticket_ajax")
+        params = {"id": ticket.pk, "contest": self.contest.key}
+        self.assertIn(thread, self.client.get(ajax, params).json()["row"])
+
+        self.contest_problem.delete()
+        self.assertContains(self.client.get(reverse("ticket_list")), ticket.title)
+        self.assertNotContains(self.client.get(queue), ticket.title)
+        self.assertEqual(self.client.get(ajax, params).status_code, 404)
+        self.assertEqual(self.client.post(thread, {"body": "Reply"}).status_code, 404)
+        self.assertEqual(ticket.messages.count(), 1)

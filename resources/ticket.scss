@@ -410,3 +410,73 @@
         }
     }
 }
+
+.ticket-heading, .ticket-heading > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-sm;
+    flex-wrap: wrap;
+    margin: $space-sm 0;
+    h2, .action-btn { margin: 0; }
+}
+
+.ticket-scope, .ticket-heading small {
+    font-size: 14px;
+    color: $text-secondary;
+    font-weight: normal;
+}
+
+.contest-tickets {
+    .ticket-filters:not([open]) {
+        display: inline-block;
+        margin-right: $space-md;
+    }
+    .ticket-filters summary {
+        display: inline-block;
+        cursor: pointer;
+        font-weight: 600;
+        padding-block: $space-sm;
+    }
+    .ticket-list-table { clear: both; }
+    #ticket-list {
+        .linked, .subject { text-align: left; padding: $space-cozy $space-md; }
+        small { color: $text-secondary; }
+        small span { display: none; }
+    }
+    @media (max-width: 799px) {
+        #ticket-list {
+            tr > :nth-last-child(-n+2) { display: none; }
+            .linked, .subject { padding: $space-sm $space-tight; overflow-wrap: anywhere; }
+            .linked { width: 37%; }
+            small { display: block; }
+            small span { display: inline; }
+        }
+    }
+}
+
+.contest-thread {
+    gap: $space-lg;
+    .ticket-messages { min-width: 0; }
+    .ticket-sidebar { padding: 0; max-width: 215px; }
+    .message { padding: 0; margin: 0 0 $space-md; }
+    .message .header, .info-title {
+        font-size: 14px;
+        padding: $space-sm $space-md;
+        background: $background_light_gray;
+        align-items: center;
+    }
+    .info-box { margin-top: 0; }
+    .user-container { align-items: center; }
+    .message .gravatar { width: 26px; }
+    .user-container .username { padding-top: 0; }
+    .new-message .detail { border: 0; padding: 0; }
+    summary { font-weight: 600; cursor: pointer; padding-block: $space-sm; }
+    .ticket-scope { margin: $space-xs 0 $space-sm; }
+    textarea { height: 140px; width: 100%; box-sizing: border-box; }
+    @media (max-width: 799px) {
+        flex-direction: column;
+        .ticket-sidebar { max-width: 100%; }
+        .message .header { font-size: 12px; }
+    }
+}

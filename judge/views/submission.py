@@ -58,7 +58,11 @@ from judge.utils.hidden_results import (
     mark_hidden_result_submissions,
     mark_submission_result_hidden,
 )
-from judge.utils.problems import _get_result_data
+from judge.utils.problems import (
+    _get_result_data,
+    contest_attempted_ids,
+    contest_completed_ids,
+)
 from judge.utils.raw_sql import join_sql_subquery, use_straight_join
 from judge.utils.submission_results import submission_result_url
 from judge.utils.views import DiggPaginatorMixin, paginate_query_context
@@ -741,9 +745,23 @@ class SubmissionsListBase(DiggPaginatorMixin, TitleMixin, ListView):
                     "watch" not in request.GET or any(s.is_graded for s in submissions)
                 )
             ):
-                response["X-Editor-Policy"] = json.dumps(
-                    editor_policy_data(editor_policy(request, self.problem))
-                )
+                policy = editor_policy(request, self.problem)
+                data = editor_policy_data(policy)
+                # Use the same participation and full score as the problem list.
+                # A single verdict may be partial or worse than a previous attempt.
+                entry = policy["contest_problem"]
+                if (
+                    entry
+                    and not entry.is_result_hidden
+                    and not entry.contest.format.has_hidden_subtasks
+                ):
+                    if self.problem.pk in contest_completed_ids(request.participation):
+                        data["progress"] = "solved"
+                    elif self.problem.pk in contest_attempted_ids(
+                        request.participation
+                    ):
+                        data["progress"] = "attempted"
+                response["X-Editor-Policy"] = json.dumps(data)
             response["Cache-Control"] = "private, no-store"
             return response
 
