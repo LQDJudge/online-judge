@@ -51,10 +51,11 @@
     {% endwith %}
   {% endif %}
   {% if show_languages %}
-    <details id="allowed-langs">
+    {% set langs = problem.languages_list() %}
+    <details id="allowed-langs"{% if 1 <= langs|length <= 5 %} open{% endif %}>
       <summary>{{ _('Allowed languages') }}</summary>
       <div class="toggled">
-        {% with usable=problem.usable_common_names, langs=problem.languages_list() %}
+        {% with usable=problem.usable_common_names %}
           {% for lang in langs %}
             {%- if lang in usable -%}
               {{ lang }}

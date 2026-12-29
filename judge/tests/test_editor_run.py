@@ -206,6 +206,22 @@ class EditorRunTests(TestCase):
                 response, reverse("ranked_submissions", args=[self.problem.code])
             )
 
+    def test_short_language_lists_expand_by_displayed_name(self):
+        self.join()
+        detail = reverse("problem_detail", args=[self.problem.code])
+        # PY3 is already allowed. Both C++ versions share one displayed name.
+        for extra, expanded in (
+            ([], True),
+            (["CPP17", "CPP20", "C", "JAVA8", "PAS"], True),
+            (["PERL"], False),
+        ):
+            self.problem.allowed_languages.add(*Language.objects.filter(key__in=extra))
+            cache.clear()
+            page = BeautifulSoup(self.client.get(detail).content, "html.parser")
+            self.assertEqual(
+                page.select_one("#allowed-langs").has_attr("open"), expanded
+            )
+
     def test_workspace_submission_refreshes_limit_and_contest_history(self):
         self.join()
         with patch.object(Submission, "judge"):
