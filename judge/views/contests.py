@@ -126,6 +126,7 @@ from judge.utils.hidden_results import (
 )
 from judge.utils.history import RevisionDiffMixin
 from judge.utils.opengraph import generate_opengraph
+from judge.utils.tickets import unread_ticket_replies
 from judge.utils.problems import (
     _get_result_data,
     contest_attempted_ids,
@@ -2606,6 +2607,7 @@ class NewContestClarificationView(ContestMixin, TitleMixin, SingleObjectFormView
         return context
 
 
+@method_decorator(never_cache, name="dispatch")
 class ContestClarificationAjax(ContestMixin, DetailView):
     def get(self, request, *args, **kwargs):
         self.object = self.get_object()
@@ -2615,9 +2617,19 @@ class ContestClarificationAjax(ContestMixin, DetailView):
             return JsonResponse({"error": _("Access denied")}, status=403)
 
         if request.GET.get("latest") == "1":
-            return JsonResponse(
-                {"latest": get_latest_contest_clarification_id(self.object.pk)}
-            )
+            result = {"latest": get_latest_contest_clarification_id(self.object.pk)}
+            if (
+                request.GET.get("tickets") == "1"
+                and self.active_participation
+                and self.active_participation.live
+                and self.object.can_see_problems(request.user)
+            ):
+                result["replies"] = (
+                    unread_ticket_replies(self.active_participation)
+                    if request.profile.get_num_unseen_notifications()
+                    else []
+                )
+            return JsonResponse(result)
 
         res = []
         for clarification in get_recent_contest_clarification_data(self.object.id):

@@ -23688,3 +23688,30 @@ msgstr "Chưa xác nhận được câu hỏi đã gửi hay chưa. Hãy kiểm 
 
 msgid "You cannot send a ticket while your account is muted."
 msgstr "Bạn không thể gửi câu hỏi khi tài khoản đang bị cấm chat."
+
+msgid "New reply on Problem"
+msgstr "Phản hồi mới cho bài"
+
+msgid "Could not load your tickets."
+msgstr "Không thể tải danh sách câu hỏi của bạn."
+
+msgid "Open full ticket"
+msgstr "Xem chi tiết"
+
+msgid "Write a private reply…"
+msgstr "Viết phản hồi riêng…"
+
+msgid "Private questions"
+msgstr "Câu hỏi riêng"
+
+msgid "New reply"
+msgstr "Phản hồi mới"
+
+msgid "Answered"
+msgstr "Đã trả lời"
+
+msgid "Awaiting reply"
+msgstr "Chờ trả lời"
+
+msgid "No questions yet. Use “Ask privately” on a problem to start a ticket."
+msgstr "Bạn chưa có câu hỏi nào. Chọn “Hỏi riêng” trên trang bài tập để đặt câu hỏi."

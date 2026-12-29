@@ -9,9 +9,8 @@
           <i class="fa fa-flag"></i> {{ _('Ask privately') }}
         </a>
       {% endif %}
-      {% if request.user.is_authenticated and (has_tickets or can_view_problem_editor or question_form) %}
-        <a href="{{ url('problem_ticket_list', problem.code) }}" class="problem-ticket-list"
-           {% if not has_tickets and not can_view_problem_editor %}hidden{% endif %}>
+      {% if request.user.is_authenticated and (can_view_problem_editor or (has_tickets and not request.participation.live)) %}
+        <a href="{{ url('problem_ticket_list', problem.code) }}" class="problem-ticket-list">
           <i class="fa fa-inbox"></i> {{ _('Manage tickets') if can_view_problem_editor else _('My tickets') }}
           <span data-ticket-count>{% if num_open_tickets %}({{ num_open_tickets }}){% endif %}</span>
         </a>

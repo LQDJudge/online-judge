@@ -39,6 +39,31 @@
         span { overflow: hidden; text-overflow: ellipsis; }
     }
     .contest-actions { gap: inherit; flex: none; margin-left: auto; }
+    #my-tickets {
+        display: flex;
+        align-items: center;
+        gap: $space-xs;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        height: 100%;
+        font: inherit;
+        white-space: nowrap;
+        cursor: pointer;
+        &:hover { text-decoration: underline; }
+    }
+    .ticket-count {
+        min-width: 17px;
+        line-height: 17px;
+        text-align: center;
+        font-size: 11px;
+        font-weight: bold;
+        border-radius: $radius-pill;
+        background: $theme_color;
+        color: $surface-primary;
+        &:empty { visibility: hidden; }
+    }
     time {
         font-weight: 600;
         font-variant-numeric: tabular-nums;
@@ -191,8 +216,9 @@
             width: min(330px, 96vw);
         }
     }
-    @media (max-width: 379px) {
-        .contest-actions a {
+    @media (max-width: 610px) {
+        .contest-actions { gap: $space-xs; }
+        .contest-actions a, #my-tickets {
             display: flex;
             align-items: center;
             justify-content: center;
@@ -205,7 +231,6 @@
     @media (max-width: 364px) {
         padding-inline: $space-xs;
         time, .contest-actions { font-size: 11px; }
-        .contest-actions { gap: $space-xs; }
         summary { gap: 2px; font-size: 12px; }
         .jump > a { width: 19px; }
     }

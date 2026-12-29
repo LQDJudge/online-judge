@@ -277,3 +277,107 @@ class ContestClarificationVisibilityTest(TestCase):
         self.assertEqual(self.client.get(ajax, params).status_code, 404)
         self.assertEqual(self.client.post(thread, {"body": "Reply"}).status_code, 404)
         self.assertEqual(ticket.messages.count(), 1)
+
+    @patch("judge.views.ticket.event.real", False)
+    def test_inbox_shares_replies_and_selective_read_receipts_with_full_ticket(self):
+        self.problem.authors.add(self.author)
+        self.client.force_login(self.participant.user)
+        self.client.post(
+            reverse("new_problem_ticket", args=[self.problem.code]),
+            {"title": "Arrays", "body": "Can the array be empty?"},
+        )
+        ticket = self.problem.tickets.get()
+        url = reverse("contest_my_tickets", args=[self.contest.key])
+        thread = f"{url}?ticket={ticket.pk}"
+        self.assertContains(self.client.get(self._problems_url()), 'id="my-tickets"')
+        self.assertIn("Awaiting reply", self.client.get(url).json()["html"])
+
+        self.client.force_login(self.author.user)
+        full = reverse("ticket", args=[ticket.pk])
+        self.client.post(full, {"body": "**Non-empty** only."})
+        self.client.force_login(self.participant.user)
+        poll = self._ajax_url() + "?latest=1&tickets=1"
+        first = self.client.get(poll).json()["replies"]
+        self.assertEqual(len(first), 1)
+        self.assertEqual(first[0]["ticket"], ticket.pk)
+        self.assertEqual(first[0]["problem"], self.problem.pk)
+        self.assertEqual(first[0]["message"], ticket.messages.last().pk)
+        self.assertIn("New reply", self.client.get(url).json()["html"])
+        data = self.client.get(thread).json()
+        self.assertIn("<strong>Non-empty</strong>", data["html"])
+        self.assertEqual(data["replies"], first)
+
+        # Only acknowledge the message that was rendered. A later reply survives.
+        self.client.force_login(self.author.user)
+        self.client.post(full, {"body": "At least one element."})
+        self.client.force_login(self.participant.user)
+        self.client.post(
+            reverse("notification_mark_read"), {"notification_ids[]": [first[0]["id"]]}
+        )
+        remaining = self.client.get(poll).json()["replies"]
+        self.assertEqual(len(remaining), 1)
+        self.assertEqual(remaining[0]["message"], ticket.messages.last().pk)
+        self.assertEqual(self.client.post(thread, {"body": " "}).status_code, 400)
+        self.assertIn(
+            "Thanks!", self.client.post(thread, {"body": "Thanks!"}).json()["html"]
+        )
+        self.assertEqual(ticket.messages.count(), 4)
+        self.client.force_login(self.author.user)
+        self.assertContains(self.client.get(full), "Thanks!")
+
+    def test_inbox_is_scoped_to_the_live_owner_and_active_problem_set(self):
+        url = reverse("contest_my_tickets", args=[self.contest.key])
+        self.client.force_login(self.participant.user)
+        old = Ticket.objects.create(
+            user=self.participant, linked_item=self.problem, title="Earlier"
+        )
+        Ticket.objects.filter(pk=old.pk).update(
+            time=self.participation.real_start - timezone.timedelta(days=1)
+        )
+        other = Ticket.objects.create(
+            user=self.outsider, linked_item=self.problem, title="Someone else"
+        )
+        other.assignees.add(self.participant)
+        outside = Ticket.objects.create(
+            user=self.participant, linked_item=self.contest, title="Other object"
+        )
+        for ticket in (old, other, outside):
+            thread = f"{url}?ticket={ticket.pk}"
+            self.assertNotIn(ticket.title, self.client.get(url).json()["html"])
+            self.assertEqual(self.client.get(thread).status_code, 404)
+            self.assertEqual(
+                self.client.post(thread, {"body": "Reply"}).status_code, 404
+            )
+        own = Ticket.objects.create(
+            user=self.participant, linked_item=self.problem, title="Mine", is_open=False
+        )
+        thread = f"{url}?ticket={own.pk}"
+        self.assertIn("Closed", self.client.get(thread).json()["html"])
+        self.assertEqual(self.client.post(thread, {"body": "Reply"}).status_code, 403)
+        self.contest_problem.delete()
+        self.assertEqual(self.client.get(thread).status_code, 404)
+        self.client.force_login(self.author.user)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertNotIn(
+            "replies",
+            self.client.get(self._ajax_url(), {"latest": 1, "tickets": 1}).json(),
+        )
+
+    def test_inbox_respects_disabled_questions_and_muted_participants(self):
+        url = reverse("contest_my_tickets", args=[self.contest.key])
+        self.client.force_login(self.participant.user)
+        self.assertIn("No questions yet", self.client.get(url).json()["html"])
+        question = Ticket.objects.create(
+            user=self.participant, linked_item=self.problem, title="Question"
+        )
+        thread = f"{url}?ticket={question.pk}"
+        self.participant.mute = True
+        self.participant.save(update_fields=["mute"])
+        self.assertNotIn("data-reply", self.client.get(thread).json()["html"])
+        self.assertEqual(self.client.post(thread, {"body": "Reply"}).status_code, 403)
+        self.assertFalse(question.messages.exists())
+
+        self.contest.use_clarifications = False
+        self.contest.save()
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertNotContains(self.client.get(self._problems_url()), 'id="my-tickets"')

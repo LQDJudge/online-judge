@@ -387,6 +387,9 @@
       </div>
       {% if render_contest_bar %}
         <script src="{{ static('contest-bar.js') }}"></script>
+        {% if request.participation.live and request.participation.contest.use_clarifications %}
+          <script src="{{ static('contest-tickets.js') }}"></script>
+        {% endif %}
       {% endif %}
 
       {% if request.user.is_authenticated %}

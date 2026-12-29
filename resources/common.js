@@ -259,8 +259,12 @@ function registerContestUpdates() {
         if (poll.busy) return;
         poll.busy = true;
         try {
-            const {latest} = await $.getJSON(url, {latest: 1});
+            const inbox = document.querySelector('#my-tickets');
+            const params = {latest: 1};
+            if (inbox?.closest('nav').dataset.updates === url) params.tickets = 1;
+            const {latest, replies} = await $.getJSON(url, params);
             if (poll !== contestPoll) return;
+            if (replies) $(inbox).trigger('ticket:updates', [replies]);
             poll.latest = latest;
             const list = document.querySelector('.contest-clarifications');
             if (list && latest && !list.querySelector('[data-update-id="' + latest + '"]')) {

@@ -5991,6 +5991,20 @@ a.contest-clarification-problem:hover {
 #contest-context .fa-trophy {
     color: var(--darkreader-text-9c3706, #f99261);
 }
+#contest-context #my-tickets {
+    background-color: transparent;
+    background-image: none;
+    border-color: currentcolor;
+    color: inherit;
+}
+#contest-context #my-tickets:hover {
+    text-decoration-color: initial;
+}
+#contest-context .ticket-count {
+    background-color: var(--darkreader-background-9c3706, #7d2c05);
+    background-image: none;
+    color: var(--darkreader-text-ffffff, #e8e6e3);
+}
 #contest-context .problem-buttons a {
     background-color: var(--darkreader-background-ffffff, #181a1b);
     background-image: none;
@@ -7905,6 +7919,85 @@ a.contest-clarification-problem:hover {
 }
 .contest-thread .new-message .detail {
     border-color: currentcolor;
+}
+#ticket-alert [data-close],
+#ticket-alert .view-reply,
+#ticket-alert [data-ticket],
+#ticket-inbox [data-close],
+#ticket-inbox .view-reply,
+#ticket-inbox [data-ticket] {
+    background-color: transparent;
+    background-image: none;
+    border-color: currentcolor;
+    color: inherit;
+}
+#ticket-alert [data-close],
+#ticket-inbox [data-close] {
+    color: var(--darkreader-text-666666, #a8a095);
+}
+#ticket-alert [data-close]:hover,
+#ticket-inbox [data-close]:hover {
+    color: var(--darkreader-text-333333, #c8c3bc);
+}
+#ticket-alert:not([hidden]) {
+    background-color: var(--darkreader-background-ffffff, #181a1b);
+    background-image: none;
+    border-bottom-color: var(--darkreader-border-e1e1e8, #373c3e);
+    border-left-color: var(--darkreader-border-e1e1e8, #373c3e);
+    border-right-color: var(--darkreader-border-e1e1e8, #373c3e);
+    border-top-color: var(--darkreader-border-e1e1e8, #373c3e);
+    box-shadow: var(--darkreader-background-0000001a, rgba(0, 0, 0, 0.1)) 0px 4px 12px;
+}
+#ticket-alert:not([hidden]) .view-reply .fa {
+    background-color: var(--darkreader-background-fef9f7, #321306);
+    background-image: none;
+    color: var(--darkreader-text-9c3706, #f99261);
+}
+#ticket-alert:not([hidden]) .view-reply:hover strong {
+    text-decoration-color: initial;
+}
+#ticket-alert:not([hidden]) small {
+    color: var(--darkreader-text-666666, #a8a095);
+}
+dialog#ticket-inbox {
+    --inset: 24px;
+}
+@media (max-width: 599px) {
+    dialog#ticket-inbox {
+        --inset: 16px;
+    }
+}
+dialog#ticket-inbox .inbox-heading {
+    background-color: var(--darkreader-background-ffffff, #181a1b);
+    background-image: none;
+}
+dialog#ticket-inbox .ticket-scope,
+dialog#ticket-inbox .message .header,
+dialog#ticket-inbox .ticket-preview,
+dialog#ticket-inbox small {
+    color: var(--darkreader-text-666666, #a8a095);
+}
+dialog#ticket-inbox [data-ticket],
+dialog#ticket-inbox .message,
+dialog#ticket-inbox .inbox-footer,
+dialog#ticket-inbox form {
+    border-top-color: var(--darkreader-border-e1e1e8, #373c3e);
+}
+dialog#ticket-inbox [data-ticket].unread {
+    box-shadow: var(--darkreader-background-9c3706, #7d2c05) 3px 0px inset;
+}
+dialog#ticket-inbox [data-ticket]:hover {
+    background-color: var(--darkreader-background-ededed, #222526);
+    background-image: none;
+}
+dialog#ticket-inbox .unread,
+dialog#ticket-inbox .staff-reply {
+    background-color: var(--darkreader-background-fef9f7, #321306);
+    background-image: none;
+}
+dialog#ticket-inbox .unread small,
+dialog#ticket-inbox .staff-reply .header strong {
+    color: var(--darkreader-text-9c3706, #f99261);
 }
 .wmd-input {
     background-color: var(--darkreader-background-ffffff, #181a1b);

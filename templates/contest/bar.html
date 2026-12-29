@@ -22,6 +22,7 @@
 {% endset %}
 
 {% with part=request.participation, active=request.participation.contest %}
+  {% set has_inbox = part.live and active.use_clarifications and switch_problems %}
   <nav id="contest-context" aria-label="{{ _('Current contest') }}"
        {% if active.use_clarifications %}data-updates="{{ url('contest_clarification_ajax', active.key) }}"{% endif %}>
     <a class="active-name" href="{{ url('contest_view', active.key) }}">
@@ -61,6 +62,14 @@
       {% if active.use_clarifications %}
         <a class="context-notices" aria-label="{{ _('Updates') }}" title="{{ _('Updates') }}" href="{{ url('contest_updates', active.key) }}"><i class="fa fa-bell"></i> {{ _('Updates') }}</a>
       {% endif %}
+      {% if has_inbox %}
+        <button type="button" id="my-tickets" aria-haspopup="dialog" aria-controls="ticket-inbox"
+                title="{{ _('My tickets') }}" data-url="{{ url('contest_my_tickets', active.key) }}"
+                data-read="{{ url('notification_mark_read') }}">
+          <i class="fa fa-inbox" aria-hidden="true"></i> {{ _('My tickets') }}
+          <span class="ticket-count" aria-live="polite"></span>
+        </button>
+      {% endif %}
       {% if active.can_see_own_scoreboard(request.user) %}
         <a class="context-ranking" aria-label="{{ _('Rankings') }}" title="{{ _('Rankings') }}" href="{{ url('contest_ranking', active.key) }}"><i class="fa fa-bar-chart"></i> {{ _('Rankings') }}</a>
       {% endif %}
@@ -83,4 +92,20 @@
       </form>
     {% endif %}
   </nav>
+  {% if has_inbox %}
+    <div id="ticket-alert" role="status" hidden>
+      <button type="button" class="view-reply">
+        <i class="fa fa-inbox" aria-hidden="true"></i>
+        <span><strong>{{ _('New reply on Problem') }} <span data-label></span></strong><small></small></span>
+      </button>
+      <button type="button" data-close aria-label="{{ _('Dismiss') }}"><i class="fa fa-times"></i></button>
+    </div>
+    <dialog id="ticket-inbox" class="review-dialog" aria-label="{{ _('My tickets') }}"
+            data-loading="{{ _('Loading…') }}" data-error="{{ _('Could not load your tickets.') }}"
+            data-send-error="{{ _('Could not confirm delivery. Check your tickets before trying again.') }}">
+      <button type="button" data-close aria-label="{{ _('Close') }}"><i class="fa fa-times"></i></button>
+      <div data-inbox-content></div>
+      <div role="alert" class="red" hidden></div>
+    </dialog>
+  {% endif %}
 {% endwith %}

@@ -21,11 +21,13 @@ from django.shortcuts import get_object_or_404
 from django.template.defaultfilters import truncatechars
 from django.template.loader import get_template
 from django.urls import reverse
+from django.utils.decorators import method_decorator
 from django.utils.functional import cached_property
 from django.utils.html import escape, format_html, linebreaks
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext as _
 from django.views import View
+from django.views.decorators.cache import never_cache
 from django.views.generic import ListView
 from django.views.generic.detail import SingleObjectMixin
 
@@ -36,7 +38,12 @@ from reversion import revisions
 from reversion.models import Version
 from judge.utils.diggpaginator import DiggPaginator
 from judge.utils.problems import contest_problem_labels
-from judge.utils.tickets import filter_visible_tickets, own_ticket_filter
+from judge.utils.tickets import (
+    filter_visible_tickets,
+    own_ticket_filter,
+    participant_tickets,
+    unread_ticket_replies,
+)
 from judge.utils.views import SingleObjectFormView, TitleMixin, paginate_query_context
 from judge.views.contests import contest_navigation
 from judge.views.problem import ProblemMixin
@@ -45,7 +52,7 @@ from judge.widgets import HeavySelect2MultipleWidget
 from judge.models.notification import Notification, NotificationCategory
 
 
-def add_ticket_notifications(users, author, link, ticket):
+def add_ticket_notifications(users, author, link, ticket, message_id=None):
     html = f'<a href="{link}">{ticket.linked_item}</a>'
     users = set(users)
     if author in users:
@@ -55,6 +62,7 @@ def add_ticket_notifications(users, author, link, ticket):
         category=NotificationCategory.TICKET,
         html_link=html,
         author=author,
+        extra_data={"ticket_id": ticket.pk, "message_id": message_id},
     )
 
 
@@ -202,6 +210,108 @@ class ContestTicketContext:
         return context
 
 
+def post_ticket_reply(ticket, profile, body):
+    message = TicketMessage.objects.create(user=profile, body=body, ticket=ticket)
+
+    link = "%s#message-%d" % (reverse("ticket", args=[ticket.id]), message.id)
+
+    notify_list = list(chain(ticket.assignees.all(), [ticket.user]))
+    add_ticket_notifications(notify_list, message.user, link, ticket, message.pk)
+
+    if event.real:
+        event.post(
+            "tickets",
+            {
+                "type": "ticket-message",
+                "id": ticket.id,
+                "message": message.id,
+                "user": ticket.user_id,
+                "assignees": list(ticket.assignees.values_list("id", flat=True)),
+            },
+        )
+        event.post(
+            "ticket-%d" % ticket.id,
+            {
+                "type": "ticket-message",
+                "message": message.id,
+            },
+        )
+    return link
+
+
+@method_decorator(never_cache, name="dispatch")
+class ContestTicketInbox(LoginRequiredMixin, View):
+    """Private questions for the live participant, separate from the staff queue."""
+
+    @cached_property
+    def tickets(self):
+        part = self.request.participation
+        if not (
+            part
+            and part.live
+            and part.contest.key == self.kwargs["contest"]
+            and part.contest.use_clarifications
+            and part.contest.can_see_problems(self.request.user)
+        ):
+            raise PermissionDenied()
+        return participant_tickets(part)
+
+    def get_thread(self):
+        try:
+            pk = int(self.request.GET["ticket"])
+        except (KeyError, ValueError):
+            raise Http404()
+        if not 0 < pk < 2**63:
+            raise Http404()
+        return get_object_or_404(self.tickets, pk=pk)
+
+    def get(self, request, **kwargs):
+        if "ticket" in request.GET:
+            return self.render_inbox(ticket=self.get_thread())
+        tickets = list(
+            self.tickets.annotate(last_id=Max("message__id"))
+            .order_by("-last_id")
+            .prefetch_related("linked_item")
+        )
+        messages = TicketMessage.objects.in_bulk(
+            [t.last_id for t in tickets if t.last_id]
+        )
+        Problem.prefetch_cache_i18n_name(
+            request.LANGUAGE_CODE, *{ticket.object_id for ticket in tickets}
+        )
+        for ticket in tickets:
+            ticket.latest = messages.get(ticket.last_id)
+        return self.render_inbox(tickets=tickets)
+
+    def post(self, request, **kwargs):
+        ticket = self.get_thread()
+        if not ticket.is_open or request.profile.mute:
+            raise PermissionDenied()
+        form = TicketCommentForm(request.POST)
+        if not form.is_valid():
+            return JsonResponse({"errors": form.errors}, status=400)
+        post_ticket_reply(ticket, request.profile, form.cleaned_data["body"])
+        return self.render_inbox(ticket=ticket)
+
+    def render_inbox(self, *, ticket=None, tickets=None):
+        part = self.request.participation
+        replies = unread_ticket_replies(part)
+        context = {
+            "contest": part.contest,
+            "problem_labels": contest_problem_labels(part.contest),
+            "tickets": tickets,
+            "unread": {r["ticket"] for r in replies},
+            "ticket": ticket,
+            "ticket_messages": (
+                ticket.messages.select_related("user__user").order_by("pk")
+                if ticket
+                else ()
+            ),
+        }
+        html = get_template("ticket/inbox.html").render(context, self.request)
+        return JsonResponse({"html": html, "replies": replies})
+
+
 class TicketView(
     TitleMixin,
     LoginRequiredMixin,
@@ -214,42 +324,13 @@ class TicketView(
     context_object_name = "ticket"
 
     def form_valid(self, form):
-        message = TicketMessage(
-            user=self.request.profile,
-            body=form.cleaned_data["body"],
-            ticket=self.object,
+        link = post_ticket_reply(
+            self.object, self.request.profile, form.cleaned_data["body"]
         )
-        message.save()
-
-        link = "%s#message-%d" % (reverse("ticket", args=[self.object.id]), message.id)
-
-        notify_list = list(chain(self.object.assignees.all(), [self.object.user]))
-        add_ticket_notifications(notify_list, message.user, link, self.object)
-
-        if event.real:
-            event.post(
-                "tickets",
-                {
-                    "type": "ticket-message",
-                    "id": self.object.id,
-                    "message": message.id,
-                    "user": self.object.user_id,
-                    "assignees": list(
-                        self.object.assignees.values_list("id", flat=True)
-                    ),
-                },
-            )
-            event.post(
-                "ticket-%d" % self.object.id,
-                {
-                    "type": "ticket-message",
-                    "message": message.id,
-                },
-            )
         if self.ticket_contest:
             # Only the host's redirect carries the contest navigation.
             return HttpResponseRedirect(
-                f"{self.request.path}?contest={self.ticket_contest.key}#message-{message.pk}"
+                link.replace("#", f"?contest={self.ticket_contest.key}#", 1)
             )
         return HttpResponseRedirect(link)
 

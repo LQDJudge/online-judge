@@ -1328,6 +1328,11 @@ urlpatterns = [
                     name="new_contest_clarification",
                 ),
                 re_path(
+                    r"^/my-tickets$",
+                    ticket.ContestTicketInbox.as_view(),
+                    name="contest_my_tickets",
+                ),
+                re_path(
                     r"^/clarification/ajax$",
                     contests.ContestClarificationAjax.as_view(),
                     name="contest_clarification_ajax",
