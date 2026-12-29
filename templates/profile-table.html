@@ -29,9 +29,7 @@
             <div
               title="{{_('Total points')}}"
             ><i class="fa fa-trophy darkcyan"></i> {{_('Points')}}</div>
-            <div class="user-info-body"><span title="{{ request.profile.performance_points|floatformat(2) }}">
-              {{ request.profile.performance_points|floatformat(0) }}
-            </span></div>
+            <div class="user-info-body">{{ request.profile.performance_points|format_points }}</div>
           </div>
           <div class="user-info">
             <div title="{{_('Rank by rating')}}"><i class="fa fa-globe peru" ></i> {{_('Rating')}} #</div>

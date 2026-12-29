@@ -115,10 +115,10 @@
               $td.text('-');
             } else if (pd.revealed) {
               var verdict = getVerdict(pd.final, p.max_points);
-              $td.addClass(verdict).text(formatScore(pd.final));
+              $td.addClass(verdict).text(formatPoints(pd.final));
             } else {
               $td.addClass('frozen');
-              $td.html('<span class="frozen-score">' + formatScore(pd.frozen) + '</span> <span class="frozen-indicator">?</span>');
+              $td.html('<span class="frozen-score">' + formatPoints(pd.frozen) + '</span> <span class="frozen-indicator">?</span>');
             }
         // Track merged sum/max/colspan on merged cells for subtask merging
             if (p.mergedMaxTotal !== undefined) {
@@ -130,7 +130,7 @@
           }
 
           var $scoreCell = $('<td class="resolver-score-cell"></td>');
-          $scoreCell.append($('<span class="resolver-score-value"></span>').text(formatScore(user.currentTotal)));
+          $scoreCell.append($('<span class="resolver-score-value"></span>').text(formatPoints(user.currentTotal)));
           if (resolver.showCumtime) {
             $scoreCell.append($('<div class="resolver-solving-time"></div>').text(ContestResolver.formatCumtime(user.cumtime)));
           }
@@ -152,11 +152,6 @@
         return 'wrong';
       }
 
-      function formatScore(score) {
-        if (score === Math.floor(score)) return String(Math.floor(score));
-        return score.toFixed(2).replace(/\.?0+$/, '');
-      }
-
   // ----------------------------------------------------------------
   // Apply a single operation to the DOM
   // ----------------------------------------------------------------
@@ -173,9 +168,9 @@
             $cell.removeClass('frozen selected')
               .addClass(op.verdict)
               .addClass('cell-reveal-anim')
-              .html(formatScore(op.finalScore));
+              .html(formatPoints(op.finalScore));
 
-            $row.find('.resolver-score-value').text(formatScore(op.newTotal));
+            $row.find('.resolver-score-value').text(formatPoints(op.newTotal));
 
             setTimeout(function () {
               $cell.removeClass('cell-reveal-anim');
@@ -200,7 +195,7 @@
               // Update merged cell display
                   $mergedCell.removeClass('ac partial wrong improved resolver-empty');
                   $mergedCell.addClass(getVerdict(newSum, newMax))
-                    .text(formatScore(newSum))
+                    .text(formatPoints(newSum))
                     .addClass('cell-reveal-anim');
                   setTimeout(function () { $mergedCell.removeClass('cell-reveal-anim'); }, animationDuration);
                 }

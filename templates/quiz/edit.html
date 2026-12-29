@@ -507,7 +507,7 @@
         </div>
         <div class="quiz-info-item">
           <span class="quiz-info-label">{{ _('Total Points') }}</span>
-          <span class="quiz-info-value">{{ object.get_total_points() }}</span>
+          <span class="quiz-info-value">{{ object.get_total_points()|format_points }}</span>
         </div>
         <div class="quiz-info-item">
           <span class="quiz-info-label">{{ _('Time Limit') }}</span>

@@ -100,7 +100,7 @@
     <div class="contest-progress">
       <i class="fa fa-chart-line" aria-hidden="true"></i>
       <span>{{ _('Progress') }}:</span>
-      <strong>{{ progress.achieved|floatformat }} / {{ progress.total|floatformat }}</strong>
+      <strong>{{ progress.achieved|floatformat }} / {{ progress.total|format_points }}</strong>
     </div>
   {% endif %}
 {% endmacro %}

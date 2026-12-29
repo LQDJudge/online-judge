@@ -376,7 +376,7 @@
             <span class="question-type question-type-badge badge-{{ question.question_type }}">{{ question.get_question_type_display() }}</span>
           </div>
           <div class="question-points">
-            {{ assignment.points }} {{ _('points') }}
+            {{ assignment.points|format_points }} {{ _('points') }}
             <span id="save-status-{{ question.id }}" class="save-status"></span>
           </div>
         </div>

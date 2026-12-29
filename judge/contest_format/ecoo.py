@@ -2,7 +2,6 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import connection
-from django.template.defaultfilters import floatformat
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy
 
@@ -10,6 +9,7 @@ from judge.contest_format.base import MAX_FORMAT_BONUS_POINTS, MAX_PENALTY_MINUT
 from judge.contest_format.default import DefaultContestFormat
 from judge.contest_format.registry import register_contest_format
 from judge.timezone import from_database_time, to_database_time
+from judge.utils.points import format_points
 from judge.utils.timedelta import nice_repr
 
 
@@ -138,7 +138,10 @@ class ECOOContestFormat(DefaultContestFormat):
         if format_data:
             bonus = (
                 format_html(
-                    "<small> +{bonus}</small>", bonus=floatformat(format_data["bonus"])
+                    "<small> +{bonus}</small>",
+                    bonus=format_points(
+                        format_data["bonus"], self.contest.points_precision
+                    ),
                 )
                 if format_data.get("bonus")
                 else ""
@@ -147,7 +150,9 @@ class ECOOContestFormat(DefaultContestFormat):
                 participation,
                 contest_problem,
                 format_data,
-                points=floatformat(format_data["points"]),
+                points=format_points(
+                    format_data["points"], self.contest.points_precision
+                ),
                 extra=bonus,
                 time=nice_repr(
                     timedelta(seconds=format_data["time"]), "noday-no-seconds"

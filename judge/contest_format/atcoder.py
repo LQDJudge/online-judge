@@ -10,6 +10,7 @@ from judge.contest_format.base import MAX_PENALTY_MINUTES
 from judge.contest_format.default import DefaultContestFormat
 from judge.contest_format.registry import register_contest_format
 from judge.timezone import from_database_time, to_database_time
+from judge.utils.points import format_points
 from judge.utils.timedelta import nice_repr
 
 
@@ -129,7 +130,9 @@ class AtCoderContestFormat(DefaultContestFormat):
                 participation,
                 contest_problem,
                 format_data,
-                points=floatformat(format_data["points"]),
+                points=format_points(
+                    format_data["points"], self.contest.points_precision
+                ),
                 extra=penalty,
                 time=nice_repr(
                     timedelta(seconds=format_data["time"]), "noday-no-seconds"

@@ -27,11 +27,11 @@
         <div class="stat-label">{{ _('Submitted') }}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-value">{{ avg_score|round(1) if avg_score else '-' }}</div>
+        <div class="stat-value">{{ avg_score|format_points if avg_score is not none else '-' }}</div>
         <div class="stat-label">{{ _('Average Score') }}</div>
       </div>
       <div class="stat-card">
-        <div class="stat-value">{{ max_score_achieved|round(1) if max_score_achieved else '-' }}</div>
+        <div class="stat-value">{{ max_score_achieved|format_points if max_score_achieved is not none else '-' }}</div>
         <div class="stat-label">{{ _('Highest Score') }}</div>
       </div>
     </div>
@@ -52,7 +52,7 @@
             <td>{{ loop.index }}</td>
             <td>{{ assignment.question.title }}</td>
             <td><span class="question-type-badge badge-{{ assignment.question.question_type }}">{{ assignment.question.get_question_type_display() }}</span></td>
-            <td>{{ assignment.points }}</td>
+            <td>{{ assignment.points|format_points }}</td>
           </tr>
         {% endfor %}
       </tbody>
@@ -91,7 +91,7 @@
               </td>
               <td>
                 {% if attempt.is_submitted %}
-                  {{ attempt.score|round(1) if attempt.score else 0 }} / {{ attempt.max_score|round(1) if attempt.max_score else 0 }}
+                  {{ attempt.score|format_points if attempt.score else 0 }} / {{ attempt.max_score|format_points if attempt.max_score else 0 }}
                 {% else %}
                   -
                 {% endif %}

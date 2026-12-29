@@ -120,7 +120,7 @@
               </div>
               <div
                 class="score {% if percentage >= 90 %}perfect{% elif percentage >= 70 %}good{% elif percentage >= 50 %}average{% else %}poor{% endif %}">
-                {{ attempt.score|round(1) if attempt.score else 0 }} / {{ attempt.max_score|round(1) if attempt.max_score else
+                {{ attempt.score|format_points if attempt.score else 0 }} / {{ attempt.max_score|format_points if attempt.max_score else
                 0 }}
               </div>
               <span class="time">{{ relative_time(attempt.end_time, format=_("d/m/Y")) if attempt.end_time else '-' }}</span>

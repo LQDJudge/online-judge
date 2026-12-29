@@ -517,7 +517,7 @@
                 <a href="{{ url('course_lesson_detail', course.slug, lesson.id) }}">{{ lesson.title }}</a>
               </span>
               <span class="item-meta">
-                <span class="item-points">{{ lesson.points }}{{ _('p') }}</span>
+                <span class="item-points">{{ lesson.points|format_points }}{{ _('p') }}</span>
                 <span class="item-visibility {% if lesson.is_visible %}public{% else %}private{% endif %}" title="{% if lesson.is_visible %}{{ _('Public') }}{% else %}{{ _('Private') }}{% endif %}">
                   {% if lesson.is_visible %}
                     <i class="fa fa-globe"></i>

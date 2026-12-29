@@ -51,7 +51,7 @@
         <td class="pcode">
           <a class="pcodecell" href="{{ url('problem_detail', problem.code) }}">{{ problem.code }}</a>
         </td>
-        <td class="p">{{ contest_problem.points|floatformat }}{% if contest_problem.partial %}p{% endif %}</td>
+        <td class="p">{{ contest_problem.points|format_points }}{% if contest_problem.partial %}p{% endif %}</td>
         {% if not has_hidden_subtasks %}
           <td class="users">
             {% if problem.id in _result_hidden_problem_ids %}

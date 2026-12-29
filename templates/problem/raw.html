@@ -68,9 +68,9 @@
         <i class="fa fa-check"></i><span class="pi-name"> {{ _('Points:') }}</span>
         <span class="new-pi-value">
           {% if contest_problem %}
-            {{ contest_problem.points }} {% if contest_problem.partial %}(p){% endif %}
+            {{ contest_problem.points|format_points }} {% if contest_problem.partial %}(p){% endif %}
           {% else %}
-            {{ problem.points|floatformat }} {% if problem.partial %}(p){% endif %}
+            {{ problem.points|format_points }} {% if problem.partial %}(p){% endif %}
           {% endif %}
         </span>
       </span>

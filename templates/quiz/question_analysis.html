@@ -53,8 +53,8 @@
             <div class="stat-label">{{ _('Correct Rate') }}</div>
           </div>
           <div class="stat">
-            <div class="stat-value">{{ "%.1f"|format(stat.avg_points) if stat.avg_points is not none else '-' }}</div>
-            <div class="stat-label">{{ _('Avg Points') }} / {{ stat.max_points }}</div>
+            <div class="stat-value">{{ stat.avg_points|format_points if stat.avg_points is not none else '-' }}</div>
+            <div class="stat-label">{{ _('Avg Points') }} / {{ stat.max_points|format_points }}</div>
           </div>
         </div>
 

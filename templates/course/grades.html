@@ -30,7 +30,7 @@
                 <a {% if lesson.id not in locked_lesson_ids %}href="{{ lesson_grade_urls[lesson.id] }}"{% else %}aria-disabled="true" title="{{ _('Locked') }}"{% endif %}>
                   {% if lesson.id in locked_lesson_ids %}<i class="fa fa-lock" aria-label="{{ _('Locked') }}"></i>{% endif %}
                   L{{ loop.index }}
-                  <div class="point-denominator">{{lesson.points}}</div>
+                  <div class="point-denominator">{{lesson.points|format_points}}</div>
                 </a>
               </th>
             {% endfor %}
@@ -38,7 +38,7 @@
               <th class="points" title="{{course_contest.contest.name}}">
                 <a href="{{ contest_ranking_urls[course_contest.id] }}" target="_blank">
                   C{{ loop.index }}
-                  <div class="point-denominator">{{course_contest.points}}</div>
+                  <div class="point-denominator">{{course_contest.points|format_points}}</div>
                 </a>
               </th>
             {% endfor %}
@@ -70,7 +70,7 @@
                   <a {% if lesson.id not in locked_lesson_ids %}href="{{ lesson_grade_urls[lesson.id] }}?focus={{ student.username }}"{% else %}aria-disabled="true" title="{{ _('Locked') }}"{% endif %}>
                     {% if val and val.get('is_result_hidden') %}?
                     {% elif val and val['total_points'] %}
-                      {{ (val['achieved_points'] / val['total_points'] * lesson.points) | floatformat(2) }}
+                      {{ (val['achieved_points'] / val['total_points'] * lesson.points)|format_points }}
                     {% else %}0{% endif %}
                   </a>
                 </td>
@@ -81,7 +81,7 @@
                   <a href="{{ contest_ranking_urls[course_contest.id] }}?user={{ student.username|urlencode }}">
                     {% if val and val.get('is_result_hidden') %}?
                     {% elif val and val['total_points'] %}
-                      {{ (val['achieved_points'] / val['total_points'] * course_contest.points) | floatformat(2) }}
+                      {{ (val['achieved_points'] / val['total_points'] * course_contest.points)|format_points }}
                     {% else %}
                       0
                     {% endif %}

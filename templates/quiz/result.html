@@ -39,7 +39,7 @@
       {% if not _is_result_hidden %}
         <div
           class="result-score {% if percentage >= 90 %}excellent{% elif percentage >= 70 %}good{% elif percentage >= 50 %}average{% else %}poor{% endif %}">
-          {{ attempt.score|round(1) if attempt.score else 0 }} / {{ attempt.max_score|round(1) if attempt.max_score else 0
+          {{ attempt.score|format_points if attempt.score else 0 }} / {{ attempt.max_score|format_points if attempt.max_score else 0
           }}
         </div>
         <div class="result-percentage">
@@ -98,13 +98,13 @@
               <div class="answer-status">
                 {% if answer.is_correct %}
                   <i class="fa fa-check-circle correct"></i>
-                  <span>{{ answer.points|round(1) }} / {{ answer._max_points|round(1) }} {{ _('points') }}</span>
+                  <span>{{ answer.points|format_points }} / {{ answer._max_points|format_points }} {{ _('points') }}</span>
                 {% elif answer.graded_at and answer.points > 0 %}
                   <i class="fa fa-adjust partial"></i>
-                  <span>{{ answer.points|round(1) }} / {{ answer._max_points|round(1) }} {{ _('points') }}</span>
+                  <span>{{ answer.points|format_points }} / {{ answer._max_points|format_points }} {{ _('points') }}</span>
                 {% elif answer.graded_at %}
                   <i class="fa fa-times-circle incorrect"></i>
-                  <span>{{ answer.points|round(1) }} / {{ answer._max_points|round(1) }} {{ _('points') }}</span>
+                  <span>{{ answer.points|format_points }} / {{ answer._max_points|format_points }} {{ _('points') }}</span>
                 {% else %}
                   <i class="fa fa-clock-o pending"></i>
                   <span>{{ _('Pending grading') }}</span>

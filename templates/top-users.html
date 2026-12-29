@@ -76,7 +76,7 @@
                 <tr>
                   <td class="leaderboard-rank"><b>{{ loop.index }}</b></td>
                   <td class="leaderboard-user">{{ link_user(user) }}</td>
-                  <td class="leaderboard-value">{{ user.performance_points|floatformat(0) }}</td>
+                  <td class="leaderboard-value">{{ user.performance_points|format_points }}</td>
                 </tr>
               {% endfor %}
             </tbody>

@@ -34,7 +34,7 @@
           {% if _is_result_hidden %}
             ?
           {% elif best_attempt %}
-            {{ best_attempt.score|round(1) }}{% if best_attempt.max_score is not none %} / {{ best_attempt.max_score|round(1) }}{% endif %}
+            {{ best_attempt.score|format_points }}{% if best_attempt.max_score is not none %} / {{ best_attempt.max_score|format_points }}{% endif %}
           {% else %}
             -
           {% endif %}
@@ -60,7 +60,7 @@
             {% if _is_result_hidden %}
               ?
             {% elif attempt.is_submitted %}
-              {{ attempt.score|round(1) if attempt.score else 0 }} / {{ attempt.max_score|round(1) if attempt.max_score else 0 }}
+              {{ attempt.score|format_points if attempt.score else 0 }} / {{ attempt.max_score|format_points if attempt.max_score else 0 }}
             {% else %}
               -
             {% endif %}

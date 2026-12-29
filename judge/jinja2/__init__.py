@@ -11,6 +11,7 @@ from django.conf import settings
 from judge.highlight_code import highlight_code
 from judge.models.recap import recap_available
 from judge.user_translations import gettext
+from judge.utils.points import format_points
 from . import (
     camo,
     chat,
@@ -39,6 +40,7 @@ registry.filter("json_loads", json.loads)
 registry.filter("highlight", highlight_code)
 registry.filter("urlquote", quote)
 registry.filter("roundfloat", round)
+registry.filter("format_points", format_points)
 registry.function("inlinei18n", inlinei18n)
 registry.function("mptt_tree", get_cached_trees)
 registry.function("user_trans", gettext)

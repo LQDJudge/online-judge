@@ -42,7 +42,7 @@
               <th class="points quiz-col">
                 <a href="{{ url('lesson_quiz_detail', course.slug, lesson_quiz.lesson_id, lesson_quiz.quiz.code) }}" target="_blank">
                   {{ lesson_quiz.quiz.title }}
-                  <div class="point-denominator">{{ lesson_quiz.points }}</div>
+                  <div class="point-denominator">{{ lesson_quiz.points|format_points }}</div>
                 </a>
               </th>
             {% endfor %}
@@ -50,7 +50,7 @@
               <th class="points">
                 <a href="{{ url('problem_detail', lesson_problem.problem.code) }}" target="_blank">
                   {{ lesson_problem.problem.name }}
-                  <div class="point-denominator">{{ lesson_problem.score }}</div>
+                  <div class="point-denominator">{{ lesson_problem.score|format_points }}</div>
                 </a>
               </th>
             {% endfor %}
@@ -75,7 +75,7 @@
                      data-featherlight-variant="contest-tag-lightbox" href="#">
                     {% if quiz_grade and quiz_grade.get('is_result_hidden') %}?
                     {% elif quiz_grade and quiz_grade['achieved'] %}
-                      {{ quiz_grade['achieved'] | floatformat(2) }}
+                      {{ quiz_grade['achieved']|format_points }}
                     {% else %}
                       0
                     {% endif %}
@@ -90,7 +90,7 @@
                     {% if val and val['is_result_hidden'] %}
                       ?
                     {% elif val and val['case_total'] %}
-                      {{ (val['case_points'] / val['case_total'] * lesson_problem.score) | floatformat(2) }}
+                      {{ (val['case_points'] / val['case_total'] * lesson_problem.score)|format_points }}
                     {% else %}
                       0
                     {% endif %}

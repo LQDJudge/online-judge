@@ -23,7 +23,7 @@
           $row.find('.verification-status').text(submission.status);
           $row.find('.verification-result').text(submission.result || '');
           $row.find('.verification-points').text(
-            submission.case_points + ' / ' + submission.case_total
+            formatPoints(submission.case_points) + ' / ' + formatPoints(submission.case_total)
           );
           $row.toggleClass('verification-passed', !!submission.passed);
           if (submission.status === 'D' && submission.result !== 'AC') {
@@ -210,7 +210,7 @@
                 <td>{{ submission.language.key }}</td>
                 <td class="verification-status">{{ submission.status }}</td>
                 <td class="verification-result">{{ submission.result or '' }}</td>
-                <td class="verification-points">{{ submission.case_points }} / {{ submission.case_total }}</td>
+                <td class="verification-points">{{ submission.case_points|format_points }} / {{ submission.case_total|format_points }}</td>
               </tr>
             {% endfor %}
           </tbody>

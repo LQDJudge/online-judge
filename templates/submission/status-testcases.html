@@ -37,13 +37,13 @@
         {% if is_full_result_hidden or batch.id in hidden_subtasks %}
           <div style="margin-top: 0.5em;">
             {% if batch.id %}
-              <b>{{ _('Batch ') }}#{{ batch.id }} (??? / {{batch.total|floatformat}})</b>
+              <b>{{ _('Batch ') }}#{{ batch.id }} (??? / {{batch.total|format_points}})</b>
             {% endif %}
           </div>
         {% else %}
           <div style="margin-top: 0.5em;">
             {% if batch.id %}
-              <b>{{ _('Batch ') }}#{{ batch.id }} ({{batch.points|floatformat}} / {{batch.total|floatformat}}): </b>
+              <b>{{ _('Batch ') }}#{{ batch.id }} ({{batch.points|format_points}} / {{batch.total|format_points}}): </b>
             {% endif %}
             {% for case in batch.cases %}
               <span class="case-{{ case.status }} case-icons">
@@ -74,19 +74,19 @@
               <td><span class="col-title">{{_('Overall: ')}}</span>
                 {% if request.in_contest and submission.contest_or_none %}
                   {% with contest=submission.contest_or_none %}
-                    {{ _('%(points)s/%(total)s', points=contest.points|roundfloat(3),
-                    total=contest.problem.points|floatformat(-1)) }}
+                    {{ _('%(points)s/%(total)s', points=contest.points|format_points(3),
+                    total=contest.problem.points|format_points) }}
                   {% endwith %}
                 {% else %}
-                  {{ _('%(points)s/%(total)s', points=submission.points|roundfloat(3),
-                  total=submission.problem.points|floatformat(-1)) }}
+                  {{ _('%(points)s/%(total)s', points=submission.points|format_points(3),
+                  total=submission.problem.points|format_points) }}
                 {% endif %}
               </td>
 
               <td><span class="case-{{submission.result}}">{{submission.long_status}}</span></td>
 
               <td><span class="col-title">{{_('Point: ')}}</span>
-                {{ submission.case_points|floatformat(1) }}/{{ submission.case_total|floatformat(0) }}
+                {{ submission.case_points|format_points }}/{{ submission.case_total|format_points }}
 
               </td>
 
@@ -124,7 +124,7 @@
                     <span class="col-title">
                       {{_('Point')}}:
                     </span>
-                    {{ _('%(points)s/%(total)s', points=batch.points|floatformat(1), total=batch.total|floatformat(0)) }}
+                    {{ _('%(points)s/%(total)s', points=batch.points|format_points, total=batch.total|format_points) }}
                   </td>
                   <td></td>
                   <td></td>
@@ -153,9 +153,9 @@
 
                   <td><span class="col-title">{{_('Point')}}: </span>
                     {%- if batch.scoring == 'min' -%}
-                      {{ ((case.points / case.total) if case.total else 0)|floatformat }}/1
+                      {{ ((case.points / case.total) if case.total else 0)|format_points }}/1
                     {%- else -%}
-                      {{ case.points|floatformat }}/{{ case.total|floatformat }}
+                      {{ case.points|format_points }}/{{ case.total|format_points }}
                     {%- endif -%}
                   </td>
                   <td>

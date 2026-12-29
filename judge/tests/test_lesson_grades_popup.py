@@ -269,7 +269,7 @@ class LessonGradesPopupTest(TestCase):
         )
         self.assertEqual(lesson_resp.status_code, 200)
         self.assertContains(lesson_resp, "? / 100")
-        self.assertNotContains(lesson_resp, "100.0 / 100")
+        self.assertNotContains(lesson_resp, "100 / 100")
 
     # --- hidden lesson is 404 for a non-editor ---
     def test_hidden_lesson_404_for_non_editor(self):
