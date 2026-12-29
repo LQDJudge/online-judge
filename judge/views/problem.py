@@ -1197,7 +1197,6 @@ def editor_context(request, problem, form=None):
         "live_events": settings.EVENT_DAEMON_USE,
         "no_judges": not form.fields["language"].queryset,
         "run_label": pgettext("editor action", "Run"),
-        "run_languages": invocation.LANGUAGES,
         "run_cooldown": settings.INVOCATION_COOLDOWN,
         "ACE_URL": settings.ACE_URL,
         "default_lang": default_lang,
@@ -1210,7 +1209,7 @@ def editor_context(request, problem, form=None):
 
 def previous_editor_attempt(profile, problem, participation, form):
     language = form.cleaned_data["language"]
-    if language.key in ("OUTPUT", "SCAT"):
+    if language.requires_upload:
         # These store an upload URL, not the submitted file contents.
         return None
     attempts = Submission.objects.filter(

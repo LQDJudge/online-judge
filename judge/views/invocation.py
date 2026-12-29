@@ -43,11 +43,11 @@ def start(request, code):
                 (policy["next_valid_submit_time"] - timezone.now()).total_seconds()
             )
         key = request.POST.get("language")
-        if key not in invocation.LANGUAGES:
-            return JsonResponse({"status": "UNSUPPORTED"}, status=400)
         language = problem.usable_languages.filter(key=key).first()
-        if not language:
+        if not language or language.key != key:
             return JsonResponse({"status": "UNAVAILABLE"}, status=400)
+        if language.requires_upload:
+            return JsonResponse({"status": "UNSUPPORTED"}, status=400)
         source = request.POST.get("source", "")
         stdin = request.POST.get("stdin", "")
         if (

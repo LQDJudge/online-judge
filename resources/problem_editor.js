@@ -57,7 +57,7 @@ $(function () {
         filename.textContent = extension ? (extension === 'java' ? 'Main.java' : 'main.' + extension) : original;
         renderSubmit();
         if (!run) return;
-        const runnable = option && option.dataset.runnable === '1';
+        const runnable = option && option.dataset.upload === '0';
         const seconds = Math.max(0, Math.ceil((readyAt - Date.now()) / 1000));
         box.hidden = toggle.hidden = !runnable && !job;
         if (note) note.hidden = !runnable;
@@ -110,7 +110,7 @@ $(function () {
         const option = language.selectedOptions[0];
         const id = language.value;
         const runtime = option.dataset.runtime;
-        const upload = runtime === 'OUTPUT' || runtime === 'SCAT';
+        const upload = option.dataset.upload === '1';
         if (!initial) {
             saveDraft();
             file.value = '';

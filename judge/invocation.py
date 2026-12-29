@@ -4,9 +4,6 @@ from uuid import uuid4
 
 from judge.judgeapi import judge_request
 
-LANGUAGES = frozenset(
-    "C C11 C23 CPP03 CPP11 CPP14 CPP17 CPP20 CPP23 PY3 JAVA JAVA8".split()
-)
 MAX_INPUT = 256 * 1024
 
 

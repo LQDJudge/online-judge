@@ -14,6 +14,7 @@ from judge.bridge.judge_list import JudgeList
 from judge.models import (
     Comment,
     CommentLock,
+    Language,
     ContestParticipation,
     ContestSubmission,
     ProblemData,
@@ -646,6 +647,31 @@ class EditorRunTests(TestCase):
             self.assertEqual(self.client.post(self.url, self.data).status_code, 202)
         self.problem.banned_users.add(self.user)
         self.assertEqual(self.client.post(self.url, self.data).status_code, 403)
+
+    @patch("judge.invocation.bridge", return_value={"status": "QUEUED"})
+    def test_run_uses_grading_languages_and_skips_uploads(self, bridge):
+        self.join()
+        for key in ("PYPY3", "SCAT", "OUTPUT"):
+            language = Language.objects.create(key=key, name=key, common_name=key)
+            self.judge.runtimes.add(language)
+            data = {**self.data, "language": key}
+            self.assertEqual(self.client.post(self.url, data).status_code, 400)
+            self.problem.allowed_languages.add(language)
+
+        page = BeautifulSoup(self.client.get(self.submit).content, "html.parser")
+        for key in ("SCAT", "OUTPUT"):
+            option = page.select_one(f'option[data-runtime="{key}"]')
+            self.assertEqual(option["data-upload"], "1")
+            response = self.client.post(self.url, {**self.data, "language": key})
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.json()["status"], "UNSUPPORTED")
+        bridge.assert_not_called()
+
+        option = page.select_one('option[data-runtime="PYPY3"]')
+        self.assertEqual(option["data-upload"], "0")
+        data = {**self.data, "language": "PYPY3"}
+        self.assertEqual(self.client.post(self.url, data).status_code, 202)
+        self.assertEqual(bridge.call_args.args[0]["request"]["language"], "PYPY3")
 
     def test_spectator_cannot_use_editor_as_bypass(self):
         self.join(ContestParticipation.SPECTATE)
