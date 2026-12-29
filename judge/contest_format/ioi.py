@@ -76,6 +76,11 @@ class IOIContestFormat(DefaultContestFormat):
             return 0
         return super().compute_cumtime(format_data, entries)
 
+    def first_solve_field(self, show_final):
+        if not self.config["cumtime"]:
+            return None
+        return "format_data_final" if show_final else "format_data"
+
     def display_user_problem(self, participation, contest_problem, show_final=False):
         if contest_problem.quiz_id:
             format_key = f"quiz_{contest_problem.id}"

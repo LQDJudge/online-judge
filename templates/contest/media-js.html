@@ -4,53 +4,6 @@
     return parseFloat(text.replace(',', '.'));
   }
 
-  function scoretimeComparison(sub1, sub2) {
-    if (!sub2) return true;
-    // Higher score wins, or same score with faster time (lower seconds) wins
-    return sub1['score'] > sub2['score'] || (sub1['score'] === sub2['score'] && sub1['time'] < sub2['time']);
-  }
-
-  function highlightFirstSolve() {
-    // bucket to store submissions by problems
-    let bestSubmissions = {};
-
-    // get information
-    $('td a').each(function() {
-      var $anchor = $(this);
-      var link = $anchor.attr('data-featherlight');
-      if (link && link.includes('submissions')) {
-        let linkElements = link.split('/');
-
-        // get information
-        let problem = linkElements[linkElements.length - 2];
-        let scoreText = getCellScore($anchor);
-        let score = parseRankingPoints(scoreText);
-
-        // get time from data-time attribute (in seconds)
-        let $solvingTime = $anchor.find('.solving-time');
-        let time = $solvingTime.data('time');
-
-        if (time !== undefined && score) {
-          let curSubmission = {
-            'td': $anchor.parent(),
-            'score': score,
-            'time': time
-          };
-
-          // update best submissions
-          let curBest = bestSubmissions[problem];
-
-          if (scoretimeComparison(curSubmission, curBest)) {
-            bestSubmissions[problem] = curSubmission;
-          }
-        }
-      }
-    });
-    for (let problem in bestSubmissions) {
-      bestSubmissions[problem]['td'].addClass('first-solve');
-    }
-  }
-
   function get_initial_rank() {
     var ranks = $('.rank-td').map(function() {return this.innerHTML}).get();
     var usernames = $('.user-name .rating a').map(function() {return this.text}).get();
@@ -328,7 +281,6 @@
         if (opts.page) window.currentPage = opts.page;
         if (opts.search !== undefined) window.currentSearch = opts.search;
 
-        highlightFirstSolve();
         if (isLiveRefresh && Object.keys(oldSnap).length > 0) {
           apply_ranking_animations(oldSnap);
         }
@@ -429,7 +381,6 @@
       }
     });
 
-    highlightFirstSolve();
     get_initial_rank();
 
     {% if participation_tab %}

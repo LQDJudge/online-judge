@@ -173,13 +173,109 @@ class ContestRankingHiddenCellTest(TestCase):
         self.assertContains(empty, "No participants match your filters.")
 
     def _rank_cells(self, route="contest_ranking", **params):
+        table = self._ranking(route, **params)
+        return [cell.get_text(" ", strip=True) for cell in table.select(".rank-td")]
+
+    def _ranking(self, route="contest_ranking", **params):
         response = self.client.get(reverse(route, args=[self.contest.key]), params)
         self.assertEqual(response.status_code, 200)
-        table = BeautifulSoup(response.content, "html.parser")
-        return [
-            cell.get_text(" ", strip=True)
-            for cell in table.select("#users-table .rank-td")
-        ]
+        return BeautifulSoup(response.content, "html.parser").select_one("#users-table")
+
+    def _show_problem(self):
+        # Preserve the fixture's precomputed scores without raw submissions.
+        self.cp.is_result_hidden = False
+        self.cp.save(update_fields=["is_result_hidden"], recompute_participations=False)
+
+    @patch("judge.views.contests.RANKING_PAGE_SIZE", 1)
+    def test_best_cell_survives_pagination_filters_and_pinning(self):
+        self._show_problem()
+        key = str(self.cp.id)
+        other = self._profile("leader")
+        ContestParticipation.objects.create(
+            contest=self.contest,
+            user=other,
+            score=200,
+            format_data={key: {"points": 100, "time": 1}},
+        )
+        # The lower-ranked participant solved this problem first, at second 0.
+        self.assertFalse(self._ranking().select(".first-solve"))
+        self.assertTrue(self._ranking(page=2, ajax=1).select_one("td.first-solve"))
+        self.client.force_login(self.user.user)
+        table = self._ranking()
+        self.assertEqual(len(table.select("td.first-solve")), 1)
+        self.assertTrue(table.select_one(".pinned-row td.first-solve"))
+        for params in ({"search": "leader"}, {"favorites": other.id}):
+            table = self._ranking(ajax=1, **params)
+            self.assertTrue(table.select_one("td.full-score"))
+            self.assertFalse(table.select(".first-solve"))
+        with patch.object(Profile, "get_following_ids", return_value=[other.id]):
+            self.assertFalse(self._ranking(friend=1).select(".first-solve"))
+
+    def test_best_cell_uses_displayed_score_then_seconds_then_ranking_order(self):
+        self._show_problem()
+        key = str(self.cp.id)
+        self.part.format_data = {key: {"points": 49.994, "time": 1.2}}
+        self.part.save(update_fields=["format_data"])
+        virtual = ContestParticipation.objects.create(
+            contest=self.contest,
+            user=self.user,
+            score=100,
+            virtual=1,
+            format_data={key: {"points": 49.99, "time": 1.8}},
+        )
+        # Both times and scores display identically. The virtual row ranks first.
+        for include_virtual, winner in ((0, self.part), (1, virtual)):
+            table = self._ranking(virtual=include_virtual, ajax=1)
+            cells = table.select(".first-solve a")
+            self.assertEqual(len(cells), 1)
+            self.assertIn(f"/{winner.id}/", cells[0]["data-featherlight"])
+        virtual.format_data = {key: {"points": 49.98, "time": 0}}
+        virtual.save(update_fields=["format_data"])
+        cell = self._ranking(virtual=1).select_one(".first-solve a")
+        self.assertIn(f"/{self.part.id}/", cell["data-featherlight"])
+
+    def test_hidden_problem_only_highlights_on_authorized_final_ranking(self):
+        self.contest.authors.add(self.user)
+        self.client.force_login(self.user.user)
+        for ajax in (0, 1):
+            public = self._ranking(ajax=ajax)
+            self.assertFalse(public.select(".first-solve"))
+            self.assertEqual(
+                public.select_one("td.problem-score-col").get_text(strip=True), "?"
+            )
+            final = self._ranking("contest_final_ranking", ajax=ajax)
+            self.assertTrue(final.select_one("td.first-solve"))
+
+    def test_frozen_public_winner_is_independent_of_final_data(self):
+        self._show_problem()
+        self.contest.format_name = "ioi16"
+        self.contest.format_config = {"cumtime": True}
+        self.contest.freeze_after = timezone.timedelta(minutes=30)
+        self.contest.save()
+        self.contest.authors.add(self.user)
+        self.client.force_login(self.user.user)
+        key = str(self.cp.id)
+        self.part.format_data = {key: {"points": 40, "time": 60, "frozen": True}}
+        self.part.format_data_final = {key: {"points": 60, "time": 1900}}
+        self.part.save(update_fields=["format_data", "format_data_final"])
+        other = ContestParticipation.objects.create(
+            contest=self.contest,
+            user=self._profile("late"),
+            format_data={key: {"points": 0, "time": 0, "frozen": True}},
+            format_data_final={key: {"points": 100, "time": 2000}},
+        )
+        public = self._ranking(ajax=1)
+        self.assertEqual(len(public.select(".first-solve")), 1)
+        self.assertTrue(
+            public.select_one(f'tr[data-id="{self.user.id}"] .frozen.first-solve')
+        )
+        self.assertFalse(public.select(".solving-time[data-time='2000']"))
+        final = self._ranking("contest_final_ranking")
+        self.assertTrue(final.select_one(f'tr[data-id="{other.user_id}"] .first-solve'))
+        self.contest.format_config = {"cumtime": False}
+        self.contest.save()
+        self.assertFalse(self._ranking().select(".first-solve"))
+        self.assertFalse(self._ranking("contest_final_ranking").select(".first-solve"))
 
     def test_search_keeps_overall_ranks_and_ties_across_filters(self):
         self.client.force_login(self.user.user)
@@ -229,6 +325,8 @@ class ContestRankingHiddenCellTest(TestCase):
         self.user.save(update_fields=["current_contest"])
         self.client.force_login(self.user.user)
         self.assertEqual(self._rank_cells(search="rkuser", ajax=1), ["???"])
+        self._show_problem()
+        self.assertFalse(self._ranking(ajax=1).select(".first-solve"))
 
     def test_filtered_final_rank_uses_final_scores_only_for_managers(self):
         self.contest.authors.add(self.user)
