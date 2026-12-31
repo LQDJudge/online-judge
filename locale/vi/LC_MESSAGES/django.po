@@ -23732,7 +23732,7 @@ msgstr ""
 msgid "The seasonal theme will also lose its background."
 msgstr "Giao diện ngày lễ cũng sẽ mất hình nền."
 
-msgid "One last contest together"
+msgid "One last contest together in 2026"
 msgstr "Khép lại 2026 cùng nhau"
 
 msgid "Goodbye 2026 participants"
