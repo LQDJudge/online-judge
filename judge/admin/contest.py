@@ -585,9 +585,25 @@ class ContestParticipationAdmin(admin.ModelAdmin):
             )
         )
 
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        if obj and obj.contest.disqualifications_locked_for(request.user):
+            # Keep the decision attached to the same official or virtual attempt.
+            return (*fields, "is_disqualified", "contest", "user", "virtual")
+        return fields
+
     def save_model(self, request, obj, form, change):
+        # Also check the destination contest on add and reassignment.
+        dq_changed = "is_disqualified" in form.changed_data
+        moving_dq = obj.is_disqualified and (
+            not change or "contest" in form.changed_data
+        )
+        if (dq_changed or moving_dq) and obj.contest.disqualifications_locked_for(
+            request.user
+        ):
+            raise PermissionDenied
         super().save_model(request, obj, form, change)
-        if form.changed_data and "is_disqualified" in form.changed_data:
+        if dq_changed:
             obj.set_disqualified(obj.is_disqualified)
 
     def recalculate_results(self, request, queryset):
