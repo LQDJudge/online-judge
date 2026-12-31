@@ -76,7 +76,6 @@ def seasonal_context(request):
     return {
         "season": ACTIVE_SEASON,
         "season_year": NEW_YEAR if ACTIVE_SEASON == "new_year" else None,
-        "season_icons": (ACTIVE_SEASON or "").replace("_", "-"),
         "season_effect": SEASONS[ACTIVE_SEASON][1] if key else "none",
         "seasonal_mode": active,
         "seasonal_path": path if url else "",

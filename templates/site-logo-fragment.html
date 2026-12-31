@@ -11,7 +11,7 @@
 {% else %}
   {% set logo = 'icons/logo.svg' %}
   {% if season %}
-    {% set logo = 'icons/' ~ season_icons ~ '/logo-dark.svg' if use_darkmode else 'icons/' ~ season_icons ~ '/logo-light.svg' %}
+    {% set logo = 'icons/christmas/logo-dark.svg' if use_darkmode else 'icons/christmas/logo-light.svg' %}
   {% endif %}
   <img src="{{ static(logo) }}" alt="{{ SITE_NAME }}" height="44"
        onerror="this.src=&quot;{{ static('icons/logo.png') }}&quot;; this.onerror=null" style="border: none">

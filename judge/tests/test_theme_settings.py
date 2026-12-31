@@ -242,7 +242,9 @@ class ThemeSettingsSampleBackgroundTest(TestCase):
             with patch("judge.utils.theme.ACTIVE_SEASON", "christmas"):
                 client.post(toggle, {"state": "off"})
             page = client.get(reverse("user_list"))
-            self.assertContains(page, "icons/new-year/")
+            self.assertContains(page, "icons/new-year/popper.svg")
+            self.assertContains(page, "icons/christmas/icon.svg")
+            self.assertContains(page, "icons/christmas/logo-light.svg")
             self.assertContains(page, 'data-year="%s"' % NEW_YEAR)
             self.assertContains(page, 'window.DYNAMIC_EFFECT = "fireflies"')
             self.assertNotContains(page, "christmas.js")
