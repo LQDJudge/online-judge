@@ -337,6 +337,9 @@ class Submission(models.Model):
             models.Index(fields=["problem", "user", "-points"]),
             models.Index(fields=["contest_object", "problem", "user", "-points"]),
             models.Index(fields=["language", "result"]),
+            models.Index(
+                fields=["status", "result"], name="judge_sub_status_result_idx"
+            ),
             models.Index(fields=["problem", "result", "points"]),
         ]
 

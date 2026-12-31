@@ -10,7 +10,7 @@ from django.core.files.storage import default_storage
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.exceptions import PermissionDenied
 from django.db.models import Prefetch, prefetch_related_objects
-from django.db.models import Q
+from django.db.models import OuterRef, Q, Subquery
 from django.http import Http404
 from django.http import HttpResponse
 from django.http import HttpResponseBadRequest
@@ -479,42 +479,27 @@ class SubmissionsListBase(DiggPaginatorMixin, TitleMixin, ListView):
     def access_check(self, request):
         pass
 
-    def get_status_filter(self):
-        submission_results = {i for i, _ in Submission.RESULT}
-        submission_statuses = {i for i, _ in Submission.STATUS}
-        selected_results = [
-            status for status in self.selected_statuses if status in submission_results
-        ]
-        selected_statuses = [
-            status
-            for status in self.selected_statuses
-            if status in submission_statuses and status not in submission_results
-        ]
-
-        status_filter = Q(pk__in=[])
-        if selected_results:
-            status_filter |= Q(result__in=selected_results)
-        if selected_statuses:
-            status_filter |= Q(status__in=selected_statuses)
-        return status_filter
-
     def apply_status_filter(self, queryset):
-        status_filter = self.get_status_filter()
-        hidden_filter = Q(
-            pk__in=hidden_result_submission_ids(
-                self.request.user, include_subtasks=True
+        status_filter = _get_status_filter(self.selected_statuses)
+        hidden_ids = hidden_result_submission_ids(
+            self.request.user, include_subtasks=True
+        )
+        if hidden_ids.query.is_empty():
+            return queryset.filter(status_filter)
+        show_hidden = HIDDEN_RESULT_STATUS in self.selected_statuses
+        if show_hidden and len(set(self.selected_statuses)) == 1:
+            return queryset.filter(pk__in=hidden_ids)
+
+        # MariaDB can materialize millions of rows for NOT IN or NOT EXISTS
+        # before LIMIT. A scalar lookup uses the unique submission_id index.
+        queryset = queryset.alias(
+            hidden_submission=Subquery(
+                hidden_ids.filter(submission_id=OuterRef("pk"))[:1]
             )
         )
-        visible_filter = ~hidden_filter
-        show_hidden = HIDDEN_RESULT_STATUS in self.selected_statuses
-        has_real_status = any(
-            status != HIDDEN_RESULT_STATUS for status in self.selected_statuses
-        )
-        if show_hidden and has_real_status:
-            return queryset.filter((status_filter & visible_filter) | hidden_filter)
         if show_hidden:
-            return queryset.filter(hidden_filter)
-        return queryset.filter(status_filter & visible_filter)
+            return queryset.filter(status_filter | Q(hidden_submission__isnull=False))
+        return queryset.filter(status_filter, hidden_submission__isnull=True)
 
     def get_queryset_without_status_filter(self):
         selected_statuses = self.selected_statuses
@@ -1454,38 +1439,25 @@ class SubmissionSourceFileView(View):
         return HttpResponseRedirect(default_storage.url(storage_path))
 
 
-def _get_global_hidden_submission_queryset(queryset, editable_contest_ids):
+def _get_global_hidden_counts(queryset, editable_contest_ids, contest_ids):
     if editable_contest_ids is None:
-        return queryset.none()
+        return {}
 
-    queryset = queryset.filter(
-        Q(contest__is_result_hidden=True)
-        | Q(contest_object__format_name__in=hidden_subtask_formats()),
-        contest__problem__problem__isnull=False,
-    )
+    queryset = queryset.filter(contest__problem__problem__isnull=False)
     if editable_contest_ids:
         queryset = queryset.exclude(
             contest__problem__contest_id__in=editable_contest_ids
         )
-    return queryset
 
-
-def _get_visible_result_data(queryset, hidden_queryset):
-    hidden_counts = _get_result_counts(hidden_queryset)
-    return (
-        _get_result_data(
-            _subtract_result_counts(_get_result_counts(queryset), hidden_counts)
-        ),
-        sum(hidden_counts.values()),
+    counts = _get_result_counts(queryset.filter(contest__is_result_hidden=True))
+    subtask_counts = _get_result_counts(
+        queryset.filter(
+            contest__is_result_hidden=False, contest_object_id__in=contest_ids
+        )
     )
-
-
-def _get_empty_result_data():
-    return _get_result_data(defaultdict(int))
-
-
-def _get_hidden_count(hidden_queryset):
-    return sum(_get_result_counts(hidden_queryset).values())
+    for result, count in subtask_counts.items():
+        counts[result] += count
+    return counts
 
 
 def _get_status_filter(statuses):
@@ -1511,23 +1483,39 @@ def _get_global_submission_result_data(statuses, languages, editable_contest_ids
     queryset = Submission.objects.all()
     if languages:
         queryset = queryset.filter(language_id__in=languages)
-    hidden_queryset = _get_global_hidden_submission_queryset(
-        queryset, editable_contest_ids
-    )
+    # MariaDB scans all contest submissions with a cross-table OR or an IN
+    # subquery. Materialize the small ID list so both counts can use indexes.
+    contest_ids = ()
+    if editable_contest_ids is not None:
+        contest_ids = tuple(
+            Contest.objects.filter(format_name__in=hidden_subtask_formats())
+            .order_by()
+            .values_list("pk", flat=True)
+        )
 
-    if statuses:
-        status_filter = _get_status_filter(statuses)
-        show_hidden = HIDDEN_RESULT_STATUS in statuses
-        has_real_status = any(status != HIDDEN_RESULT_STATUS for status in statuses)
-        if has_real_status:
-            queryset = queryset.filter(status_filter)
-            hidden_status_queryset = hidden_queryset.filter(status_filter)
-            result, _ = _get_visible_result_data(queryset, hidden_status_queryset)
-        else:
-            result = _get_empty_result_data()
-        hidden_count = _get_hidden_count(hidden_queryset) if show_hidden else 0
+    show_hidden = HIDDEN_RESULT_STATUS in statuses
+    hidden_count = 0
+    if show_hidden:
+        # Mixed filters include all hidden submissions regardless of verdict.
+        hidden_count = sum(
+            _get_global_hidden_counts(
+                queryset, editable_contest_ids, contest_ids
+            ).values()
+        )
+
+    if not statuses or any(status != HIDDEN_RESULT_STATUS for status in statuses):
+        if statuses:
+            queryset = queryset.filter(_get_status_filter(statuses))
+        hidden_counts = _get_global_hidden_counts(
+            queryset, editable_contest_ids, contest_ids
+        )
+        if not statuses:
+            hidden_count = sum(hidden_counts.values())
+        result = _get_result_data(
+            _subtract_result_counts(_get_result_counts(queryset), hidden_counts)
+        )
     else:
-        result, hidden_count = _get_visible_result_data(queryset, hidden_queryset)
+        result = _get_result_data(defaultdict(int))
 
     if hidden_count:
         result["categories"].append(

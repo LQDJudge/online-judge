@@ -5,7 +5,9 @@ from io import StringIO
 from bs4 import BeautifulSoup
 
 from django.contrib.auth.models import AnonymousUser, User
+from django.db import connection
 from django.test import RequestFactory, TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -23,7 +25,7 @@ from judge.models import (
 )
 from judge.views.api.api_v1 import api_v1_contest_detail, api_v1_user_submissions
 from judge.views.problem import ProblemList
-from judge.views.submission import _get_global_submission_result_data
+from judge.views.submission import AllSubmissions, _get_global_submission_result_data
 
 
 class HiddenContestResultTest(TestCase):
@@ -239,6 +241,41 @@ class HiddenContestResultTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, f'id="{self.submission.id}"')
 
+    def test_global_status_lookup_preserves_hidden_and_non_contest_rows(self):
+        practice = Submission.objects.create(
+            user=self.profile,
+            problem=self.normal_problem,
+            language=self.language,
+            status="D",
+            result="WA",
+        )
+        view = AllSubmissions()
+        view.request = RequestFactory().get("/submissions/")
+        view.request.user = AnonymousUser()
+
+        def matching(*statuses):
+            view.selected_statuses = statuses
+            return set(
+                view.apply_status_filter(Submission.objects.all()).values_list(
+                    "id", flat=True
+                )
+            )
+
+        self.assertEqual(matching("AC"), {self.normal_submission.pk})
+        self.assertEqual(matching("AC", "WA"), {self.normal_submission.pk, practice.pk})
+        self.assertEqual(matching("WA", "HIDDEN"), {practice.pk, self.submission.pk})
+        self.assertEqual(matching("HIDDEN"), {self.submission.pk})
+        Contest.objects.filter(pk=self.contest.pk).update(format_name="ioi16")
+        self.assertEqual(matching("D"), {practice.pk})
+        self.assertEqual(
+            matching("AC", "HIDDEN"), {self.normal_submission.pk, self.submission.pk}
+        )
+        view.request.user = User(is_superuser=True, is_active=True)
+        self.assertEqual(
+            matching("AC"), {self.normal_submission.pk, self.submission.pk}
+        )
+        self.assertEqual(matching("WA", "HIDDEN"), {practice.pk})
+
     def test_submission_stats_show_hidden_bucket(self):
         self.client.force_login(self.user)
         response = self.client.get(
@@ -287,6 +324,32 @@ class HiddenContestResultTest(TestCase):
         self.assertEqual(categories["HIDDEN"], 1)
         self.assertEqual(categories["AC"], 1)
         self.assertEqual(data["results_json"]["total"], 2)
+
+    def test_global_hidden_subtasks_count_overlapping_rules_once(self):
+        Contest.objects.filter(pk=self.contest.pk).update(format_name="ioi16")
+        Submission.objects.filter(pk=self.normal_submission.pk).update(result="WA")
+
+        def stats(statuses, editable=()):
+            args = (statuses, (self.language.pk,), editable)
+            _get_global_submission_result_data.dirty(*args)
+            self.addCleanup(_get_global_submission_result_data.dirty, *args)
+            data = _get_global_submission_result_data(*args)
+            counts = {c["code"]: c["count"] for c in data["categories"]}
+            return data["total"], counts["AC"], counts["WA"], counts.get("HIDDEN", 0)
+
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(stats(()), (2, 0, 0, 2))
+        # Joining the contest table or nesting the format lookup in the
+        # aggregate makes MariaDB scan every contest submission.
+        contest_table = connection.ops.quote_name(Contest._meta.db_table)
+        for query in queries:
+            if "COUNT(" in query["sql"]:
+                self.assertNotIn(contest_table, query["sql"])
+        self.assertEqual(stats(("AC",)), (0, 0, 0, 0))
+        self.assertEqual(stats(("HIDDEN",)), (2, 0, 0, 2))
+        self.assertEqual(stats(("AC", "HIDDEN")), (2, 0, 0, 2))
+        self.assertEqual(stats((), (self.contest.pk,)), (2, 1, 1, 0))
+        self.assertEqual(stats((), None), (2, 1, 1, 0))
 
     def test_contest_editor_submission_stats_show_real_hidden_results(self):
         self.contest.authors.add(self.profile)
