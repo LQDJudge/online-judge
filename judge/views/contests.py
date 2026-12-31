@@ -1867,6 +1867,9 @@ class ContestRankingBase(ContestMixin, TitleMixin, DetailView):
         if not self.object.can_see_own_scoreboard(self.request.user):
             raise Http404()
 
+        context["can_manage_disqualifications"] = (
+            self.object.can_manage_disqualifications_by(self.request.user)
+        )
         users, problems = self.get_ranking_list()
         context["users"] = users
         context["problems"] = problems
@@ -2289,8 +2292,8 @@ class ContestParticipationList(LoginRequiredMixin, ContestRankingBase):
 class ContestParticipationDisqualify(ContestMixin, SingleObjectMixin, View):
     def get_object(self, queryset=None):
         contest = super().get_object(queryset)
-        if not contest.can_manage_activity_by(self.request.user):
-            raise Http404()
+        if not contest.can_manage_disqualifications_by(self.request.user):
+            raise PermissionDenied
         return contest
 
     def post(self, request, *args, **kwargs):
@@ -2312,8 +2315,8 @@ class ContestParticipationDisqualify(ContestMixin, SingleObjectMixin, View):
 class ContestBulkDisqualify(ContestMixin, SingleObjectMixin, View):
     def get_object(self, queryset=None):
         contest = super().get_object(queryset)
-        if not contest.can_manage_activity_by(self.request.user):
-            raise Http404()
+        if not contest.can_manage_disqualifications_by(self.request.user):
+            raise PermissionDenied
         return contest
 
     def post(self, request, *args, **kwargs):

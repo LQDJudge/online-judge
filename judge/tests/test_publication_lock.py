@@ -50,6 +50,7 @@ from judge.models import (
     Solution,
     BlogPost,
     Contest,
+    ContestParticipation,
     ContestPublicRequest,
     ContestProblem,
     ContestReviewRun,
@@ -1390,6 +1391,108 @@ class PublicationLockTest(TestCase):
             contest=contest, quiz=quiz, is_result_hidden=True, points=1, order=0
         )
         self.assertFalse(quiz.should_hide_result(self.author, contest_problem=item))
+
+    def test_ended_locked_contest_disqualification_controls(self):
+        now = timezone.now()
+        contest = Contest.objects.create(
+            key="lockedresults",
+            name="Locked results",
+            start_time=now - timedelta(hours=2),
+            end_time=now - timedelta(hours=1),
+            is_visible=True,
+            is_locked=True,
+        )
+        contest.authors.add(self.profile)
+        player = User.objects.create_user("locked_results_player")
+        profile, _ = Profile.objects.get_or_create(
+            user=player, defaults={"language": self.profile.language}
+        )
+        participation = contest.users.create(
+            user=profile, real_start=contest.start_time
+        )
+        ranking = reverse("contest_ranking", args=[contest.key])
+        single = reverse("contest_participation_disqualify", args=[contest.key])
+        bulk = reverse("contest_bulk_disqualify", args=[contest.key])
+        toggle = {"participation": participation.pk}
+        targets = {"usernames": player.username}
+
+        self.client.force_login(self.author)
+        page = self.client.get(ranking)
+        self.assertTrue(page.context["can_manage_contest_activity"])
+        self.assertNotContains(page, 'id="bulk-disqualify-btn"')
+        self.assertNotContains(page, 'id="bulk-disqualify-modal"')
+        self.assertNotContains(page, 'class="disqualify-participation"')
+        self.assertEqual(self.client.post(single, toggle).status_code, 403)
+        self.assertEqual(self.client.post(bulk, targets).status_code, 403)
+        participation.refresh_from_db()
+        self.assertFalse(participation.is_disqualified)
+        self.assertEqual((participation.score, participation.score_final), (0, 0))
+        self.assertFalse(contest.banned_users.exists())
+
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(ranking), 'id="bulk-disqualify-btn"')
+        self.assertEqual(self.client.post(bulk, targets).status_code, 302)
+        self.assertContains(
+            self.client.get(ranking, {"ajax": "1"}),
+            'class="un-disqualify-participation"',
+        )
+
+        self.client.force_login(self.author)
+        row = self.client.get(ranking, {"ajax": "1"})
+        self.assertContains(row, 'class="disqualified ')
+        self.assertNotContains(row, 'class="un-disqualify-participation"')
+        self.assertEqual(self.client.post(single, toggle).status_code, 403)
+        participation.refresh_from_db()
+        self.assertTrue(participation.is_disqualified)
+        self.assertEqual(
+            (participation.score, participation.score_final), (-9999, -9999)
+        )
+        self.assertTrue(contest.banned_users.filter(pk=profile.pk).exists())
+
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.post(single, toggle).status_code, 302)
+        participation.refresh_from_db()
+        self.assertFalse(participation.is_disqualified)
+        self.assertFalse(contest.banned_users.exists())
+
+    def test_locked_results_apply_to_curators_and_participation_admin(self):
+        now = timezone.now()
+        contest = Contest.objects.create(
+            key="lockedresultsadmin",
+            name="Locked results admin",
+            start_time=now - timedelta(hours=2),
+            end_time=now - timedelta(hours=1),
+            is_locked=True,
+        )
+        contest.curators.add(self.profile)
+        self.assertTrue(contest.can_manage_activity_by(self.author))
+        self.assertFalse(contest.can_manage_disqualifications_by(self.author))
+        participation = ContestParticipation(contest=contest, user=self.profile)
+        model_admin = admin.site._registry[ContestParticipation]
+        protected = {"is_disqualified", "contest", "user", "virtual"}
+        curator_form = model_admin.get_form(self._request(), participation)
+        self.assertTrue(protected.isdisjoint(curator_form.base_fields))
+        admin_form = model_admin.get_form(self._request(self.admin), participation)
+        self.assertTrue(protected.issubset(admin_form.base_fields))
+        participation.is_disqualified = True
+        form = SimpleNamespace(changed_data=["contest", "is_disqualified"])
+        with self.assertRaises(PermissionDenied):
+            model_admin.save_model(self._request(), participation, form, change=False)
+        self.assertFalse(contest.users.exists())
+        model_admin.save_model(
+            self._request(self.admin), participation, form, change=False
+        )
+        self.assertTrue(contest.banned_users.filter(pk=self.profile.pk).exists())
+        participation.is_disqualified = False
+        form = SimpleNamespace(changed_data=["is_disqualified"])
+        with self.assertRaises(PermissionDenied):
+            model_admin.save_model(self._request(), participation, form, change=True)
+        model_admin.save_model(
+            self._request(self.admin), participation, form, change=True
+        )
+        self.assertFalse(contest.banned_users.exists())
+        contest.is_locked = False
+        self.assertTrue(contest.can_manage_disqualifications_by(self.author))
 
     def test_locked_coordinator_retains_api_results_resolver_and_submission_read(self):
         contest = Contest.objects.create(

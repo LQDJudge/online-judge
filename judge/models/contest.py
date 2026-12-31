@@ -731,6 +731,15 @@ class Contest(models.Model, PageVotable, Bookmarkable):
 
         return False
 
+    def disqualifications_locked_for(self, user):
+        # Published contests can already be locked while live moderation is needed.
+        return self.is_locked and self.ended and not user.is_superuser
+
+    def can_manage_disqualifications_by(self, user):
+        if self.disqualifications_locked_for(user):
+            return False
+        return self.can_manage_activity_by(user)
+
     def is_editable_by(self, user):
         return (
             user.is_superuser or not self.is_locked
