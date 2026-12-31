@@ -345,7 +345,7 @@ def select_slides(edition, profile, snapshot):
         event = goodbye["contest_id"]
         add(
             "goodbye",
-            _("One last contest together"),
+            _("One last contest together in 2026"),
             (_("Goodbye 2026 participants"), goodbye["participants"]),
             (_("Submissions"), goodbye["submissions"]),
             (_("Accepted submissions"), goodbye["accepted"]),

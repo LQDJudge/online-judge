@@ -450,7 +450,7 @@ class RecapTests(TestCase):
         publish(edition)
         for lang, title in [
             ("vi", "Khép lại 2026 cùng nhau"),
-            ("en", "One last contest together"),
+            ("en", "One last contest together in 2026"),
         ]:
             with override(lang):
                 response = self.client.get("/recap/", HTTP_ACCEPT_LANGUAGE=lang)
