@@ -80,7 +80,7 @@
                 {% endif %}
                 <button id="replay">↻　{{ _("Replay") }}</button>
               {% else %}
-                <h2>{{ detail(slide.title, url('contest_view', slide.contest_key)) if topic == 'featured' and slide.contest_key else slide.title }}</h2>
+                <h2>{{ detail(slide.title, url('contest_view', slide.contest_key)) if topic in ('featured', 'goodbye') and slide.contest_key else slide.title }}</h2>
                 {% if slide.choices %}
                   <div id="quiz">
                     {% for choice in slide.choices %}<button data-correct="{{ 1 if choice == rows[0][0] else 0 }}">{{ choice }}</button>{% endfor %}
@@ -143,7 +143,7 @@
                         {% if topic == 'streak' %}
                           <div><b>{{ slide.dates|join(' – ') }}</b></div>
                         {% endif %}
-                        {% for label, value in rows[1:] %}<div><b>{{ value }}</b><small>{{ label }}</small></div>{% endfor %}
+                        {% for label, value in rows[1:] %}<div><b{% if topic == 'goodbye' %} data-number="{{ value }}"{% endif %}>{{ value }}</b><small>{{ label }}</small></div>{% endfor %}
                       </div>
                     {% endif %}
                   {% endif %}
@@ -182,7 +182,7 @@
                   </svg>
                 </button>
               </article>
-            {% elif topic not in ('welcome','farewell','milestone','announcements','featured','grandmaster') %}
+            {% elif topic not in ('welcome','farewell','milestone','announcements','featured','goodbye','grandmaster') %}
               <div class="art">
                 {% if topic in ('courses','first','finish','quizzes','contests') %}
                   <img src="{{ static('recap/' + topic + '.svg') }}" alt="">

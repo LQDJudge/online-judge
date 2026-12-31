@@ -20,7 +20,7 @@ CHAPTERS = (
     (
         "danang",
         _("Our year together"),
-        "community rated grandmaster featured announcements milestone",
+        "community rated grandmaster featured announcements goodbye milestone",
     ),
     ("mix-8", _("The final reveal"), "character farewell"),
 )
