@@ -23716,7 +23716,7 @@ msgstr "Chờ trả lời"
 msgid "No questions yet. Use “Ask privately” on a problem to start a ticket."
 msgstr "Bạn chưa có câu hỏi nào. Chọn “Hỏi riêng” trên trang bài tập để đặt câu hỏi."
 
-msgid "One last contest together"
+msgid "One last contest together in 2026"
 msgstr "Khép lại 2026 cùng nhau"
 
 msgid "Goodbye 2026 participants"
