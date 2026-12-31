@@ -23715,3 +23715,19 @@ msgstr "Chờ trả lời"
 
 msgid "No questions yet. Use “Ask privately” on a problem to start a ticket."
 msgstr "Bạn chưa có câu hỏi nào. Chọn “Hỏi riêng” trên trang bài tập để đặt câu hỏi."
+
+msgid "New Year mode"
+msgstr "Chế độ năm mới"
+
+msgid "Enable New Year mode"
+msgstr "Bật chế độ năm mới"
+
+msgid "Happy New Year"
+msgstr "Chúc Mừng Năm Mới"
+
+msgid "New Year mode is on. Choosing a background or effect turns it off."
+msgstr ""
+"Chế độ năm mới đang bật. Chọn hình nền hoặc hiệu ứng để tắt chế độ này."
+
+msgid "The seasonal theme will also lose its background."
+msgstr "Giao diện ngày lễ cũng sẽ mất hình nền."

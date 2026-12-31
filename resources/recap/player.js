@@ -1,7 +1,25 @@
-/* global festival */
+/* global createFireworks */
 (() => {
     const root = document.body,
         $ = (id) => document.getElementById(id);
+    const festival = createFireworks($("skyshow"), document.documentElement, [
+        [1.64, 0.16, 0.32, 0.202, "gold"],
+        [1.83, 0.83, 0.28, 0.201, "mint"],
+        [2.29, 0.28, 0.18, 0.137, "rose"],
+        [2.61, 0.72, 0.17, 0.134, "lilac"],
+        [3.33, 0.1, 0.24, 0.145, "ice"],
+        [3.68, 0.91, 0.36, 0.127, "gold"],
+        [4.15, 0.21, 0.33, 0.185, "mint"],
+        [4.39, 0.79, 0.29, 0.192, "rose"],
+        [5.09, 0.12, 0.22, 0.147, "lilac"],
+        [5.47, 0.88, 0.2, 0.158, "ice"],
+        [6.15, 0.24, 0.24, 0.14, "rose"],
+        [6.38, 0.73, 0.19, 0.15, "mint"],
+        [6.93, 0.13, 0.33, 0.211, "gold"],
+        [7.12, 0.86, 0.32, 0.225, "gold"],
+        [7.65, 0.25, 0.18, 0.107, "ice"],
+        [7.78, 0.75, 0.21, 0.114, "rose"],
+    ]);
     const slides = [...document.querySelectorAll("main section")],
         track = [...document.querySelectorAll("#track i")],
         jumps = [...document.querySelectorAll(".jump")];

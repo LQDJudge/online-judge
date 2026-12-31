@@ -1,11 +1,7 @@
-(function() {
+const seasonCelebration = (function() {
   'use strict';
 
-  const button = document.getElementById('christmas-tree');
-  if (!button) return;
-
-  const savedEffect = document.currentScript.dataset.effect;
-  const greeting = document.getElementById('christmas-greeting');
+  const button = document.getElementById('season-toggle');
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let celebration;
@@ -86,57 +82,5 @@
   document.addEventListener('visibilitychange', stopCelebration);
   if (reducedMotion.addEventListener) reducedMotion.addEventListener('change', stopCelebration);
 
-  async function post(state) {
-    const response = await fetch(button.dataset.url, {
-      method: 'POST',
-      headers: { 'X-CSRFToken': button.dataset.csrf },
-      body: new URLSearchParams({ state })
-    });
-    if (!response.ok) throw new Error(response.status);
-    return response.json();
-  }
-
-  // Send the greeting request only in a browser, never during template rendering.
-  async function greet() {
-    greeting.querySelector('button').addEventListener('click', () => greeting.remove());
-    document.addEventListener('keydown', function(event) {
-      if (event.key === 'Escape') greeting.remove();
-    });
-    try {
-      if ((await post('greet')).show) {
-        greeting.hidden = false;
-        setTimeout(() => greeting.remove(), 6500);
-      }
-    } catch (error) {
-      greeting.remove();
-    }
-  }
-
-  const ready = greeting ? greet() : Promise.resolve();
-
-  button.addEventListener('click', async function() {
-    const enable = button.getAttribute('aria-pressed') !== 'true';
-    stopCelebration();
-    button.disabled = true;
-    if (greeting) greeting.remove();
-    try {
-      await ready;
-      const result = await post(enable ? 'on' : 'off');
-      const active = result.christmas_mode;
-      if (active) {
-        document.documentElement.style.setProperty('--christmas-wallpaper',
-          result.christmas_url ? 'url(' + JSON.stringify(result.christmas_url) + ')' : 'none');
-      }
-      document.body.toggleAttribute('data-christmas', active);
-      button.setAttribute('aria-pressed', String(active));
-      button.title = active ? button.dataset.restore : button.dataset.enable;
-      window.DYNAMIC_EFFECT = active ? 'snow' : savedEffect;
-      window.dispatchEvent(new CustomEvent('dynamic-effect-change', { detail: result }));
-      if (active) celebrate();
-    } catch (error) {
-      alert(button.dataset.error);
-    } finally {
-      button.disabled = false;
-    }
-  });
+  return {play: celebrate, stop: stopCelebration};
 })();

@@ -41,11 +41,11 @@ $(function() {
 
   // Keep the current scroll position and any in-progress edits when toggling.
   window.addEventListener('dynamic-effect-change', function(event) {
-    const { christmas_mode, christmas_path } = event.detail;
-    document.getElementById('christmas-notice').hidden = !christmas_mode;
+    const { seasonal_mode, seasonal_path } = event.detail;
+    document.getElementById('seasonal-notice').hidden = !seasonal_mode;
     const cards = Array.from(gallery.querySelectorAll('.bg-card[data-id]'));
-    const selected = christmas_mode
-      ? cards.find(card => card.dataset.samplePath === christmas_path)
+    const selected = seasonal_mode
+      ? cards.find(card => card.dataset.samplePath === seasonal_path)
       : cards.find(card => card.hasAttribute('data-saved'));
     const current = selected || gallery.querySelector('.bg-none');
     gallery.querySelectorAll('.bg-select, .bg-none').forEach(function(button) {
