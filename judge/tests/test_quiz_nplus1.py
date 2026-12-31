@@ -1,13 +1,4 @@
-"""Regression tests guarding against N+1 queries in the quiz grading views.
-
-These assert that the number of queries touching the QuizAnswer table does NOT
-grow as more attempts are listed — i.e. the per-attempt `has_ungraded_essays`
-flag must be computed with a single batched query, not one query per attempt.
-
-Currently RED: it fails against the per-attempt `.exists()` loop in
-GradingDashboard / QuizGradingTab, and turns GREEN once that loop is replaced
-with a single batched lookup.
-"""
+"""Guard against per-row queries in quiz lists and grading views."""
 
 from django.contrib.auth.models import User
 from django.db import connection
@@ -27,6 +18,15 @@ from judge.models.quiz import (
 ANSWER_TABLE = QuizAnswer._meta.db_table
 ASSIGNMENT_TABLE = QuizQuestionAssignment._meta.db_table
 ATTEMPT_TABLE = QuizAttempt._meta.db_table
+
+
+def _select_queries(context):
+    # Sampled RequestMetric INSERTs can contain the profiled SQL as JSON.
+    return [
+        query["sql"]
+        for query in context.captured_queries
+        if query["sql"].lstrip().upper().startswith("SELECT ")
+    ]
 
 
 class QuizListNPlusOneTest(TestCase):
@@ -75,7 +75,7 @@ class QuizListNPlusOneTest(TestCase):
             response = self.client.get(reverse("quiz_list"))
             self.assertEqual(response.status_code, 200)
 
-        sql = [query["sql"] for query in queries.captured_queries]
+        sql = _select_queries(queries)
         return response, {
             "assignments": sum(ASSIGNMENT_TABLE in query for query in sql),
             "attempts": sum(ATTEMPT_TABLE in query for query in sql),
@@ -147,7 +147,7 @@ class GradingDashboardNPlusOneTest(TestCase):
         with CaptureQueriesContext(connection) as ctx:
             resp = self.client.get(url)
             self.assertEqual(resp.status_code, 200)
-        return sum(1 for q in ctx.captured_queries if ANSWER_TABLE in q["sql"])
+        return sum(ANSWER_TABLE in sql for sql in _select_queries(ctx))
 
     def _assert_constant(self, url, label):
         # one attempt currently on the dashboard
