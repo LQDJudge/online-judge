@@ -403,6 +403,70 @@ class RecapTests(TestCase):
             ["3"],
         )
 
+    def test_goodbye_live_totals_order_and_visibility(self):
+        end = START + timedelta(hours=1)
+        event = Contest.objects.create(
+            key="goodbye2026",
+            name="Goodbye 2026",
+            start_time=START,
+            end_time=end,
+            is_visible=True,
+            is_rated=True,
+        )
+        task = ContestProblem.objects.create(
+            contest=event, problem=self.problem, points=100, order=1
+        )
+        ContestParticipation.objects.create(
+            user=self.profile("entrant"), contest=event, real_start=START
+        )
+        for virtual, results in [(0, ["AC", "WA"]), (1, ["AC"])]:
+            part = ContestParticipation.objects.create(
+                user=self.player,
+                contest=event,
+                virtual=virtual,
+                real_start=end if virtual else START,
+            )
+            for n, result in enumerate(results):
+                ContestSubmission.objects.create(
+                    submission=self.submit(
+                        part.real_start + timedelta(seconds=n + 1), result
+                    ),
+                    participation=part,
+                    problem=task,
+                )
+        self.assertNotIn("goodbye", capture(2026, end)[0])
+        edition = RecapEdition.objects.get(pk=generate(2026, END)["edition"])
+        self.assertEqual(
+            edition.community["goodbye"],
+            {
+                "contest_id": event.pk,
+                "participants": 2,
+                "submissions": 2,
+                "accepted": 1,
+            },
+        )
+        edition.community["milestone"] = {"number": 10000000, "at": end.isoformat()}
+        edition.save(update_fields=["community"])
+        publish(edition)
+        for lang, title in [
+            ("vi", "Khép lại 2026 cùng nhau"),
+            ("en", "One last contest together"),
+        ]:
+            with override(lang):
+                response = self.client.get("/recap/", HTTP_ACCEPT_LANGUAGE=lang)
+                self.assertContains(response, title)
+                html = response.content.decode()
+                self.assertLess(
+                    html.index('data-topic="goodbye"'),
+                    html.index('data-topic="milestone"'),
+                )
+                self.assertIn("/contest/goodbye2026", html)
+        Contest.objects.filter(pk=event.pk).update(is_private=True)
+        self.assertNotContains(self.client.get("/recap/"), 'data-topic="goodbye"')
+        edition.community["goodbye"]["accepted"] = 3
+        with self.assertRaisesRegex(ValueError, "Invalid Goodbye totals"):
+            validate(edition)
+
     def test_dq_counts_rating_and_attendance_without_highlight(self):
         end = START + timedelta(hours=1)
         event = Contest.objects.create(

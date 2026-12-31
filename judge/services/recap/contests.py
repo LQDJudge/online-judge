@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from fractions import Fraction
 
-from django.db.models import Q
+from django.db.models import Count, Q
 
 from judge.models import Contest, ContestParticipation, ContestProblem, Rating
 from judge.models.course import RoleInCourse
@@ -217,7 +217,36 @@ class Competition:
                     "field_size": -size,
                 }
             s.facts["contests"] = data
+        self.goodbye(rated)
         return self.ratings(rated)
+
+    def goodbye(self, rated):
+        ctx = self.ctx
+        event = (
+            ctx.events.filter(pk__in=rated, key="goodbye2026")
+            .values_list("pk", flat=True)
+            .first()
+        )
+        if not event:
+            return
+        # Include live entrants who never submitted, but not virtual replays.
+        judged = Q(
+            submission__submission__date__gte=ctx.start,
+            submission__submission__date__lt=ctx.end,
+            submission__submission__status__in=["D", "CE"],
+            submission__submission__is_pretested=False,
+        )
+        totals = ContestParticipation.objects.filter(
+            contest_id=event, virtual=ContestParticipation.LIVE, real_start__lt=ctx.end
+        ).aggregate(
+            participants=Count("user_id", distinct=True),
+            submissions=Count("submission", filter=judged),
+            accepted=Count(
+                "submission", filter=judged & Q(submission__submission__result="AC")
+            ),
+        )
+        if totals["submissions"]:
+            ctx.community["goodbye"] = {"contest_id": event, **totals}
 
     def ratings(self, rated):
         ctx = self.ctx

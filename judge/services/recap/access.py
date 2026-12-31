@@ -41,8 +41,9 @@ class Sources:
             refs["contest"].add(row["contest_id"])
         if "baseline" in rating:
             refs["contest"].add(rating["baseline"]["contest_id"])
-        if "featured" in community:
-            refs["contest"].add(community["featured"]["contest_id"])
+        for topic in ("featured", "goodbye"):
+            if topic in community:
+                refs["contest"].add(community[topic]["contest_id"])
 
         peaks = dict(community.get("gm_tributes", []))
         # Resolve public identities together without a staff or owner override.
