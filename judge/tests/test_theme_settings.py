@@ -15,6 +15,7 @@ from bs4 import BeautifulSoup
 from PIL import Image
 
 from judge.models import Background, Language, Profile
+from judge.utils.theme import NEW_YEAR, seasonal_background
 from judge.views.custom_file_upload import get_user_files, get_user_storage_usage
 from judge.widgets.direct_upload import generate_upload_token
 
@@ -56,8 +57,8 @@ class ThemeSettingsSampleBackgroundTest(TestCase):
     def tearDown(self):
         cache.clear()
 
-    def render_background_css(self, url):
-        self.profile.background_image = "sample_backgrounds/test.jpg"
+    def render_background_css(self, url, path="sample_backgrounds/test.jpg"):
+        self.profile.background_image = path
         self.profile.save(update_fields=["background_image"])
         with patch("judge.views.theme.default_storage.url", return_value=url):
             response = self.client.get(reverse("user_list"))
@@ -68,6 +69,15 @@ class ThemeSettingsSampleBackgroundTest(TestCase):
             for style in styles
             if "background: url(" in style.get_text()
         )
+
+    @patch("judge.utils.theme.ACTIVE_SEASON", None)
+    def test_saved_samples_stay_visible_on_mobile_after_the_season(self):
+        _, sample_css = self.render_background_css("/shared.jpg")
+        self.assertIn("@media all", sample_css)
+        _, personal_css = self.render_background_css(
+            "/personal.jpg", "background_images/personal.jpg"
+        )
+        self.assertIn("@media (min-width: 800px)", personal_css)
 
     def test_background_css_preserves_signed_url_query_and_percent_encoding(self):
         url = (
@@ -165,6 +175,7 @@ class ThemeSettingsSampleBackgroundTest(TestCase):
             self.client.get(reverse("theme_settings")), 'data-action="upload_sample"'
         )
 
+    @patch("judge.utils.theme.ACTIVE_SEASON", "christmas")
     def test_christmas_is_a_session_override_for_guests_and_members(self):
         Background.objects.create(
             image="sample_backgrounds/Giáng_Sinh.jpg", name="Christmas", size=4
@@ -172,10 +183,10 @@ class ThemeSettingsSampleBackgroundTest(TestCase):
         self.profile.dynamic_effect = "rain"
         self.profile.background_image = "background_images/preserved.png"
         self.profile.save(update_fields=["dynamic_effect", "background_image"])
-        toggle = reverse("christmas_mode")
+        toggle = reverse("seasonal_mode")
         for client in (Client(), self.client):
             page = client.get(reverse("user_list"))
-            self.assertContains(page, 'id="christmas-tree"')
+            self.assertContains(page, 'id="season-toggle"')
             self.assertContains(page, 'window.DYNAMIC_EFFECT = "snow"')
             self.assertContains(page, 'id="christmas-greeting"')
             self.assertTrue(client.post(toggle, {"state": "greet"}).json()["show"])
@@ -183,7 +194,7 @@ class ThemeSettingsSampleBackgroundTest(TestCase):
             self.assertEqual(client.get(toggle).status_code, 405)
             self.assertEqual(client.post(toggle, {"state": "invalid"}).status_code, 400)
             self.assertFalse(
-                client.post(toggle, {"state": "off"}).json()["christmas_mode"]
+                client.post(toggle, {"state": "off"}).json()["seasonal_mode"]
             )
             page = client.get(reverse("user_list"))
             self.assertNotContains(page, 'id="christmas-greeting"')
@@ -197,7 +208,7 @@ class ThemeSettingsSampleBackgroundTest(TestCase):
                 ),
             )
             self.assertTrue(
-                client.post(toggle, {"state": "on"}).json()["christmas_mode"]
+                client.post(toggle, {"state": "on"}).json()["seasonal_mode"]
             )
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.dynamic_effect, "rain")
@@ -205,8 +216,9 @@ class ThemeSettingsSampleBackgroundTest(TestCase):
             self.profile.background_image.name, "background_images/preserved.png"
         )
 
+    @patch("judge.utils.theme.ACTIVE_SEASON", "christmas")
     def test_customization_turns_off_override_but_dark_mode_does_not(self):
-        url = reverse("christmas_mode")
+        url = reverse("seasonal_mode")
         self.client.post(url, {"state": "on"})
         self.client.post(reverse("toggle_darkmode_ajax"), {"mode": "dark"})
         self.assertTrue(self.client.session["christmas_mode"])
@@ -220,17 +232,56 @@ class ThemeSettingsSampleBackgroundTest(TestCase):
         self.assertFalse(self.client.session["christmas_mode"])
         self.assertTrue(self.client.session["darkmode"])
 
-    @patch("judge.utils.theme.CHRISTMAS_BACKGROUND", None)
+    @patch("judge.utils.theme.ACTIVE_SEASON", "new_year")
+    def test_new_year_is_independent_of_christmas(self):
+        bg = Background.objects.create(
+            image=seasonal_background(), name="New Year", size=4
+        )
+        toggle = reverse("seasonal_mode")
+        for client in (Client(), self.client):
+            with patch("judge.utils.theme.ACTIVE_SEASON", "christmas"):
+                client.post(toggle, {"state": "off"})
+            page = client.get(reverse("user_list"))
+            self.assertContains(page, "icons/new-year/popper.svg")
+            self.assertContains(page, "icons/christmas/icon.svg")
+            self.assertContains(page, "icons/christmas/logo-light.svg")
+            self.assertContains(page, 'data-year="%s"' % NEW_YEAR)
+            self.assertContains(page, 'window.DYNAMIC_EFFECT = "fireflies"')
+            self.assertNotContains(page, "christmas.js")
+            self.assertTrue(client.post(toggle, {"state": "greet"}).json()["show"])
+            self.assertFalse(client.post(toggle, {"state": "greet"}).json()["show"])
+            self.assertFalse(
+                client.post(toggle, {"state": "off"}).json()["seasonal_mode"]
+            )
+            self.assertEqual(
+                client.post(toggle, {"state": "on"}).json()["seasonal_path"],
+                bg.image.name,
+            )
+            self.assertFalse(client.session["christmas_mode"])
+        self.manage("clear")
+        self.assertFalse(self.client.session[f"new_year_{NEW_YEAR}_mode"])
+
+    @patch("judge.utils.theme.ACTIVE_SEASON", "new_year")
+    def test_new_year_without_gallery_sample_keeps_the_effect(self):
+        response = self.client.post(reverse("seasonal_mode"), {"state": "on"})
+        data = response.json()
+        self.assertTrue(data["seasonal_mode"])
+        self.assertEqual(data["seasonal_url"], "")
+        self.assertEqual(data["seasonal_path"], "")
+        self.assertEqual(data["season_effect"], "fireflies")
+
+    @patch("judge.utils.theme.ACTIVE_SEASON", None)
     def test_manual_end_of_christmas(self):
         page = self.client.get(reverse("theme_settings"))
-        self.assertNotContains(page, 'id="christmas-tree"')
+        self.assertNotContains(page, 'id="season-toggle"')
         self.assertNotContains(page, "icons/christmas/")
         self.assertContains(page, 'window.DYNAMIC_EFFECT = "none"')
         self.assertEqual(
-            self.client.post(reverse("christmas_mode"), {"state": "on"}).status_code,
+            self.client.post(reverse("seasonal_mode"), {"state": "on"}).status_code,
             404,
         )
 
+    @patch("judge.utils.theme.ACTIVE_SEASON", "christmas")
     def test_sample_delete_reconfirms_count_and_preserves_effects(self):
         self.user.is_superuser = True
         self.user.save(update_fields=["is_superuser"])
@@ -238,8 +289,8 @@ class ThemeSettingsSampleBackgroundTest(TestCase):
             image="sample_backgrounds/Giáng_Sinh.jpg", name="Christmas", size=4
         )
         self.assertTrue(
-            self.client.post(reverse("christmas_mode"), {"state": "on"}).json()[
-                "christmas_path"
+            self.client.post(reverse("seasonal_mode"), {"state": "on"}).json()[
+                "seasonal_path"
             ]
         )
         self.assertEqual(self.manage("preview_delete", id=sample.pk).json()["count"], 0)
@@ -271,8 +322,8 @@ class ThemeSettingsSampleBackgroundTest(TestCase):
         self.assertEqual(other.dynamic_effect, "rain")
         self.assertTrue(Background.objects.filter(pk=personal.pk).exists())
         self.assertFalse(
-            self.client.post(reverse("christmas_mode"), {"state": "on"}).json()[
-                "christmas_path"
+            self.client.post(reverse("seasonal_mode"), {"state": "on"}).json()[
+                "seasonal_path"
             ]
         )
         self.assertEqual(self.manage("select", id=sample.pk).status_code, 404)
@@ -365,17 +416,18 @@ class ThemeSettingsSampleBackgroundTest(TestCase):
         self.assertFalse(self.profile.backgrounds.exists())
         self.assertTrue(default_storage.exists(path))
 
+    @patch("judge.utils.theme.ACTIVE_SEASON", "new_year")
     def test_deleting_unselected_image_preserves_newer_selection_and_override(self):
         old = self.manage("upload", image=self.image()).json()["id"]
         recent = self.manage("upload", image=self.image()).json()["id"]
-        self.client.post(reverse("christmas_mode"), {"state": "on"})
+        self.client.post(reverse("seasonal_mode"), {"state": "on"})
         self.assertEqual(self.manage("delete", id=old).status_code, 200)
         self.profile.refresh_from_db()
         self.assertEqual(
             self.profile.background_image.name,
             Background.objects.get(pk=recent).image.name,
         )
-        self.assertTrue(self.client.session["christmas_mode"])
+        self.assertTrue(self.client.session[f"new_year_{NEW_YEAR}_mode"])
 
     def test_truncated_jpeg_does_not_replace_current_background(self):
         original = self.manage("upload", image=self.image()).json()["id"]

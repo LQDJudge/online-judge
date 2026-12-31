@@ -7,10 +7,10 @@ from django.utils.translation import gettext as _
 
 from judge.models import Background, Profile
 from judge.utils.theme import (
-    CHRISTMAS_BACKGROUND,
     SAMPLE_BACKGROUNDS_PREFIX,
-    christmas_url,
     is_legacy_background,
+    seasonal_background,
+    seasonal_url,
 )
 
 
@@ -72,6 +72,6 @@ class Command(BaseCommand):
                 )
             )
         Background.objects.bulk_create(rows, batch_size=500)
-        if CHRISTMAS_BACKGROUND:
-            christmas_url.dirty(CHRISTMAS_BACKGROUND)
+        if seasonal_background():
+            seasonal_url.dirty(seasonal_background())
         self.stdout.write(f"Indexed {len(rows)} backgrounds.")

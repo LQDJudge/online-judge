@@ -41,27 +41,44 @@ def background_thumbnail(path):
         return output.getvalue()
 
 
-# Set to None when the holiday ends. Saved themes never depend on this value.
-CHRISTMAS_BACKGROUND = "sample_backgrounds/Giáng_Sinh.jpg"
+# Switch manually between "christmas", "new_year" and None.
+ACTIVE_SEASON = "new_year"
+NEW_YEAR = 2027
+SEASONS = {
+    "christmas": ("Giáng_Sinh.jpg", "snow"),
+    "new_year": (f"Happy_New_Year_{NEW_YEAR}.png", "fireflies"),
+}
 
 
-@cache_wrapper("christmas_url", timeout=300)
-def christmas_url(path):
-    # Reuse a public sample's signed URL across page loads so the browser can
-    # cache the full image. Storage signs links for one hour.
+def seasonal_background():
+    if ACTIVE_SEASON:
+        return SAMPLE_BACKGROUNDS_PREFIX + "/" + SEASONS[ACTIVE_SEASON][0]
+    return ""
+
+
+def season_key():
+    return f"new_year_{NEW_YEAR}" if ACTIVE_SEASON == "new_year" else ACTIVE_SEASON
+
+
+@cache_wrapper("seasonal_url", timeout=300)
+def seasonal_url(path):
+    # Reuse a signed URL across loads so the browser can cache the full image.
     if Background.objects.filter(owner=None, image=path).exists():
         return default_storage.url(path)
     return ""
 
 
-def christmas_context(request):
-    enabled = bool(CHRISTMAS_BACKGROUND)
-    active = enabled and request.session.get("christmas_mode", True)
-    url = christmas_url(CHRISTMAS_BACKGROUND) if active else ""
+def seasonal_context(request):
+    key = season_key()
+    active = bool(key) and request.session.get(f"{key}_mode", True)
+    path = seasonal_background()
+    url = seasonal_url(path) if active else ""
     return {
-        "christmas_season": enabled,
-        "christmas_mode": active,
-        "christmas_path": CHRISTMAS_BACKGROUND if url else "",
-        "christmas_url": url,
-        "christmas_greeting": active and not request.session.get("christmas_greeted"),
+        "season": ACTIVE_SEASON,
+        "season_year": NEW_YEAR if ACTIVE_SEASON == "new_year" else None,
+        "season_effect": SEASONS[ACTIVE_SEASON][1] if key else "none",
+        "seasonal_mode": active,
+        "seasonal_path": path if url else "",
+        "seasonal_url": url,
+        "seasonal_greeting": active and not request.session.get(f"{key}_greeted"),
     }

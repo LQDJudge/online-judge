@@ -691,7 +691,7 @@ urlpatterns = [
         theme.toggle_darkmode_ajax,
         name="toggle_darkmode_ajax",
     ),
-    re_path(r"^theme/christmas/$", theme.christmas, name="christmas_mode"),
+    re_path(r"^theme/season/$", theme.seasonal_mode, name="seasonal_mode"),
     re_path(r"^theme/background/$", theme.manage_background, name="manage_background"),
     re_path(
         r"^theme/background/(?P<pk>\d{1,10})/thumbnail/$",

@@ -17,7 +17,7 @@ from judge.utils.problems import (
     contest_completed_ids,
     contest_problem_labels,
 )
-from judge.utils.theme import christmas_context
+from judge.utils.theme import SAMPLE_BACKGROUNDS_PREFIX, seasonal_context
 
 
 class FixedSimpleLazyObject(SimpleLazyObject):
@@ -41,7 +41,8 @@ def get_resource(request):
         "FONTAWESOME_CSS": settings.FONTAWESOME_CSS,
         "DMOJ_SCHEME": scheme,
         "DMOJ_CANONICAL": settings.DMOJ_CANONICAL,
-        **christmas_context(request),
+        "sample_background_prefix": SAMPLE_BACKGROUNDS_PREFIX + "/",
+        **seasonal_context(request),
         "use_darkmode": request.session.get("darkmode", False) == True,
     }
 

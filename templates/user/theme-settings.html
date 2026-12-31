@@ -36,9 +36,9 @@
     <section class="theme-section">
       <h3><i class="fa fa-image"></i> {{ _('Background') }}</h3>
 
-      {% set displayed_path = christmas_path if christmas_mode else profile.background_image.name %}
-      {% if christmas_season %}
-        <p id="christmas-notice" class="section-description" {% if not christmas_mode %}hidden{% endif %}>{{ _('Christmas mode is on. Choosing a background or effect turns it off.') }}</p>
+      {% set displayed_path = seasonal_path if seasonal_mode else profile.background_image.name %}
+      {% if season %}
+        <p id="seasonal-notice" class="section-description" {% if not seasonal_mode %}hidden{% endif %}>{{ _('New Year mode is on. Choosing a background or effect turns it off.') if season_year else _('Christmas mode is on. Choosing a background or effect turns it off.') }}</p>
       {% endif %}
       {% macro gallery(images, sample) %}
         {% set editable = not sample or is_superuser %}
@@ -137,7 +137,7 @@
             {% csrf_token %}
             <input type="hidden" name="action" value="update_effect">
             <input type="hidden" name="dynamic_effect" value="{{ effect_key }}">
-            <button type="submit" class="effect-option {{ 'selected' if ('snow' if christmas_mode else profile.dynamic_effect) == effect_key else '' }}">
+            <button type="submit" class="effect-option {{ 'selected' if (season_effect if seasonal_mode else profile.dynamic_effect) == effect_key else '' }}">
               <div class="effect-icon">
                 {% if effect_key == 'none' %}
                   <i class="fa fa-ban"></i>

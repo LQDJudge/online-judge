@@ -68,26 +68,27 @@ class ThemeSettingsView(LoginRequiredMixin, TemplateView):
 
 
 def _restore_theme(request):
-    if theme.CHRISTMAS_BACKGROUND:
-        request.session["christmas_mode"] = False
+    if theme.ACTIVE_SEASON:
+        request.session[f"{theme.season_key()}_mode"] = False
 
 
 @require_POST
-def christmas(request):
-    if not theme.CHRISTMAS_BACKGROUND:
+def seasonal_mode(request):
+    key = theme.season_key()
+    if not key:
         raise Http404
     state = request.POST.get("state")
+    greeted = f"{key}_greeted"
+    mode = f"{key}_mode"
     if state == "greet":
-        show = not request.session.get("christmas_greeted") and request.session.get(
-            "christmas_mode", True
-        )
-        request.session["christmas_greeted"] = True
+        show = not request.session.get(greeted) and request.session.get(mode, True)
+        request.session[greeted] = True
         return JsonResponse({"show": show})
     if state not in ("on", "off"):
         return _error(_("Invalid request data"))
-    request.session["christmas_mode"] = state == "on"
-    request.session["christmas_greeted"] = True
-    return JsonResponse(theme.christmas_context(request))
+    request.session[mode] = state == "on"
+    request.session[greeted] = True
+    return JsonResponse(theme.seasonal_context(request))
 
 
 @login_required
@@ -187,8 +188,8 @@ def _delete_prompt(bg, count):
         ) % {"count": count}
     else:
         message += "\n" + _("No one has selected this background.")
-    if bg.image.name == theme.CHRISTMAS_BACKGROUND:
-        message += "\n" + _("Christmas mode will also lose its background.")
+    if bg.image.name == theme.seasonal_background():
+        message += "\n" + _("The seasonal theme will also lose its background.")
     message += "\n" + _("This cannot be undone.")
     return JsonResponse({"confirmation": message, "count": count})
 
@@ -250,8 +251,8 @@ def manage_background(request):
             if ids:
                 users.update(background_image="")
                 transaction.on_commit(lambda: Profile.dirty_cache(*ids))
-            if path == theme.CHRISTMAS_BACKGROUND:
-                transaction.on_commit(lambda: theme.christmas_url.dirty(path))
+            if path == theme.seasonal_background():
+                transaction.on_commit(lambda: theme.seasonal_url.dirty(path))
         elif action == "preview_delete":
             return _error(_("Invalid request data"))
         else:
