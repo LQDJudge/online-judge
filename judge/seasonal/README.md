@@ -5,22 +5,19 @@ Set `ACTIVE_SEASON` in `judge/utils/theme.py` to `"christmas"`, `"new_year"` or
 navbar button only changes the current session. Users keep their saved
 wallpapers and effects. Old tabs should reload after a seasonal change.
 
-Christmas uses the existing Giáng Sinh sample and Snow. New Year uses
-Fireflies and a bundled wallpaper. Before serving a new New Year release,
-publish the compiled translations and static files and run the following
-command with the target database and media storage configured.
+Christmas uses the Giáng Sinh sample and Snow. New Year uses the Happy
+New Year sample and Fireflies. Both wallpapers live in media storage.
+Before activating a season, confirm that the corresponding shared
+Background row and the original image exist. The image path must match
+`sample_backgrounds/` plus the filename in `SEASONS`. A gallery rename
+only changes the display name. If a sample is absent from the gallery,
+the greeting and effects still work.
 
-```sh
-python3 manage.py install_new_year_background
-```
+For the next New Year, upload the new artwork through Sample Backgrounds,
+check its stored filename, and update `NEW_YEAR` and the filename in
+`SEASONS` as needed. Keep previous samples for users who selected them.
+Publish the compiled translations and static assets. Verify the sample
+thumbnail, toggle, and saved-theme restoration in light and dark mode.
+No gallery reimport or schema migration is needed.
 
-This installs one shared gallery entry, checks for conflicting files and
-preserves existing names and selections on repeat runs. It does not scan
-the media bucket. No gallery reimport or new migration is needed. Verify
-the sample thumbnail, toggle, and saved-theme restoration in both modes.
-If the sample is missing, the site still shows the celebration and effects.
-
-For the next New Year, change `NEW_YEAR` and add the matching
-`Happy_New_Year_YYYY.png` here with the new year in the artwork. Keep
-previously installed samples in media for users who selected them.
 Set `ACTIVE_SEASON = None` to end the event without deleting any samples.

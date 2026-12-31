@@ -7,7 +7,7 @@ from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.core.management import call_command, CommandError
+from django.core.management import call_command
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
@@ -258,6 +258,15 @@ class ThemeSettingsSampleBackgroundTest(TestCase):
             self.assertFalse(client.session["christmas_mode"])
         self.manage("clear")
         self.assertFalse(self.client.session[f"new_year_{NEW_YEAR}_mode"])
+
+    @patch("judge.utils.theme.ACTIVE_SEASON", "new_year")
+    def test_new_year_without_gallery_sample_keeps_the_effect(self):
+        response = self.client.post(reverse("seasonal_mode"), {"state": "on"})
+        data = response.json()
+        self.assertTrue(data["seasonal_mode"])
+        self.assertEqual(data["seasonal_url"], "")
+        self.assertEqual(data["seasonal_path"], "")
+        self.assertEqual(data["season_effect"], "fireflies")
 
     @patch("judge.utils.theme.ACTIVE_SEASON", None)
     def test_manual_end_of_christmas(self):
@@ -556,30 +565,3 @@ class ThemeDirectUploadSampleBackgroundTest(TestCase):
             self.profile.background_image.name, "sample_backgrounds/current.jpg"
         )
         mock_storage.delete.assert_not_called()
-
-
-@override_settings(
-    STORAGES={"default": {"BACKEND": "django.core.files.storage.InMemoryStorage"}}
-)
-class NewYearInstallationTest(TestCase):
-    def test_install_is_repeatable_and_preserves_renames(self):
-        call_command("install_new_year_background", stdout=StringIO())
-        bg = Background.objects.get(owner=None)
-        self.assertEqual(bg.size, bg.image.size)
-        bg.name = "Custom"
-        bg.save()
-        call_command("install_new_year_background", stdout=StringIO())
-        self.assertEqual(Background.objects.get().name, "Custom")
-        self.assertTrue(default_storage.exists(bg.image.name))
-        self.addCleanup(default_storage.delete, bg.image.name)
-
-    @patch("judge.utils.theme.ACTIVE_SEASON", "new_year")
-    def test_refuse_to_overwrite_existing_file(self):
-        path = seasonal_background()
-        self.addCleanup(default_storage.delete, path)
-        default_storage.save(path, ContentFile(b"existing"))
-        with self.assertRaises(CommandError):
-            call_command("install_new_year_background", stdout=StringIO())
-        self.assertFalse(Background.objects.exists())
-        with default_storage.open(path) as image:
-            self.assertEqual(image.read(), b"existing")
