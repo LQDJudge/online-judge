@@ -132,6 +132,14 @@ $shadow: rgba(5, 11, 26, 0.78);
         opacity: 0.66;
         animation: drift 12s linear infinite;
     }
+    &[data-topic="goodbye"] .snow i {
+        height: 10px;
+        border-radius: 1px;
+        background: $gold;
+        rotate: 35deg;
+        &:nth-child(3n) { background: $mint; rotate: -40deg; }
+        &:nth-child(3n+1) { background: var(--ice); rotate: 70deg; }
+    }
     &[data-still] .snow {
         display: none;
     }
@@ -689,7 +697,7 @@ $shadow: rgba(5, 11, 26, 0.78);
         font-size: min(14vw, 23vh);
         color: $gold;
     }
-    :is([data-topic="grandmaster"], [data-topic="featured"], [data-topic="announcements"]) .story {
+    :is([data-topic="grandmaster"], [data-topic="featured"], [data-topic="goodbye"], [data-topic="announcements"]) .story {
         grid-template-columns: 3fr 2fr;
     }
     nav, .actions {
@@ -878,7 +886,7 @@ $shadow: rgba(5, 11, 26, 0.78);
             );
         }
         .story,
-        :is([data-topic="grandmaster"], [data-topic="featured"], [data-topic="announcements"]) .story {
+        :is([data-topic="grandmaster"], [data-topic="featured"], [data-topic="goodbye"], [data-topic="announcements"]) .story {
             width: 90%;
             grid-template-columns: 100%;
             text-align: center;

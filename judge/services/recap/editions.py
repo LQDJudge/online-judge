@@ -342,6 +342,7 @@ def validate(edition):
                 "activity",
                 "announcements",
                 "featured",
+                "goodbye",
                 "milestone",
                 "rated",
                 "first_gm_by_month",
@@ -360,6 +361,7 @@ def validate(edition):
             ("activity", {"submissions", "dated_problems", "problem_authors"}),
             ("rated", {"events", "authors", "recipients"}),
             ("featured", {"contest_id", "recipients"}),
+            ("goodbye", {"contest_id", "participants", "submissions", "accepted"}),
         ]:
             if name in community:
                 check(
@@ -371,6 +373,12 @@ def validate(edition):
             set(community.get("announcements", [])) <= COURSE_ANNOUNCEMENTS.keys(),
             "Unknown announcement",
         )
+        if "goodbye" in community:
+            item = community["goodbye"]
+            check(
+                item["participants"] > 0 and item["accepted"] <= item["submissions"],
+                "Invalid Goodbye totals",
+            )
         if "milestone" in community:
             item = community["milestone"]
             check(

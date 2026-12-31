@@ -134,6 +134,8 @@ def select_slides(edition, profile, snapshot):
             chapter = _("Until Next Year")
         if topic in ("grandmaster", "featured", "announcements"):
             scene = "lqdgate"
+        elif topic == "goodbye":
+            scene = "colosseum"
         slides.append(
             {
                 "topic": topic,
@@ -337,6 +339,21 @@ def select_slides(edition, profile, snapshot):
                 (short_date(at.astimezone(ICT).date()), label, slug)
                 for at, label, slug in sources.announcements
             ],
+        )
+    goodbye = community.get("goodbye", {})
+    if goodbye.get("contest_id") in sources.public_events:
+        event = goodbye["contest_id"]
+        add(
+            "goodbye",
+            _("One last contest together"),
+            (_("Goodbye 2026 participants"), goodbye["participants"]),
+            (_("Submissions"), goodbye["submissions"]),
+            (_("Accepted submissions"), goodbye["accepted"]),
+            contest_key=(
+                sources.public_events[event][1]
+                if not snapshot or event in sources.authorized["contest"]
+                else None
+            ),
         )
     if "milestone" in community:
         add(
